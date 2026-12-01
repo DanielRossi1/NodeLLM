@@ -5,11 +5,11 @@ import argparse, json, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I drops the script dir from sys.path
+from host_toolchain import ToolchainError, java_tool, ndk_tool  # noqa: E402
 from jni_names import parse_javap_natives, parse_kotlin_externals, reconcile  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ROOT / 'android/app/src/main/java'
-JAVAP = ROOT / '.tools/jdk/bin/javap'
 
 
 def die(message):
@@ -24,9 +24,6 @@ def run(command):
     return res.stdout
 
 
-def ndk_nm():
-    version = json.loads((ROOT / '.tools/manifest.json').read_text())['ndk']['version']
-    return ROOT / '.tools/android-sdk/ndk' / version / 'toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm'
 
 
 def declared():
@@ -57,14 +54,15 @@ def main():
         die(f'no external fun found under {SOURCES.relative_to(ROOT)}')
     if not a.classes.is_dir():
         die(f'compiled Kotlin classes not found: {a.classes} (run the gradle build first)')
-    nm = ndk_nm()
-    if not nm.is_file():
-        die(f'llvm-nm not found: {nm}')
+    try:
+        nm, javap = ndk_tool('llvm-nm'), java_tool('javap')
+    except ToolchainError as error:
+        die(str(error))
     symbols, libs = exported(a.libs, nm)
     if not libs:
         die(f'no libnodellm*.so in {a.libs} (run tools/build-native.sh first)')
     binaries = sorted({d.binary for d in decls})
-    natives = parse_javap_natives(run([str(JAVAP), '-p', '-cp', str(a.classes), *binaries]))
+    natives = parse_javap_natives(run([javap, '-p', '-cp', str(a.classes), *binaries]))
     missing, unlinked, orphans = reconcile(natives, decls, symbols)
     report = {'libs': libs, 'declared_externals': len(decls), 'jvm_native_methods': len(natives),
               'exported_jni_symbols': len(symbols), 'missing_symbols': missing,

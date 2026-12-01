@@ -7,7 +7,7 @@ output_dir=build/android-key-storage-host
 mkdir -p "$output_dir"
 mapfile -t storage_sources < <(find test-fixtures/android-key-storage-host -maxdepth 1 -name '*.kt' | sort)
 storage_sources+=(android/app/src/main/java/nodellm/android/KeyStorage.kt)
-java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
  -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$runtime_classpath" \
  -d "$output_dir/checks.jar" "${storage_sources[@]}" > "$output_dir/compile.log" 2>&1
 run_dir=$(mktemp -d "$PWD/$output_dir/run-XXXXXX")

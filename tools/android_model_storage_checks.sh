@@ -17,7 +17,7 @@ storage_sources+=(android/app/src/main/java/nodellm/android/DownloadNetworkWatch
 for name in ModelDescriptor ModelRegistry ModelDescriptorRefresh ModelData GgufMetadata GgufHeaderInput KvShapeReader CpuTopology ThreadPlanning ModelSizeLimit RememberedModel BatchPlanning ModelPresets; do
   storage_sources+=("core/src/main/kotlin/nodellm/core/$name.kt")
 done
-java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$runtime_classpath" \
   -d "$output_dir/checks.jar" "${storage_sources[@]}" > "$output_dir/compile.stdout" 2> "$output_dir/compile.stderr"
 run_dir=$(mktemp -d "$PWD/$output_dir/run-XXXXXX")

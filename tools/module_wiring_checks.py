@@ -4,6 +4,9 @@ phone ("module not found"), so each library's CMake target is checked here. When
 import re, subprocess, sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # -I drops the script dir from sys.path
+from host_toolchain import ndk_tool  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / 'native'
 # (CMake file, target declaration, module source that must be in the target, JNI class that loads the library)
@@ -45,13 +48,13 @@ def static_failures() -> list[str]:
 
 def built_symbol_failures() -> list[str]:
     """Checks the exported hook of the python library when it is already built; skipped when the NDK or the build output is absent."""
-    nm = sorted((ROOT / '.tools/android-sdk/ndk').glob('*/toolchains/llvm/prebuilt/*/bin/llvm-nm'))
+    nm = ndk_tool('llvm-nm', required=False)  # skipped when no NDK is found; an explicit NODELLM_NDK_HOME is checked
     failures = []
     for library, symbol in SYMBOLS.items():
         path = ROOT / 'build/native' / library
-        if not nm or not path.exists():
+        if nm is None or not path.exists():
             continue
-        listed = subprocess.run([str(nm[-1]), '-D', '--defined-only', str(path)], capture_output=True, text=True, check=False).stdout
+        listed = subprocess.run([str(nm), '-D', '--defined-only', str(path)], capture_output=True, text=True, check=False).stdout
         if not re.search(rf'\sT {symbol}$', listed, re.M):
             failures.append(f'{library}: {symbol} is not exported')
     return failures

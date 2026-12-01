@@ -25,11 +25,11 @@ mapfile -t tls_sources < <(find test-fixtures/android-tls-host -maxdepth 1 -name
 tls_sources+=(android/app/src/main/java/nodellm/android/TlsIdentity.kt android/app/src/main/java/nodellm/android/AndroidServer.kt)
 tls_sources+=(android/app/src/main/java/nodellm/android/ConnectionPool.kt gateway/src/main/kotlin/nodellm/gateway/Reply.kt core/src/main/kotlin/nodellm/core/SnapshotFields.kt gateway/src/main/kotlin/nodellm/gateway/RequestBodyLimits.kt android/app/src/main/java/nodellm/android/ConnectionLimits.kt android/app/src/main/java/nodellm/android/ConnectionAdmission.kt android/app/src/main/java/nodellm/android/ConnectionHandler.kt android/app/src/main/java/nodellm/android/RequestDeadline.kt android/app/src/main/java/nodellm/android/ConnectionFailure.kt)
 tls_sources+=(test-fixtures/android-response-host/GatewayStubs.kt test-fixtures/android-response-host/AndroidLogStub.kt "$output_dir/SnapshotUnderTest.kt")
-java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$stdlib:$gson:$nanohttpd$bc_classpath" \
   -d "$output_dir/checks.jar" "${tls_sources[@]}" > "$output_dir/compile.log" 2>&1
 java -cp "$output_dir/checks.jar:$stdlib:$gson:$nanohttpd$bc_classpath" GuardReadChecksKt
-java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$output_dir/checks.jar:$stdlib:$nanohttpd" \
   -d "$output_dir/legacy-caller.jar" test-fixtures/android-tls-host/legacy/*.kt > "$output_dir/legacy-compile.log" 2>&1
 java -cp "$output_dir/checks.jar:$output_dir/legacy-caller.jar:$stdlib:$gson:$nanohttpd" LegacyCallerKt

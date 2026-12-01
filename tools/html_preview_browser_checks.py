@@ -16,15 +16,15 @@ import urllib.request
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from html_preview_serve import gateway_policies, serve  # noqa: E402
+from host_toolchain import ToolchainError, firefox_path, geckodriver_path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-DRIVER = ROOT / '.tools/geckodriver/geckodriver'
 
 
 class Session:
-    def __init__(self, port: int):
+    def __init__(self, port: int, driver: Path):
         self.base = f'http://127.0.0.1:{port}'
-        self.process = subprocess.Popen([str(DRIVER), '--host', '127.0.0.1', '--port', str(port), '--log', 'fatal'],
+        self.process = subprocess.Popen([str(driver), '--host', '127.0.0.1', '--port', str(port), '--log', 'fatal'],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 15
         while True:
@@ -89,8 +89,12 @@ def note_when(session: Session, prefix: str) -> str:
 
 
 def main() -> int:
-    assert DRIVER.exists(), 'geckodriver is missing from .tools/geckodriver'
-    assert shutil.which('firefox'), 'Firefox is required for the preview check'
+    try:
+        driver = geckodriver_path()
+        firefox_path()
+    except ToolchainError as error:
+        print(f'HTML preview browser checks: {error}', file=sys.stderr)
+        return 1
     sandbox_policy, page_policy = gateway_policies()
     assert "sandbox allow-scripts" in sandbox_policy and "script-src 'self'" in page_policy, 'policies not read from the gateway'
     good = make_site(ROOT, with_frame=True)
@@ -99,7 +103,7 @@ def main() -> int:
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         driver_port = probe.getsockname()[1]
-    session = Session(driver_port)
+    session = Session(driver_port, driver)
     try:
         # The frame is served and runs: the source reaches the sandboxed page only after its ready message.
         session.request('POST', f'/session/{session.sid}/url', {'url': f'http://127.0.0.1:{servers[0].server_address[1]}/index.html'})

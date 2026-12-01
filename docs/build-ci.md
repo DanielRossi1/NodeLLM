@@ -21,13 +21,28 @@ Il workflow è `.github/workflows/android.yml` ed è eseguito su `ubuntu-latest`
    (comportamento predefinito invariato) e **non** i controlli della modalità release. La modalità release
    si richiede con `tools/build-android.sh release`, usato dal workflow. Su push non-tag e pull request la build è
    non firmata (`-Pnodellm.allowUnsignedRelease=true`); su tag `v*` la versione viene dal tag e la firma usa i segreti.
-4. **Controlli host**: `tools/check.sh`.
+4. **Controlli host**: `tools/check.sh`, dopo lo step `jinja2` (versione `JINJA2_VERSION` in `tools/ci/pins.env`,
+   installata con `pip --user` dopo `setup-python` 3.12: il Python di sistema di Ubuntu è gestito da PEP 668 e
+   rifiuta l'installazione utente).
 5. **Firma**: `tools/ci/sign-apk.sh` firma di nuovo l'APK release con la stessa chiave dei segreti, se presenti.
    Verifica la firma e l'allineamento a 16 KB.
 6. **Artefatto**: `nodellm-<versionName>.apk` e il file `.sha256`, caricati come artefatto del workflow (30 giorni).
 7. **Release**: se il riferimento è un tag `v*`, lo stesso APK e lo SHA-256 vengono pubblicati in una GitHub Release.
 
 Le variabili di ambiente che collegano il runner agli script sono documentate in ciascun file.
+
+**Ordine di ricerca degli strumenti (nessun percorso fisso della macchina).** Ogni script cerca nell'ordine:
+variabile esplicita (`NODELLM_*`), poi posizione standard del runner o dell'SDK (`ANDROID_HOME`,
+`ANDROID_SDK_ROOT`, `JAVA_HOME`, `PATH`, `GECKOWEBDRIVER`), infine la cartella `.tools/` del repository,
+usata in locale. Il codice che risolve questi percorsi è in `tools/host_toolchain.py` (NDK, JDK, geckodriver,
+Firefox) e `tools/kotlin_classpath.py` (compilatore Kotlin).
+
+- **NDK**: `NODELLM_NDK_HOME`, poi `<sdk>/ndk/<NDK_VERSION>`; la versione è `NDK_VERSION` in `tools/ci/pins.env`.
+- **Kotlin**: solo la versione dichiarata in `android/build.gradle.kts` (2.0.21); cercata nella cache Gradle
+  (`GRADLE_CACHE_ROOT`, `MAVEN_CACHE_ROOT`, `.gradle-home/`) e in `.tools/gradle/lib`. Un jar 1.9.x non viene scelto.
+- **geckodriver e Firefox** per `tools/html_preview_browser_checks.py`: `.tools/geckodriver/geckodriver`, poi
+  `$GECKOWEBDRIVER/geckodriver`, poi `PATH`. Se mancano, lo script termina con un messaggio che li nomina.
+- **JDK** per `javap` e `java`: `NODELLM_JAVA_HOME`, `JAVA_HOME`, `.tools/jdk`, `PATH`.
 Gli script di build accettano override opzionali, con il comportamento locale invariato:
 `NODELLM_JAVA_HOME`, `NODELLM_ANDROID_SDK`, `NODELLM_NDK_HOME`, `NODELLM_GRADLE`,
 `NODELLM_LLAMA_SOURCE`, `NODELLM_MICROPYTHON_SOURCE`.

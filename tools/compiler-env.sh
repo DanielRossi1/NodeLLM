@@ -4,18 +4,13 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/repo-jdk.sh"
 export TMPDIR="$PWD/build/tmp"
 mkdir -p "$TMPDIR"
-cache_root="$PWD/.gradle-home/caches/modules-2/files-2.1"
+# Kotlin compiler jars for the project's Kotlin version: see tools/kotlin_classpath.py for the search order.
+kotlin_env=$(python3 -I "$(dirname "${BASH_SOURCE[0]}")/kotlin_classpath.py") || exit 1
+eval "$kotlin_env"
+kotlin_classpath="$KOTLIN_COMPILER_CLASSPATH"
+stdlib="$KOTLIN_STDLIB_JAR"
 find_first() { find "$1" -name "$2" -type f 2>/dev/null | sort | head -n 1; }
-compiler="${KOTLIN_COMPILER_JAR:-}"
-if [[ -z "$compiler" ]]; then
-  compiler=$(find_first "${GRADLE_CACHE_ROOT:-$PWD/.tools/gradle/lib}" 'kotlin-compiler-embeddable-*.jar')
-fi
-if [[ -z "$compiler" || ! -f "$compiler" ]]; then
-  echo 'Kotlin compiler unavailable. Set KOTLIN_COMPILER_JAR; no software was installed.' >&2
-  exit 1
-fi
-kotlin_lib=$(dirname "$compiler")
-stdlib=$(find_first "$kotlin_lib" 'kotlin-stdlib-*.jar')
+cache_root="$PWD/.gradle-home/caches/modules-2/files-2.1"
 gson="${GSON_JAR:-}"
 if [[ -z "$gson" ]]; then
   gson=$(find_first "${MAVEN_CACHE_ROOT:-$cache_root}" 'gson-2.10.1.jar')
@@ -36,7 +31,7 @@ compile_workspace() {
   sources+=(android/app/src/main/java/nodellm/android/PromptSpans.kt)
   sources+=(android/app/src/main/java/nodellm/android/ChannelWork.kt)
   sources+=(android/app/src/main/java/nodellm/android/ExternalLinks.kt)
-  java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+  java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
     -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$stdlib:$gson" \
     -d build/nodellm-host.jar "${sources[@]}"
 }

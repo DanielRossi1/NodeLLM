@@ -5,18 +5,23 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import threading
+
+sys.path.insert(0,str(Path(__file__).resolve().parent))
+from host_toolchain import ToolchainError,java_tool
 
 root=Path(__file__).resolve().parents[1]
 folder=root/'build/mcp-wire';folder.mkdir(parents=True,exist_ok=True)
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--classpath',required=True,help='Repository-local compiled test classes/jars, including Gson and Kotlin runtime')
-parser.add_argument('--java',default=str(root/'.tools/jdk/bin/java'))
+parser.add_argument('--java',default=None,help='JDK java executable; default: NODELLM_JAVA_HOME, JAVA_HOME, .tools/jdk, PATH')
 args=parser.parse_args()
 for entry in args.classpath.split(os.pathsep):
     path=Path(entry).resolve()
     if not path.is_relative_to(root) or not path.exists():parser.error('Classpath entries must exist inside the repository')
-java=Path(args.java).resolve()
+try:java=Path(args.java or java_tool('java')).resolve()
+except ToolchainError as error:parser.error(str(error))
 if not java.is_file():parser.error('Set --java to an existing JDK executable')
 spec=importlib.util.spec_from_file_location('owned_mcp_fixture',root/'tools/mcp_http_fixture.py')
 fixture=importlib.util.module_from_spec(spec);spec.loader.exec_module(fixture)
