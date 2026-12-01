@@ -1,0 +1,334 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "path": ".gitignore",
+      "rule": "ai-trace",
+      "reason": "The ignore list names the excluded files by design."
+    },
+    {
+      "path": "android/app/src/main/java/nodellm/android/WorkLocks.kt",
+      "rule": "email-address",
+      "reason": "Kotlin this@label qualifier, not an email address."
+    },
+    {
+      "path": "docs/model-tools-plan.md",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "docs/security-audit-2026-11-22.md",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "docs/work-projects.md",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/main/kotlin/nodellm/gateway/AdmissionRoutes.kt",
+      "rule": "secret-assignment",
+      "reason": "Kotlin local variable named token that holds a path segment, not a credential."
+    },
+    {
+      "path": "gateway/src/main/kotlin/nodellm/gateway/FetchProvenance.kt",
+      "rule": "email-address",
+      "reason": "Documentation example of a URL with credentials, which the code refuses; not an address."
+    },
+    {
+      "path": "gateway/src/main/kotlin/nodellm/gateway/ProjectMemory.kt",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/BackgroundRouteChecks.kt",
+      "rule": "secret-assignment",
+      "reason": "Test reads a secret that its own fixture gateway issues in the response; no stored credential."
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/FetchProvenanceChecks.kt",
+      "rule": "email-address",
+      "reason": "Test URLs with credentials and a placeholder example.com domain."
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/ProjectArchiveChecks.kt",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/ProjectMemoryChecks.kt",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/ProjectWriteChecks.kt",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/StaticGuidanceChecks.kt",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/UntrustedBlockChecks.kt",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/WebToolsChecks.kt",
+      "rule": "email-address",
+      "reason": "Test URL with a placeholder user:password credential and example.com domain, expected to be refused."
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/WebToolsChecks.kt",
+      "rule": "lan-address",
+      "reason": "Deliberate SSRF test list of private and special-use addresses that web tools must refuse."
+    },
+    {
+      "path": "native/generation.cpp",
+      "rule": "secret-assignment",
+      "reason": "C++ variable named token that holds a sampled token id, not a credential."
+    },
+    {
+      "path": "native/python-host-test.c",
+      "rule": "email-address",
+      "reason": "Python decorator text inside a C test string, not an address."
+    },
+    {
+      "path": "native/stream-ubatch.hpp",
+      "rule": "secret-assignment",
+      "reason": "Variable per_token in a memory estimate, not a credential."
+    },
+    {
+      "path": "native/third_party/sqlite/sqlite3.c",
+      "rule": "home-path",
+      "reason": "Vendored SQLite documentation example path, not a real home directory."
+    },
+    {
+      "path": "native/third_party/sqlite/sqlite3.c",
+      "rule": "secret-assignment",
+      "reason": "Vendored SQLite source; the matches are identifiers in its C code, not credentials."
+    },
+    {
+      "path": "native/third_party/sqlite/sqlite3.h",
+      "rule": "home-path",
+      "reason": "Vendored SQLite documentation example path, not a real home directory."
+    },
+    {
+      "path": "native/visual-grammar-tests.cpp",
+      "rule": "secret-assignment",
+      "reason": "C++ loop variable named token that holds a vocabulary id, not a credential."
+    },
+    {
+      "path": "node-skills/skills/project-files.md",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "node-skills/skills/project-memory.md",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "tools/admission_checks.mjs",
+      "rule": "secret-assignment",
+      "reason": "Test variable named token that holds a generated identifier, not a credential."
+    },
+    {
+      "path": "tools/app-backup.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/app_backup_checks.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/app_backup_fake_phone.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/app_backup_flow.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/app_backup_guard_checks.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/app_backup_lib.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/app_backup_policy.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/app_backup_tar.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/backup-prune.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/backup_prune_checks.py",
+      "rule": "sensitive-file-name",
+      "reason": "Source code of the local app backup tooling; the file name matches the backup pattern but holds no backup data."
+    },
+    {
+      "path": "tools/eval/tool_round_cases.py",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "tools/file_tree_checks.mjs",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "tools/file_viewer_checks.mjs",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "tools/file_viewer_checks.mjs",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "docs/AGENTS.md"
+    },
+    {
+      "path": "tools/https-target-checks.py",
+      "rule": "ai-trace",
+      "reason": "Path-traversal probe: the server must refuse it; the name is only a request target.",
+      "contains": "/../AGENTS.md"
+    },
+    {
+      "path": "tools/mcp_http_fixture.py",
+      "rule": "secret-assignment",
+      "reason": "Test fixture constant with a fixed dummy value for the local MCP HTTP fixture."
+    },
+    {
+      "path": "tools/project_memory_ui_checks.mjs",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "tools/project_memory_ui_checks.mjs",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "docs/AGENTS.md"
+    },
+    {
+      "path": "tools/remembered_access_checks.mjs",
+      "rule": "secret-assignment",
+      "reason": "Test secret built from a fixed dummy string of repeated characters."
+    },
+    {
+      "path": "tools/tool_card_checks.mjs",
+      "rule": "email-address",
+      "reason": "Test URL with a placeholder user:password credential and example.com domain."
+    },
+    {
+      "path": "web/file-rows.js",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "web/licenses/pdfbox-NOTICE.txt",
+      "rule": "lan-address",
+      "reason": "Vendored Apache PDFBox NOTICE text: a Unicode script data file version number."
+    },
+    {
+      "path": "web/vendor/katex/katex.min.js",
+      "rule": "secret-assignment",
+      "reason": "Vendored minified KaTeX library; matches identifiers in its code, not credentials."
+    },
+    {
+      "path": "web/work-files.js",
+      "rule": "ai-trace",
+      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/main/kotlin/nodellm/gateway/ProjectMemory.kt",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": "GEMINI.md"
+    },
+    {
+      "path": "gateway/src/main/kotlin/nodellm/gateway/ProjectMemory.kt",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": ".cursorrules"
+    },
+    {
+      "path": "gateway/src/main/kotlin/nodellm/gateway/ProjectMemory.kt",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": "copilot-instructions.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/ProjectMemoryChecks.kt",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": "GEMINI.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/ProjectMemoryChecks.kt",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": "copilot"
+    },
+    {
+      "path": "node-skills/skills/project-files.md",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": "GEMINI.md"
+    },
+    {
+      "path": "node-skills/skills/project-files.md",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": ".cursorrules"
+    },
+    {
+      "path": "node-skills/skills/project-files.md",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": "copilot-instructions.md"
+    },
+    {
+      "path": "native/third_party/sqlite/sqlite3.c",
+      "rule": "ai-trace",
+      "reason": "Upstream SQLite source comment, third-party text kept unmodified; not a project trace.",
+      "contains": "so Claude"
+    }
+  ]
+}

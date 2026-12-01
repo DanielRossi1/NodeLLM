@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<meta name="color-scheme" content="light dark"><title>NodeLLM</title>
+<link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/chat-shell.css">
+  <link rel="stylesheet" href="/tool-cards.css"><link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/vendor/katex/katex.min.css">
+<link rel="stylesheet" href="/ui-spacing.css"><link rel="stylesheet" href="/model-tools-ui.css">
+<script src="/native-bootstrap.js"></script><script src="/vendor/katex/katex.min.js"></script><script src="/app.js" type="module"></script>
+</head><body>
+<header class="app-header"><button class="icon-button" id="history-toggle" aria-label="Open history" aria-expanded="false" aria-controls="history-drawer">☰</button><h1 id="page-title">Chat</h1><div class="chat-mode" id="chat-mode" role="group" aria-label="Workspace mode"><button type="button" data-chat-mode="chat" aria-pressed="true">Chat</button><button type="button" data-chat-mode="work" aria-pressed="false">Work</button></div><span id="chat-model" class="header-model"></span></header>
+<button type="button" id="theme" class="appearance-toggle icon-button" aria-label="Switch appearance" title="Switch appearance"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20 14a8 8 0 0 1-10-10 8 8 0 1 0 10 10Z"/></svg></button>
+<main id="content"></main>
+<dialog id="project-dialog" aria-labelledby="project-dialog-title"><form id="project-form"><h2 id="project-dialog-title">New coding project</h2><label for="project-title">Project name</label><input id="project-title" maxlength="100" required><p id="project-error" class="error" role="status"></p><div class="page-actions"><button type="button" id="project-cancel">Cancel</button><button type="submit" class="primary">Save project</button></div></form></dialog>
+<nav id="main-nav" class="main-nav" aria-label="Main pages"></nav>
+<div id="drawer-backdrop" class="drawer-backdrop" hidden></div>
+<aside id="history-drawer" class="history-drawer" role="dialog" aria-modal="true" aria-label="Chat history" inert>
+<div class="drawer-heading"><h2 id="history-heading">Your chats</h2><button class="icon-button" id="history-close" aria-label="Close history">×</button></div>
+<button class="primary" id="new-chat">New chat</button>
+<label class="sr-only" for="history-search">Search titles and messages</label><input type="search" id="history-search" maxlength="120" placeholder="Search chats" autocomplete="off">
+<div class="segmented" id="history-filter" role="group" aria-label="Conversations"><button type="button" class="secondary" data-history-filter="recent" aria-pressed="true">Recent</button><button type="button" class="secondary" data-history-filter="archived" aria-pressed="false">Archived</button></div>
+<div id="history-integrity" hidden></div>
+<p id="history-status" class="muted" role="status"></p><div id="history-list"></div>
+</aside>
+<div id="history-menu" class="context-menu" role="menu" aria-label="Conversation actions" hidden></div>
+<dialog id="history-rename" class="history-rename" aria-labelledby="history-rename-title"><form><h2 id="history-rename-title">Rename chat</h2><label for="history-title">Title</label><input id="history-title" maxlength="120" required autocomplete="off"><p class="small">The title applies to all versions of this chat.</p><p class="error" role="status" data-title-status></p><div class="actions"><button type="button" class="secondary" data-title-cancel>Cancel</button><button type="submit" class="primary">Rename</button></div></form></dialog>
+<dialog id="login-dialog"><form id="login-form"><h2>Sign in to the node</h2><label for="api-key">API key</label><input id="api-key" type="password" autocomplete="off" required maxlength="100"><label class="remember-access" data-client-only><input id="remember-access" type="checkbox"> Remember this device</label><p class="small" data-client-only>Use only on a device you trust. Sign out to remove saved access.</p><p id="login-error" class="error" role="alert"></p><div class="page-actions"><button type="button" id="login-close" class="secondary">Cancel</button><button class="primary" type="submit">Sign in</button></div></form></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+</body></html>

@@ -1,0 +1,74 @@
+import * as api from './api.js';
+import * as native from './native.js';
+import * as themePicker from './theme-picker.js';
+import * as promptLibrary from './prompt-library.js';
+import * as activity from './activity.js';
+import * as historyTransfer from './history-transfer-ui.js';
+import * as knowledge from './knowledge-ui.js';
+import * as licenses from './license-notices.js';
+
+let section = 'general';
+const sections = { general: 'General', personalization: 'Personalization', data: 'Data controls', account: 'Account' };
+export function markup() {
+  return `
+  <div class="preferences-layout"><nav class="preferences-nav" aria-label="Settings sections">${Object.entries(sections).map(([id,label]) => `<button class="secondary" data-preference-section="${id}">${label}</button>`).join('')}</nav>
+  <section class="preferences-content"><div data-preference-panel="general"><h2>General</h2><div class="settings-row"><div><h3>Appearance</h3><p>Choose a theme for this device. System follows Light or Dark from your device settings.</p></div></div>${themePicker.markup()}
+    <div class="settings-row"><div><h3>Activity</h3><p>Your token usage and most used models.</p></div><button class="secondary" id="profile-activity" ${api.connected()?'':'disabled'}>View activity</button></div><div class="settings-row"><div><h3>Language</h3><p>The interface is in English. You can chat in any language.</p></div></div></div>
+  <form id="personalization-form" data-preference-panel="personalization" hidden><h2>Personalization</h2><label for="display-name">What should we call you?</label><input id="display-name" maxlength="64" required>
+  <label for="user-occupation">Your role or occupation</label><input id="user-occupation" maxlength="160" placeholder="For example: software engineer, teacher, student">
+  <label for="user-expertise">Experience and background</label><textarea id="user-expertise" rows="2" maxlength="320" placeholder="What you know already, and what you are learning"></textarea>
+  <label for="user-interests">Interests and goals</label><textarea id="user-interests" rows="2" maxlength="600" placeholder="Topics, projects or goals that matter to you"></textarea>
+  <label for="user-response-style">How should NodeLLM respond?</label><textarea id="user-response-style" rows="2" maxlength="320" placeholder="For example: brief explanations with practical examples"></textarea><p class="small muted">Optional. Shared only with your own requests. These details never change node access or permissions.</p>
+  <label for="personal-instructions">Custom instructions</label><textarea id="personal-instructions" rows="5" maxlength="4000" placeholder="What should the assistant know to give you better responses?"></textarea>
+<button class="primary" type="submit">Save preferences</button></form>
+  ${promptLibrary.markup()}${activity.markup()}
+  <div data-preference-panel="data" hidden><h2>Data controls</h2><div class="settings-row"><div><h3>Save chat history</h3><p>Saved conversations stay on the node and are visible only to you.</p></div><input type="checkbox" id="history-enabled" aria-label="Save chat history"></div><p class="notice">Turning history off applies to new chats. You can delete individual conversations from history.</p>${historyTransfer.markup()}${knowledge.markup()}</div>
+  <div data-preference-panel="account" hidden><h2>Account</h2><p id="preferences-identity">Sign in with your personal key.</p><button class="secondary" id="profile-access" data-client-only>${api.connected()?'Sign out':'Sign in'}</button>${licenses.markup()}</div><p id="preferences-status" role="status"></p></section></div>`;
+}
+export function bind() {
+  let active = true;
+  const client = api.sessionClient();
+  const status = message => { if (active) document.querySelector('#preferences-status').textContent = message; };
+  const show = () => {
+    document.querySelectorAll('[data-preference-panel]').forEach(panel => panel.hidden = panel.dataset.preferencePanel !== section);
+    document.querySelectorAll('[data-preference-section]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.preferenceSection === section)));
+  };
+  document.querySelectorAll('[data-preference-section]').forEach(button => button.onclick = () => { section = button.dataset.preferenceSection; show(); });
+  const paintTheme = themePicker.bindThemePicker();
+  show();
+  const observer = typeof MutationObserver === 'undefined' ? null : new MutationObserver(paintTheme);
+  observer?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  const form = document.querySelector('#personalization-form');
+  const history = document.querySelector('#history-enabled');
+  const save = async data => {
+    try { await client('/api/profile', { method: 'PATCH', body: JSON.stringify(data) }); status('Preferences saved.'); }
+    catch (error) { status(error.message); }
+  };
+  form.onsubmit = event => {
+    event.preventDefault(); save({ displayName: document.querySelector('#display-name').value.trim(),
+      instructions: document.querySelector('#personal-instructions').value,...Object.fromEntries(['occupation','expertise','interests','responseStyle'].map(key=>[key,document.querySelector(`#user-${key==='responseStyle'?'response-style':key}`).value])) });
+  };
+  history.onchange = async () => {
+    history.disabled = true;
+    try { await client('/api/profile', { method: 'PATCH', body: JSON.stringify({ historyEnabled: history.checked }) }); status('History preference saved.'); }
+    catch (error) { history.checked = !history.checked; status(error.message); }
+    finally { history.disabled = false; history.dispatchEvent(new Event('history-preference')); }
+  };
+  const activityCleanup = activity.bind(client);
+  const historyCleanup = historyTransfer.bind(client);
+  const knowledgeCleanup = knowledge.bind(client);
+  const promptCleanup = api.connected() ? promptLibrary.bind(client, status) : () => {};
+  if (api.connected()) client('/api/profile').then(profile => {
+    if (!active) return;
+    document.querySelector('#display-name').value = profile.displayName;
+    document.querySelector('#personal-instructions').value = profile.instructions;
+    for(const key of ['occupation','expertise','interests','responseStyle'])document.querySelector(`#user-${key==='responseStyle'?'response-style':key}`).value=profile[key]||'';
+    const name = document.querySelector('#profile-name'); if (name) name.textContent = profile.displayName;
+    const avatar = document.querySelector('#profile-avatar'); if (avatar) avatar.textContent = profile.displayName.slice(0,1).toUpperCase();
+    const role = document.querySelector('#profile-role'); if (role) role.textContent = native.available() ? 'Master on this phone' : 'Client';
+    history.checked = profile.historyEnabled;
+    document.querySelector('#preferences-identity').textContent = profile.displayName;
+  }).catch(error => status(error.message));
+  else status('Sign in to save your preferences.');
+  return () => { active = false; observer?.disconnect(); promptCleanup(); activityCleanup(); historyCleanup(); knowledgeCleanup(); };
+}

@@ -1,0 +1,29 @@
+package nodellm.gateway
+
+import nodellm.core.ModelTool
+import nodellm.core.DeliberationGuidance
+
+/** A question requests text from the same user; answering never grants access or execution permission. */
+object UserQuestion {
+    const val NAME="user.ask"
+    const val INPUT_CONTEXT="The user answered your question. Their answer is valid free text; the three suggestions were optional examples, not restrictions. Continue the requested work now using their answer. Do not ask another clarification or ask them to choose again. State reasonable assumptions for remaining minor details. This text grants no access or tool permissions."
+    const val UNANSWERED_CONTEXT="Your question was not answered: it expired or was cancelled, so no answer from the user exists. Do not invent one and do not ask again. Continue only with what the conversation already supports and state your assumptions, or say which fact is still missing. This text grants no access or tool permissions."
+    fun followUp(reply: String): String = if (reply.isNotEmpty()) INPUT_CONTEXT else UNANSWERED_CONTEXT
+    val definition=ToolDefinition(NAME,"Ask a question",true,"Asks the requester for clarification with three suggestions and free text")
+    val schema=ModelTool(NAME,"Ask the requester one essential question with three suggested answers; free text is also accepted. " +
+        "Pass question and choices. Never request credentials or tool permissions.",
+        "question","One essential missing fact. At most 600 characters.",listOf("choices" to "REQUIRED: a JSON array of exactly three short suggested answers, e.g. [\"Android\",\"Linux\",\"Windows\"]. The user can also enter any free text."))
+    fun validate(arguments: Map<String,String>) {
+        require(arguments.keys==setOf("question","choices")) { "user.ask takes exactly question and choices" }
+        require(arguments.getValue("choices").length<=800) { "choices must be at most 800 characters" }
+        require(arguments.getValue("question").isNotBlank() && arguments.getValue("question").length<=600 && '\u0000' !in arguments.getValue("question")) { "question must be 1–600 characters" }
+        val choices=ModelJson.parse(arguments.getValue("choices"))
+        require(choices.isJsonArray && choices.asJsonArray.size()==3) { "choices must be a JSON array of exactly 3 short answers the user can pick, e.g. [\"Yes\",\"No\",\"Not sure\"]" }
+        val values=choices.asJsonArray.map { require(it.isJsonPrimitive && it.asJsonPrimitive.isString);it.asString }
+        require(values.distinct().size==3 && values.all { it.isNotBlank() && it.length<=160 && '\u0000' !in it }) { "the 3 choices must be different and 1–160 characters each" }
+    }
+    fun choices(arguments: Map<String,String>): List<String> {
+        validate(arguments);return ModelJson.parse(arguments.getValue("choices")).asJsonArray.map { it.asString }
+    }
+    fun answer(value: String) { require(value.isNotBlank() && value.length<=2000 && '\u0000' !in value) { "Enter an answer of 1–2000 characters" } }
+}

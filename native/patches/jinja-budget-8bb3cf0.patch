@@ -1,0 +1,166 @@
+--- a/common/jinja/runtime.cpp	2026-11-22 02:42:41.655463428 +0100
++++ b/common/jinja/runtime.cpp	2026-11-22 02:43:01.686479409 +0100
+@@ -2,6 +2,7 @@
+ #include "runtime.h"
+ #include "value.h"
+ #include "utils.h"
++#include "budget.h"
+ 
+ #include <string>
+ #include <vector>
+@@ -14,6 +15,13 @@
+ 
+ namespace jinja {
+ 
++// NodeLLM patch: string values from operators, filters and functions count against the render budget.
++static value charged(value result) {
++    if (is_val<value_string>(result)) render_budget::produce(result->as_string().length());
++    return result;
++}
++
++
+ void enable_debug(bool enable) {
+     g_jinja_debug = enable;
+ }
+@@ -52,6 +60,7 @@
+ 
+ // execute with error handling
+ value statement::execute(context & ctx) const {
++    render_budget::step();
+     try {
+         return execute_impl(ctx);
+     } catch (const continue_statement::signal & /* ex */) {
+@@ -252,6 +261,7 @@
+             (op.value == "~" || op.value == "+")) {
+         JJ_DEBUG("String concatenation with %s operator", op.value.c_str());
+         auto output = left_val->as_string().append(right_val->as_string());
++        render_budget::produce(output.length());
+         auto res = mk_val<value_string>();
+         res->val_str = std::move(output);
+         return res;
+@@ -268,6 +278,7 @@
+         if (repeat <= 0) {
+             return res;
+         }
++        render_budget::produce_repeat(static_cast<size_t>(repeat), str.length());
+         for (int64_t i = 0; i < repeat; ++i) {
+             res->val_str.append(str);
+         }
+@@ -374,7 +385,7 @@
+ }
+ 
+ value filter_expression::execute_impl(context & ctx) const {
+-    return apply_filter(ctx, filter, operand->execute(ctx));
++    return charged(apply_filter(ctx, filter, operand->execute(ctx)));
+ }
+ 
+ value filter_statement::execute_impl(context & ctx) const {
+@@ -384,7 +395,7 @@
+     gather_string_parts_recursive(body_val, parts);
+ 
+     JJ_DEBUG("FilterStatement: applying filter to body string of length %zu", parts->val_str.length());
+-    return apply_filter(ctx, filter, parts);
++    return charged(apply_filter(ctx, filter, parts));
+ }
+ 
+ value test_expression::execute_impl(context & ctx) const {
+@@ -948,7 +959,7 @@
+     }
+     auto * callee_func = cast_val<value_func>(callee_val);
+     JJ_DEBUG("Calling function '%s' with %zu arguments", callee_func->name.c_str(), args.count());
+-    return callee_func->invoke(args);
++    return charged(callee_func->invoke(args));
+ }
+ 
+ value keyword_argument_expression::execute_impl(context & ctx) const {
+--- a/common/jinja/value.cpp	2026-11-22 02:42:41.656453084 +0100
++++ b/common/jinja/value.cpp	2026-11-22 02:42:55.175472626 +0100
+@@ -1,6 +1,7 @@
+ #include "runtime.h"
+ #include "unicode.h"
+ #include "value.h"
++#include "budget.h"
+ 
+ // for converting from JSON to jinja values
+ #include "json.h"
+@@ -458,6 +459,7 @@
+             if (step == 0) {
+                 throw raised_exception("range() step argument must not be zero");
+             }
++            jinja::render_budget::items(start, stop, step);
+             if (step > 0) {
+                 for (int64_t i = start; i < stop; i += step) {
+                     out->push_back(mk_val<value_int>(i));
+--- /dev/null	2026-11-15 17:12:32.332088972 +0100
++++ b/common/jinja/budget.h	2026-11-22 02:42:50.180752227 +0100
+@@ -0,0 +1,70 @@
++#pragma once
++// NodeLLM patch (native/patches/jinja-budget-*.patch). Bounds one render of an untrusted chat template.
++// PromptTemplate arms a render_budget for its thread; without one every check is a no-op, so other callers keep
++// the upstream behaviour. Checks run per statement, per string value built by operators, filters and functions,
++// per string repetition, and per range() expansion.
++#include <chrono>
++#include <cstddef>
++#include <cstdint>
++#include <stdexcept>
++
++namespace jinja {
++
++struct render_budget {
++    static inline thread_local render_budget * current = nullptr;
++    static constexpr size_t maximum_value_bytes = size_t(4) << 20;
++    static constexpr uint64_t maximum_range_items = 100000;
++
++    size_t steps;
++    size_t bytes;
++    std::chrono::steady_clock::time_point deadline;
++
++    render_budget(size_t maximum_steps, size_t maximum_total_bytes, std::chrono::milliseconds wall_clock)
++        : steps(maximum_steps), bytes(maximum_total_bytes), deadline(std::chrono::steady_clock::now() + wall_clock) {}
++
++    static void step() {
++        auto * budget = current;
++        if (!budget) return;
++        if (budget->steps == 0 || std::chrono::steady_clock::now() > budget->deadline) {
++            throw std::runtime_error("Chat template exceeded its execution budget");
++        }
++        --budget->steps;
++    }
++
++    static void produce(size_t amount) {
++        auto * budget = current;
++        if (!budget) return;
++        if (amount > maximum_value_bytes || amount > budget->bytes) {
++            throw std::runtime_error("Chat template produced too much output");
++        }
++        budget->bytes -= amount;
++    }
++
++    static void produce_repeat(size_t count, size_t unit) {
++        if (unit != 0 && count > maximum_value_bytes / unit) {
++            throw std::runtime_error("Chat template produced too much output");
++        }
++        produce(count * unit);
++    }
++
++    static void items(int64_t start, int64_t stop, int64_t step) {
++        if (!current || step == 0) return;
++        const bool forward = step > 0;
++        if (forward ? stop <= start : start <= stop) return;
++        const uint64_t span = forward ? uint64_t(stop) - uint64_t(start) : uint64_t(start) - uint64_t(stop);
++        const uint64_t magnitude = forward ? uint64_t(step) : uint64_t(0) - uint64_t(step);
++        if ((span - 1) / magnitude + 1 > maximum_range_items) {
++            throw std::runtime_error("Chat template range() expands to too many items");
++        }
++    }
++};
++
++struct render_budget_scope {
++    render_budget * previous;
++    explicit render_budget_scope(render_budget & budget) : previous(render_budget::current) { render_budget::current = &budget; }
++    ~render_budget_scope() { render_budget::current = previous; }
++    render_budget_scope(const render_budget_scope &) = delete;
++    render_budget_scope & operator=(const render_budget_scope &) = delete;
++};
++
++} // namespace jinja

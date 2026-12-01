@@ -1,0 +1,109 @@
+[
+  {
+    "id": "real-model-draft-0",
+    "source": "{\"nodes\":[{\"id\":\"1\",\"label\":\"Ordine\",\"type\":\"input\"},{\"id\":\"2\",\"label\":\"Controllazione\",\"type\":\"process\"},{\"id\":\"3\",\"label\":\"Pagamento\",\"type\":\"action\"},{\"id\":\"4\",\"label\":\"Spedimento\",\"type\":\"action\"},{\"id\":\"5\",\"label\":\"Promemoria\",\"type\":\"action\"}],\"edges\":[{\"from\":\"1\",\"to\":\"2\"},{\"from\":\"2\",\"to\":\"3\"},{\"from\":\"3\",\"to\":\"4\"},{\"from\":\"3\",\"to\":\"5\"}]",
+    "recover": true,
+    "visualKind": "diagram"
+  },
+  {
+    "id": "real-model-draft-1",
+    "source": "{\"nodes\":[{\"id\":\"1\",\"label\":\"Ordine\",\"type\":\"input\"},{\"id\":\"2\",\"label\":\"Controllazione\",\"type\":\"process\"},{\"id\":\"3\",\"label\":\"Pagamento\",\"type\":\"action\"},{\"id\":\"4\",\"label\":\"Spedimento\",\"type\":\"action\"},{\"id\":\"5\",\"label\":\"Promemoria\",\"type\":\"action\"}],\"edges\":[{\"from\":\"1\",\"to\":\"2\"},{\"from\":\"2\",\"to\":\"3\"},{\"from\":\"3\",\"to\":\"4\"},{\"from\":\"3\",\"to\":\"5\"}]",
+    "recover": true,
+    "visualKind": "diagram"
+  },
+  {
+    "id": "container-2",
+    "source": "{\"x\":[2,3]",
+    "recover": true
+  },
+  {
+    "id": "container-3",
+    "source": "{\"x\":{\"a\":1}",
+    "recover": true
+  },
+  {
+    "id": "container-4",
+    "source": "{\"x\":1",
+    "recover": false
+  },
+  {
+    "id": "container-5",
+    "source": "{\"x\":\"ab",
+    "recover": false
+  },
+  {
+    "id": "container-6",
+    "source": "{\"x\":",
+    "recover": false
+  },
+  {
+    "id": "container-7",
+    "source": "{\"x\":[1,",
+    "recover": false
+  },
+  {
+    "id": "container-8",
+    "source": "{\"x\":[1",
+    "recover": false
+  },
+  {
+    "id": "container-9",
+    "source": "{\"x\":{\"a\":1",
+    "recover": false
+  },
+  {
+    "id": "container-10",
+    "source": "[1,2",
+    "recover": false
+  },
+  {
+    "id": "container-11",
+    "source": "{\"x\":[] ,",
+    "recover": false
+  },
+  {
+    "id": "container-12",
+    "source": "{}{}",
+    "recover": false
+  },
+  {
+    "id": "container-13",
+    "source": "{\"x\":[1e]",
+    "recover": false
+  },
+  {
+    "id": "non-json-escape",
+    "source": "{\"x\":[\"\\'\"]",
+    "recover": false
+  },
+  {
+    "id": "control",
+    "source": "{\"x\":[\"bad\nline\"]",
+    "recover": false
+  },
+  {
+    "id": "hybrid-comma",
+    "source": "{\"x\":[1] \"y\":[]",
+    "recover": false
+  },
+  {
+    "id": "comment",
+    "source": "{\"x\":[1],/*comment*/",
+    "recover": false
+  },
+  {
+    "id": "unquoted",
+    "source": "{\"x\":[1],y:[]",
+    "recover": false
+  },
+  {
+    "id": "whitespace",
+    "source": " {\"x\":[]",
+    "recover": false
+  },
+  {
+    "id": "depth",
+    "source": "{\"x\":[[[[[[[[[[[[[[[[]]]]]]]]]]]]]]]]",
+    "recover": false
+  }
+]

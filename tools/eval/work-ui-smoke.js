@@ -1,0 +1,88 @@
+// All mutations belong to the UUID-named test project; no saved user model/preset changes.
+window.__workTest={};
+const shown=selector=>{const box=document.querySelector(selector)?.getBoundingClientRect();return !!box&&box.height>0&&box.width>0;};
+window.__workPrepare=async title=>{
+ const a=await import('/api.js'),call=(p,b,m='POST')=>a.request(p,b?{method:m,body:JSON.stringify(b)}:{});
+ const wait=async fn=>{const end=performance.now()+30000;while(!await fn()){if(performance.now()>end)throw Error('Work UI timeout');await new Promise(r=>setTimeout(r,100));}};
+ window.__workTest={title,call,wait,chats:(await call('/api/chats')).chats.map(c=>c.id),jobs:(await call('/api/jobs')).jobs.map(j=>j.id)};
+ document.querySelector('#main-nav [data-view=chat]').click();document.querySelector('[data-chat-mode=work]').click();
+ await wait(()=>document.body.dataset.workHome==='true');
+ document.querySelector('#history-toggle').click();document.querySelector('#new-chat').click();
+ await wait(()=>document.querySelector('#project-dialog').open);document.querySelector('#project-title').value=title;document.querySelector('#project-form').requestSubmit();
+ await wait(()=>!!document.querySelector('[data-project-view=files]'));
+ if(document.querySelector('#work-new-file'))throw Error('Project should open conversations first');
+ document.querySelector('[data-project-view=files]').click();await wait(()=>!!document.querySelector('#work-new-file'));
+ if(!document.querySelector('.work-file-list .work-empty'))throw Error('Empty file list should invite the first file');
+ const projects=(await call('/api/projects')).projects,project=projects.find(p=>p.title===title);if(!project)throw Error('Fixture project missing');window.__workTest.id=project.id;
+ const path=document.querySelector('#work-path');path.value='src/main.js';document.querySelector('#work-new-file').requestSubmit();
+ await wait(()=>!!document.querySelector('#file-viewer #work-code'));
+ const input=document.querySelector('#work-code');input.value='print(6 * 7)';input.dispatchEvent(new Event('input',{bubbles:true}));
+ if(document.querySelector('#work-save').textContent!=='Create file')throw Error('A new file is created explicitly');
+ document.querySelector('#work-save').click();await wait(()=>document.querySelector('#work-file-status').textContent==='Saved');
+ const saved=await call(`/api/projects/${project.id}/files/read`,{path:'src/main.js'});if(saved.content!=='print(6 * 7)'||saved.version!==1)throw Error('File was not saved');
+ if(!document.querySelector('.file-viewer-source')?.textContent.includes('print(6 * 7)'))throw Error('Saved file should be shown read-only');
+ document.querySelector('#work-run').click();
+ await wait(()=>document.querySelector('#work-output').textContent.includes('WAITING_APPROVAL')||document.querySelector('#work-output').textContent.includes('COMPLETED')||document.querySelector('#work-file-status').textContent.includes('Denied'));
+ if(document.querySelector('#work-file-status').textContent.includes('Denied'))throw Error('Run denied by current policy');
+ if(!document.querySelector('#work-allow').hidden)document.querySelector('#work-allow').click();
+ await wait(()=>document.querySelector('#work-output').textContent.startsWith('COMPLETED'));
+ if(!document.querySelector('#work-output').textContent.includes('42'))throw Error('Sandbox output missing');
+ document.querySelector('#file-viewer [aria-label="Close file"]').click();if(document.querySelector('#file-viewer'))throw Error('Viewer did not close');
+ await wait(()=>!!document.querySelector('.work-file-list [data-project-path="src/main.js"]'));
+ return {passed:true,id:project.id,fileSaved:true,explicitCreate:true,explicitRun:true,output42:true,listRefreshed:true};
+};
+window.__workChat=async()=>{
+ const {call,wait,id,title}=window.__workTest;
+ const chat=await call('/api/chats',{title:`${title} answer`,projectId:id,messages:[{type:'user',text:'Explain the file'},{type:'assistant',text:'It prints 42.',complete:true}]});window.__workTest.chat=chat.id;
+ document.querySelector('#main-nav [data-view=chat]').click();
+ await wait(()=>!!document.querySelector('[data-project-view=conversations]'));document.querySelector('[data-project-view=conversations]').click();
+ await wait(()=>[...document.querySelectorAll('.work-conversations button')].some(b=>b.textContent===`${title} answer`));
+ [...document.querySelectorAll('.work-conversations button')].find(b=>b.textContent===`${title} answer`).click();
+ await wait(()=>!!document.querySelector('.message.assistant')&&document.querySelector('#chat-loading').hidden);
+ if(document.body.dataset.workHome!=='false'||document.querySelector('#work-chat-bar').hidden)throw Error('Project conversation did not open');
+ const jobs=(await call('/api/jobs')).jobs.map(j=>j.id);if(JSON.stringify(jobs)!==JSON.stringify(window.__workTest.jobs))throw Error('Opening project or history admitted a model job');
+ // The conversation's file cards ask the Work view to open a file of this project.
+ window.dispatchEvent(new CustomEvent('nodellm:open-file',{detail:{path:'src/main.js'}}));await wait(()=>!!document.querySelector('#file-viewer .file-viewer-source'));
+ document.querySelector('#work-edit').click();await wait(()=>!!document.querySelector('#work-code'));
+ const area=document.querySelector('#work-code');area.value='print(21 * 2)';area.dispatchEvent(new Event('input',{bubbles:true}));
+ const before=await call(`/api/projects/${id}/files/read`,{path:'src/main.js'});if(before.content!=='print(6 * 7)')throw Error('Editing saved without explicit Save');
+ document.querySelector('#work-save').click();await wait(()=>document.querySelector('#work-file-status').textContent==='Saved');
+ const after=await call(`/api/projects/${id}/files/read`,{path:'src/main.js'});if(after.version!==2||!after.content.includes('21 * 2'))throw Error('Edit not saved');
+ let conflict=false;try{await call(`/api/projects/${id}/files/write`,{path:'src/main.js',content:'overwrite',expectedVersion:1});}catch(e){conflict=e.status===409;}if(!conflict)throw Error('Concurrent edit did not conflict');
+ document.querySelector('#file-viewer [aria-label="Close file"]').click();
+ document.querySelector('#history-toggle').click();await wait(()=>!!document.querySelector(`[data-project-id="${id}"]`));
+ if(document.querySelector('#new-chat').textContent!=='New project')throw Error('Work drawer is not project based');document.querySelector('#history-close').click();
+ return {passed:true,projectConversation:true,normalChatNotMixed:true,fileCardOpensViewer:true,saveExplicit:true,fileConflict409:true,noAutomaticGeneration:true,projectDrawer:true};
+};
+window.__workFiles=async()=>{
+ const {wait}=window.__workTest;if(!document.querySelector('.work-file-list'))document.querySelector('[data-project-view=files]').click();
+ await wait(()=>!!document.querySelector('.work-file-list [data-project-path]'));
+ if(document.documentElement.scrollWidth>innerWidth||document.querySelector('#work-panel').scrollWidth>document.querySelector('#work-panel').clientWidth)throw Error('File list overflows');
+ return {fileList:true};
+};
+window.__workViewer=async()=>{
+ const {wait}=window.__workTest;document.querySelector('.work-file-list [data-project-path="src/main.js"]').click();
+ await wait(()=>!!document.querySelector('#file-viewer .file-viewer-panel'));await new Promise(r=>setTimeout(r,250));
+ const panel=document.querySelector('.file-viewer-panel').getBoundingClientRect();
+ if(innerWidth<900?panel.width<innerWidth-1:panel.width>=innerWidth)throw Error('Viewer must fill a phone and sit beside the conversation on wide screens');
+ if(document.querySelector('.file-viewer-bar').getBoundingClientRect().bottom>document.querySelector('.file-viewer-body').getBoundingClientRect().top+1)throw Error('File actions must precede content');
+ if(document.activeElement!==document.querySelector('#file-viewer [aria-label="Close file"]'))throw Error('Focus should move into the viewer');
+ return {viewerLayout:true};
+};
+window.__workCloseViewer=()=>{document.querySelector('#file-viewer')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return !document.querySelector('#file-viewer');};
+window.__workLayout=async()=>{
+ const {wait,title}=window.__workTest;
+ document.querySelector('[data-project-view=conversations]').click();await wait(()=>!!document.querySelector('.work-conversations'));
+ if(document.querySelector('.work-file-list'))throw Error('Files leak into conversation overview');
+ const header=document.querySelector('.work-project-title');if(header.textContent!==title)throw Error('Project title lost');
+ if(document.querySelector('#work-chat-bar').getBoundingClientRect().height>60)throw Error('Project bar consumes multiple rows');
+ if(!shown('#composer')||shown('#chat-scroll'))throw Error('Project page must show the composer, not an empty conversation');
+ if(document.querySelector('#work-chat-bar').getBoundingClientRect().bottom>document.querySelector('.work-conversations').getBoundingClientRect().top)throw Error('Project bar must precede conversations');
+ if(document.querySelector('#composer').getBoundingClientRect().top<document.querySelector('.work-conversations').getBoundingClientRect().top)throw Error('Composer must follow conversations');
+ const modes=[...document.querySelectorAll('#chat-mode [data-chat-mode]')];
+ if(modes.length!==2||!modes.every(b=>b.getBoundingClientRect().height>=38&&b.closest('.app-header')))throw Error('Chat/Work switch must be visible in the header');
+ if(document.querySelector('[data-chat-mode=work]').getAttribute('aria-pressed')!=='true'||document.querySelector('[data-chat-mode=chat]').getAttribute('aria-pressed')!=='false')throw Error('Mode selection lost');
+ if(!document.querySelector('#page-title').hidden)throw Error('Header duplicates the page title next to the switch');
+ if(document.documentElement.scrollWidth>innerWidth)throw Error('Workspace overflows');
+ return {conversationFirst:true,filesSeparate:true,compactTitle:true,composerOnProject:true,headerSwitch:true};
+};

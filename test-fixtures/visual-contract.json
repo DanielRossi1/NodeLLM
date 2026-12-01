@@ -1,0 +1,1491 @@
+[
+  {
+    "name": "literal-unit",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A",
+        "B"
+      ],
+      "series": [
+        {
+          "values": [
+            12,
+            18
+          ]
+        }
+      ],
+      "unit": "migliaia di euro"
+    }
+  },
+  {
+    "name": "dataset-alternate",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "line",
+      "labels": [
+        "A",
+        "B"
+      ],
+      "datasets": [
+        {
+          "data": [
+            2,
+            null
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "misaligned-series",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A",
+        "B"
+      ],
+      "series": [
+        {
+          "values": [
+            12
+          ]
+        }
+      ],
+      "unit": "migliaia di euro"
+    }
+  },
+  {
+    "name": "long-unit",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A",
+        "B"
+      ],
+      "series": [
+        {
+          "values": [
+            12,
+            18
+          ]
+        }
+      ],
+      "unit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "name": "numerical-overflow",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A",
+        "B"
+      ],
+      "series": [
+        {
+          "values": [
+            1e+101,
+            18
+          ]
+        }
+      ],
+      "unit": "migliaia di euro"
+    }
+  },
+  {
+    "name": "negative-pie",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "pie",
+      "x": [
+        "A"
+      ],
+      "y": [
+        -1
+      ]
+    }
+  },
+  {
+    "name": "valid-edge",
+    "kind": "diagram",
+    "valid": true,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a",
+          "label": "Order"
+        },
+        {
+          "id": "b",
+          "label": "Pay"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "b"
+        }
+      ]
+    }
+  },
+  {
+    "name": "dangling-edge",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a",
+          "label": "Order"
+        },
+        {
+          "id": "b",
+          "label": "Pay"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "b_b"
+        }
+      ]
+    }
+  },
+  {
+    "name": "duplicate-id",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        },
+        {
+          "id": "a"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "b"
+        }
+      ]
+    }
+  },
+  {
+    "name": "empty-diagram",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": []
+    }
+  },
+  {
+    "name": "unit-container-or-primitive-10",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "unit": 0
+    }
+  },
+  {
+    "name": "unit-container-or-primitive-11",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "unit": false
+    }
+  },
+  {
+    "name": "unit-container-or-primitive-12",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "unit": {}
+    }
+  },
+  {
+    "name": "unit-container-or-primitive-13",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "unit": []
+    }
+  },
+  {
+    "name": "unit-container-or-primitive-14",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "unit": [
+        "kg"
+      ]
+    }
+  },
+  {
+    "name": "unit-null",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "unit": null
+    }
+  },
+  {
+    "name": "type-singleton-array",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": [
+        "bar"
+      ],
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ]
+    }
+  },
+  {
+    "name": "null-x-explicit-labels",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": null,
+      "y": [
+        1
+      ],
+      "labels": [
+        "A"
+      ]
+    }
+  },
+  {
+    "name": "null-y-explicit-values",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": null,
+      "values": [
+        1
+      ]
+    }
+  },
+  {
+    "name": "datasets-y-array-fallback-19",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "datasets": null
+    }
+  },
+  {
+    "name": "values-data-array-fallback-20",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "series": [
+        {
+          "values": null,
+          "data": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "datasets-y-array-fallback-21",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "datasets": {}
+    }
+  },
+  {
+    "name": "values-data-array-fallback-22",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "series": [
+        {
+          "values": {},
+          "data": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "datasets-y-array-fallback-23",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "datasets": "bad"
+    }
+  },
+  {
+    "name": "values-data-array-fallback-24",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "series": [
+        {
+          "values": "bad",
+          "data": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "datasets-y-array-fallback-25",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "datasets": false
+    }
+  },
+  {
+    "name": "values-data-array-fallback-26",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "series": [
+        {
+          "values": false,
+          "data": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "datasets-y-array-fallback-27",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "datasets": 4
+    }
+  },
+  {
+    "name": "values-data-array-fallback-28",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "series": [
+        {
+          "values": 4,
+          "data": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "nonnull-y-does-not-fall-back",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": "bad",
+      "values": [
+        1
+      ]
+    }
+  },
+  {
+    "name": "present-null-series-does-not-fall-back",
+    "kind": "chart",
+    "valid": false,
+    "spec": {
+      "type": "bar",
+      "x": [
+        "A"
+      ],
+      "y": [
+        1
+      ],
+      "series": null,
+      "datasets": [
+        {
+          "data": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "name": "id-value-31",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":1e3}],\"edges\":[{\"from\":1e3,\"to\":1e3}]}"
+  },
+  {
+    "name": "id-value-32",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":1.0}],\"edges\":[{\"from\":1.0,\"to\":1.0}]}"
+  },
+  {
+    "name": "id-value-33",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":-0}],\"edges\":[{\"from\":-0,\"to\":-0}]}"
+  },
+  {
+    "name": "id-value-34",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":1.0000000000000001}],\"edges\":[{\"from\":1.0000000000000001,\"to\":1.0000000000000001}]}"
+  },
+  {
+    "name": "id-value-35",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":9007199254740991}],\"edges\":[{\"from\":9007199254740991,\"to\":9007199254740991}]}"
+  },
+  {
+    "name": "id-value-36",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":-9007199254740991}],\"edges\":[{\"from\":-9007199254740991,\"to\":-9007199254740991}]}"
+  },
+  {
+    "name": "id-value-37",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":9007199254740992}],\"edges\":[{\"from\":9007199254740992,\"to\":9007199254740992}]}"
+  },
+  {
+    "name": "id-value-38",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":9007199254740993}],\"edges\":[{\"from\":9007199254740993,\"to\":9007199254740993}]}"
+  },
+  {
+    "name": "id-value-39",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":1e-7}],\"edges\":[{\"from\":1e-7,\"to\":1e-7}]}"
+  },
+  {
+    "name": "id-value-40",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":1e999}],\"edges\":[{\"from\":1e999,\"to\":1e999}]}"
+  },
+  {
+    "name": "id-value-41",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":true}],\"edges\":[{\"from\":true,\"to\":true}]}"
+  },
+  {
+    "name": "id-value-42",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":false}],\"edges\":[{\"from\":false,\"to\":false}]}"
+  },
+  {
+    "name": "id-value-43",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":null}],\"edges\":[{\"from\":null,\"to\":null}]}"
+  },
+  {
+    "name": "id-value-44",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":{}}],\"edges\":[{\"from\":{},\"to\":{}}]}"
+  },
+  {
+    "name": "id-value-45",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":[\"x\"]}],\"edges\":[{\"from\":[\"x\"],\"to\":[\"x\"]}]}"
+  },
+  {
+    "name": "id-value-46",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":[\"x\",\"y\"]}],\"edges\":[{\"from\":[\"x\",\"y\"],\"to\":[\"x\",\"y\"]}]}"
+  },
+  {
+    "name": "numeric-exponent-matches-canonical-string",
+    "kind": "diagram",
+    "valid": true,
+    "source": "{\"nodes\":[{\"id\":1e3}],\"edges\":[{\"from\":\"1000\",\"to\":\"1000\"}]}"
+  },
+  {
+    "name": "numeric-does-not-match-source-lexeme-string",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":1e3}],\"edges\":[{\"from\":\"1e3\",\"to\":\"1e3\"}]}"
+  },
+  {
+    "name": "numeric-canonical-collision",
+    "kind": "diagram",
+    "valid": false,
+    "source": "{\"nodes\":[{\"id\":1},{\"id\":\"1\"}]}"
+  },
+  {
+    "name": "id-length-50",
+    "kind": "diagram",
+    "valid": true,
+    "spec": {
+      "nodes": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    }
+  },
+  {
+    "name": "id-length-51",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    }
+  },
+  {
+    "name": "id-length-52",
+    "kind": "diagram",
+    "valid": true,
+    "spec": {
+      "nodes": [
+        {
+          "id": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"
+        }
+      ]
+    }
+  },
+  {
+    "name": "id-length-53",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"
+        }
+      ]
+    }
+  },
+  {
+    "name": "edges-type-count-54",
+    "kind": "diagram",
+    "valid": true,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        }
+      ],
+      "edges": null
+    }
+  },
+  {
+    "name": "edges-type-count-55",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        }
+      ],
+      "edges": {}
+    }
+  },
+  {
+    "name": "edges-type-count-56",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        }
+      ],
+      "edges": "bad"
+    }
+  },
+  {
+    "name": "edges-type-count-57",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        }
+      ],
+      "edges": 1
+    }
+  },
+  {
+    "name": "edges-type-count-58",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        }
+      ],
+      "edges": false
+    }
+  },
+  {
+    "name": "edges-type-count-59",
+    "kind": "diagram",
+    "valid": true,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        }
+      ],
+      "edges": []
+    }
+  },
+  {
+    "name": "edges-type-count-60",
+    "kind": "diagram",
+    "valid": true,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        }
+      ]
+    }
+  },
+  {
+    "name": "edges-type-count-61",
+    "kind": "diagram",
+    "valid": false,
+    "spec": {
+      "nodes": [
+        {
+          "id": "a"
+        }
+      ],
+      "edges": [
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        },
+        {
+          "from": "a",
+          "to": "a"
+        }
+      ]
+    }
+  },
+  {
+    "name": "full-labels-and-duplicate-categories",
+    "kind": "chart",
+    "valid": true,
+    "spec": {
+      "type": "bar",
+      "title": "Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix ",
+      "x": [
+        "Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix A",
+        "Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix B",
+        "Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix A"
+      ],
+      "series": [
+        {
+          "name": "Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Shared prefix Series",
+          "values": [
+            1,
+            2,
+            3
+          ]
+        }
+      ],
+      "unit": "kg"
+    }
+  }
+]

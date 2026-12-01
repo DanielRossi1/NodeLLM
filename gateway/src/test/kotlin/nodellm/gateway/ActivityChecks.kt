@@ -1,0 +1,60 @@
+package nodellm.gateway
+
+import nodellm.core.*
+import com.google.gson.JsonParser
+import java.nio.file.Files
+import java.util.concurrent.TimeUnit
+
+fun main() {
+    val folder=Files.createTempDirectory("node-activity").toFile()
+    var time=2000L*86_400_000
+    val store=ActivityStore(folder) { time }
+    try {
+        store.record("first",ActivitySample("model<name>","chat",20,5,100,10))
+        store.record("first",ActivitySample("model<name>","chat",10,2,50,20))
+        store.record("first",ActivitySample("second","api",null,null,12,null))
+        val view=ActivityStore(folder) { time }.view("first")
+        val rows=view["buckets"] as List<*>
+        check(rows.size==2);val row=rows[0] as ActivityBucket
+        check(row.requests==2L && row.input==30L && row.output==7L && row.firstTextMs==30L && row.firstTextSamples==2L)
+        check((rows[1] as ActivityBucket).unknown==1L)
+        check((store.view("other")["buckets"] as List<*>).isEmpty())
+        time+=365L*86_400_000;check((store.view("first")["buckets"] as List<*>).isEmpty())
+        store.record("first",ActivitySample("new","api",3,1,20,null));check((store.view("first")["buckets"] as List<*>).size==1)
+        check(folder.listFiles()!!.none { it.name.contains("first") || it.name.endsWith(".partial") })
+        val file=folder.listFiles()!!.single();file.writeText("{broken")
+        check(runCatching { store.record("first",ActivitySample("new","chat",1,1,1,1)) }.isFailure)
+        check(file.readText()=="{broken") { "Corruption must not be replaced with an empty record" }
+    } finally { folder.deleteRecursively() }
+    val blocked=Files.createTempFile("node-activity-blocked", ".test").toFile()
+    val retry=ActivityStore(blocked) { time }
+    check(runCatching { retry.record("u",ActivitySample("m","chat",1,1,1,1)) }.isFailure)
+    check(blocked.delete() && blocked.mkdir())
+    try {
+        retry.record("u",ActivitySample("m","chat",1,1,1,1))
+        check(retry.view("u")["incomplete"]==true && ActivityStore(blocked) { time }.view("u")["incomplete"]==true)
+    } finally { blocked.deleteRecursively() }
+    val master=Identity("master","native",Role.MASTER,Scopes.user);val keys=KeyRegistry()
+    val a=keys.issue(master,Channel.NATIVE,"a",Scopes.user);val b=keys.issue(master,Channel.NATIVE,"b",Scopes.user)
+    val recorded=ActivityStore();val backend=object:InferenceBackend {
+        override val models=listOf(ModelCapabilities("real-model-id",true))
+        override fun close() {}
+        override fun generate(model:String,messages:List<ChatMessage>,parameters:GenerationParameters,cancelled:()->Boolean,onText:(String)->Unit):GenerationOutcome {
+            onText("answer");return GenerationOutcome(FinishReason.STOP,7,2)
+        }
+    }
+    JobEngine(PriorityScheduler(QueuePolicy()),backend, measured={id,sample->recorded.record(id.userId,sample)}).use { engine ->
+        val gateway=Gateway(keys,engine,activity=recorded, limiter = RequestRateLimiter.unlimited())
+        check(gateway.dispatch("GET","/api/activity",null,null).status==401)
+        val id=keys.authenticate(a.secret)!!
+        val job=engine.submit(id,GenerationRequest.parse("""{"prompt":"test"}""".toByteArray()),Endpoints.CHAT_COMPLETIONS)
+        val until=System.nanoTime()+TimeUnit.SECONDS.toNanos(5)
+        while(engine.result(id,job.id)?.get("state")!=JobState.COMPLETED){check(System.nanoTime()<until);Thread.sleep(5)}
+        val first=JsonParser.parseString(gateway.dispatch("GET","/api/activity","Bearer ${a.secret}",null).body).asJsonObject
+        check(first.getAsJsonArray("buckets").single().asJsonObject.get("model").asString=="real-model-id")
+        check(first.getAsJsonArray("buckets").single().asJsonObject.get("source").asString=="api")
+        check(JsonParser.parseString(gateway.dispatch("GET","/api/activity","Bearer ${b.secret}",null).body).asJsonObject.getAsJsonArray("buckets").isEmpty)
+        check(gateway.dispatch("GET","/api/activity?userId=a","Bearer ${b.secret}",null).status==404)
+    }
+    println("Activity checks passed: measured model/source/tokens, restart, isolation, bounded retention and corruption preservation")
+}

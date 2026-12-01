@@ -1,0 +1,45 @@
+/* Charts drawn from ```chart blocks. Series colours are theme tokens (--series-0 to --series-7) in palette.css and themes.css;
+   identity is never colour alone (legend, readout, table). */
+.chart{margin:12px 0;padding:12px 12px 8px;background:var(--panel);border:1px solid var(--line);border-radius:12px;max-width:680px}
+.chart-title{font-weight:650;margin:0 0 6px}
+.chart-plot{display:block;width:100%;height:auto;overflow:hidden}
+.chart-grid{stroke:var(--line);stroke-width:1}
+.chart-baseline{stroke:var(--muted);stroke-width:1}
+.chart-axis{fill:var(--muted);font-size:12px}
+.chart-line{fill:none;stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+.chart-dot{stroke:var(--panel);stroke-width:2}
+.chart-slice{stroke:var(--panel);stroke-width:2}
+.chart-plot [tabindex]:focus-visible{outline:none;stroke:var(--text);stroke-width:3}
+.chart-s0{fill:var(--series-0)}.chart-line.chart-s0{stroke:var(--series-0)}
+.chart-s1{fill:var(--series-1)}.chart-line.chart-s1{stroke:var(--series-1)}
+.chart-s2{fill:var(--series-2)}.chart-line.chart-s2{stroke:var(--series-2)}
+.chart-s3{fill:var(--series-3)}.chart-line.chart-s3{stroke:var(--series-3)}
+.chart-s4{fill:var(--series-4)}.chart-line.chart-s4{stroke:var(--series-4)}
+.chart-s5{fill:var(--series-5)}.chart-line.chart-s5{stroke:var(--series-5)}
+.chart-s6{fill:var(--series-6)}.chart-s7{fill:var(--series-7)}
+.chart-line{fill:none}
+.chart-readout{margin:4px 0;font-size:13px;color:var(--text);min-height:20px}
+.chart-legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0;padding:0;list-style:none;font-size:13px;color:var(--text)}
+.chart-legend li{display:flex;align-items:center;gap:6px}
+.chart-key{display:inline-block;width:10px;height:10px;border-radius:3px}
+.chart-key.chart-s0{background:var(--series-0)}.chart-key.chart-s1{background:var(--series-1)}.chart-key.chart-s2{background:var(--series-2)}.chart-key.chart-s3{background:var(--series-3)}.chart-key.chart-s4{background:var(--series-4)}.chart-key.chart-s5{background:var(--series-5)}.chart-key.chart-s6{background:var(--series-6)}.chart-key.chart-s7{background:var(--series-7)}
+.chart-data summary{cursor:pointer;font-size:13px;color:var(--muted);min-height:36px;padding:8px 0}
+.chart-data table{font-size:13px}
+/* Diagrams from ```diagram blocks: neutral surfaces, text in text ink, one accent for arrows */
+.diagram{margin:12px 0;padding:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;max-width:760px;overflow-x:auto}
+.diagram-plot{display:block;width:100%;min-width:320px;height:auto}
+.diagram-node rect,.diagram-node path{fill:var(--soft);stroke:var(--accent);stroke-width:1.5}
+.diagram-diamond path{fill:var(--accent-soft)}
+.diagram-node text{fill:var(--text);font-size:13px}
+.diagram-edge{stroke:var(--muted);stroke-width:1.5;fill:none}
+.diagram-arrowhead{fill:var(--muted)}
+.diagram-edge-label{fill:var(--muted);font-size:11px}
+.export-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
+.export-actions button{min-height:36px;padding:6px 14px;font-size:13px}
+
+/* Full source text remains available; wrapping is presentation only. */
+.chart,.diagram{box-sizing:border-box;min-width:0;max-width:100%}
+.chart-title,.chart-readout,.chart-legend li,.chart-data li{overflow-wrap:anywhere;min-width:0}
+.chart-legend li{max-width:100%}.chart-key{flex:0 0 10px}
+.chart-data{max-width:100%;overflow-x:auto}
+.chart-data th,.chart-data td{white-space:normal;overflow-wrap:anywhere;max-width:280px}

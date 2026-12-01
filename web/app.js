@@ -1,0 +1,85 @@
+import { openDialog } from './dialog-open.js';
+import { handoff } from './key-handoff.js';   // first import: evaluated before every other module, so the #key= fragment is gone before any of them runs
+import * as views from './views.js';
+import * as work from './work-ui.js';
+import * as api from './api.js';
+import * as native from './native.js';
+import * as chat from './chat.js';
+import * as draft from './chat-draft.js';
+import * as history from './history-drawer.js';
+import * as status from './status-page.js';
+import * as models from './models-page.js';
+import * as administration from './administration.js';
+import * as personal from './personal-settings.js';
+import * as nodeState from './node-state.js';
+import { initializeTheme } from './theme.js';
+import { syncThemeWithAccount } from './theme-sync.js';
+import { navigationIcon } from './navigation-icons.js';
+import * as back from './back-navigation.js';
+const handoffError = handoff.cleared ? '' : 'The sign-in code could not be removed from this tab. Close the tab, then open the node address again without the code.';
+const pages = {chat:['Chat'],node:['Status'],models:['Models'],admin:['Administration'],profile:['Profile']};
+const content = document.querySelector('#content'), dialog = document.querySelector('#login-dialog');
+let current = 'chat', cleanup = () => {}, toastTimer;
+function toast(message) { const element = document.querySelector('#toast'); element.textContent = message; element.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => {element.hidden = true;},5000); }
+const drawer = history.bind(async id => { const loading=chat.open(id);if(loading===false)return false;render('chat');await loading; },async () => { if(chat.busy())throw new Error('Wait for the response or stop it.');if(!chat.discardAllowed())return false;await chat.reset(); render('chat'); },toast);
+work.install({busy:chat.busy,reset:chat.reset,discard:chat.discardAllowed,navigate:()=>render('chat'),open:(id,beforeOpen)=>{const loading=chat.open(id,beforeOpen);if(loading===false)return false;render('chat');return loading;},notify:toast});
+function allowed(view) { return view in pages && (native.available() || !['node','admin'].includes(view)); }
+function navigation() {
+  const nav = document.querySelector('#main-nav'); nav.replaceChildren();
+  for (const [id,[label]] of Object.entries(pages)) {
+    if (!allowed(id)) continue;
+    const button = document.createElement('button'); button.dataset.view = id; button.setAttribute('aria-current',id === current ? 'page' : 'false');
+    button.append(navigationIcon(id),document.createTextNode(label)); button.onclick = () => render(id); nav.append(button);
+  }
+}
+function access() {
+  if (!api.connected()) { openDialog(dialog); return; }
+  if (native.available()) return;
+  if (!window.confirm('Disconnect this device from the node?')) return;
+  drawer.close(); work.clear(); chat.reset().catch(error => toast(error.message)); draft.clear();const forgotten=api.disconnect();render('profile');if(!forgotten)toast('Signed out for now. Clear this site’s data to remove saved access.');
+}
+function render(view) {
+  if (view === 'history') { drawer.open(); return; }
+  const aliases = {server:'admin',clients:'admin',queue:'node',settings:'profile'};
+  view = aliases[view] || view;
+  cleanup(); current = allowed(view) ? view : 'chat';
+  document.body.dataset.view = current; document.body.dataset.native = String(native.available());
+  document.querySelector('#page-title').textContent = pages[current][0];document.querySelector('#page-title').hidden=current==='chat';document.querySelector('#chat-mode').hidden=current!=='chat'; document.querySelector('#chat-model').hidden = current !== 'chat';
+  content.innerHTML = views[current](); navigation();
+  if (current === 'chat') {const a=chat.bind(() => openDialog(dialog)),b=work.bind();cleanup=()=>{b();a();};}
+  else if (current === 'node') cleanup = status.bind();
+  else if (current === 'models') cleanup = models.bind();
+  else if (current === 'admin') cleanup = administration.bind(render);
+  else { cleanup = personal.bind(); document.querySelector('#profile-access')?.addEventListener('click',access); }
+  content.querySelectorAll('[data-native-only]').forEach(element => element.hidden = !native.available());
+  content.querySelectorAll('[data-client-only]').forEach(element => element.hidden = native.available());
+  content.querySelectorAll('[data-view]').forEach(button => button.onclick = () => render(button.dataset.view));
+  nodeState.refresh(); if (current !== 'chat') content.scrollTop = 0;
+}
+document.querySelector('#login-close').onclick = () => dialog.close();
+document.querySelector('#login-form').onsubmit = async event => {
+  event.preventDefault(); if(handoffError){document.querySelector('#login-error').textContent=handoffError;return;} const input = document.querySelector('#api-key'), button = event.currentTarget.querySelector('[type=submit]'); button.disabled = true;
+  try { await api.connect(input.value.trim(),{remember:document.querySelector('#remember-access').checked}); draft.clear();drawer.close();work.clear(); input.value = ''; document.querySelector('#login-error').textContent = ''; dialog.close(); render(current); syncThemeWithAccount(); if(api.storageWarning())toast(api.storageWarning()==='save'?'Signed in for this session. Browser storage is unavailable.':'Clear this site’s data to remove previously saved access.'); }
+  catch (error) { if(error.code!=='SIGN_IN_SUPERSEDED')document.querySelector('#login-error').textContent = error.message; }
+  finally { button.disabled = false; }
+};
+initializeTheme(); render('chat'); back.install(render);
+draft.install({connected:api.connected,client:api.sessionClient,busy:chat.busy,navigate:()=>render('chat'),report:toast,confirmReplace:message=>window.confirm(message)});
+window.addEventListener('nodellm:updated',() => { nodeState.refresh(); });
+if (native.available()) {
+  dialog.querySelectorAll('[data-client-only]').forEach(element=>element.hidden=true);
+  api.connect('').then(() => { render(current); return syncThemeWithAccount(); }).catch(error => toast(error.message));
+} else {
+  const restore=()=>api.restoreSavedAccess().then(session=>{if(session){render(current);syncThemeWithAccount();}}).catch(error=>{
+    if(error.code!=='SIGN_IN_SUPERSEDED')toast(error.status===401?'Saved access has expired or was revoked. Sign in with a valid key.':'Could not restore access. Reconnect to the node and reload, or sign in.');
+  });
+  // A key handed over by QR waits for the user: saved access is not restored (no request leaves) until the dialog closes without signing in.
+  if(handoffError){document.querySelector('#login-error').textContent=handoffError;document.querySelector('#remember-access').checked=false;openDialog(dialog);}
+  else if(handoff.key){document.querySelector('#api-key').value=handoff.key;document.querySelector('#remember-access').checked=false;
+    if(api.hasSavedAccess())document.querySelector('#login-error').textContent='This device already has saved access. Signing in with this key replaces it; Cancel keeps the saved access.';
+    dialog.addEventListener('close',()=>{if(!api.connected())restore();},{once:true});openDialog(dialog);}
+  else{document.querySelector('#remember-access').checked=api.hasSavedAccess();restore();}
+  window.addEventListener('storage',event=>{if(api.savedAccessChanged(event)){drawer.close();work.clear();draft.clear();chat.reset().catch(error=>toast(error.message));render('profile');toast('Access changed in another tab. Sign in again.');}});
+}
+const initialHeight = window.innerHeight;
+window.visualViewport?.addEventListener('resize',() => document.body.classList.toggle('keyboard-open',window.visualViewport.height < initialHeight - 100));

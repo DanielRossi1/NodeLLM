@@ -1,0 +1,23 @@
+--- a/lib/re1.5/recursiveloop.c
++++ b/lib/re1.5/recursiveloop.c
+@@ -13,6 +13,7 @@
+ 	re1_5_stack_chk();
+ 
+ 	for(;;) {
++		MICROPY_VM_HOOK_LOOP
+ 		if(inst_is_consumer(*pc)) {
+ 			// If we need to match a character, but there's none left, it's fail
+ 			if(sp >= input->end)
+--- a/py/vstr.c
++++ b/py/vstr.c
+@@ -111,7 +111,9 @@
+             // be there, so the only safe option is to raise an exception.
+             mp_raise_msg(&mp_type_RuntimeError, NULL);
+         }
+-        size_t new_alloc = ROUND_ALLOC((vstr->len + size) + 16);
++        // Geometric growth: exact-size reallocation made repeated appends (json.dumps, print) quadratic.
++        size_t grown = vstr->alloc + vstr->alloc / 2;
++        size_t new_alloc = ROUND_ALLOC(MAX((vstr->len + size) + 16, grown));
+         char *new_buf = m_renew(char, vstr->buf, vstr->alloc, new_alloc);
+         vstr->alloc = new_alloc;
+         vstr->buf = new_buf;

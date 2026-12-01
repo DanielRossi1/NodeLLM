@@ -1,0 +1,15 @@
+/* Shared rhythm: labels belong to their controls; actions have breathing room at every width. */
+:root{--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:24px}
+.app-header{padding-right:62px}.appearance-toggle{position:absolute;right:10px;top:8px;z-index:4;color:var(--muted)}.appearance-toggle:hover{background:var(--soft);color:var(--accent)}
+.page-actions,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);margin-block:var(--space-4)}
+form:not(.composer)>label{margin-top:var(--space-4);margin-bottom:var(--space-2);line-height:1.45}
+form:not(.composer)>button[type=submit]{margin-top:var(--space-4)}
+form:not(.composer)>:is(input,textarea,select)+:is(button,details){margin-top:var(--space-3)}
+.preferences-content form>h2{margin-bottom:var(--space-4)}.preferences-content form>p{margin-top:var(--space-2)}
+.preferences-content form>textarea{display:block}.settings-row{gap:var(--space-4);padding-block:var(--space-5)}
+.model-library-body>details{margin-top:var(--space-4)}.model-preset>form{padding-block:var(--space-3)}.model-preset label{margin-bottom:var(--space-2)}
+.hub-variant{padding-block:var(--space-5)}.hub-variant h4{margin-block:0 var(--space-2);overflow-wrap:anywhere}.hub-variant>p{margin-block:var(--space-2)}
+.work-new-file,.file-viewer-actions{gap:var(--space-3)}.work-project-options button+button{margin-top:var(--space-1)}
+.preferences-status:empty,#preferences-status:empty{display:none}
+.user-question{width:min(520px,calc(100vw - 32px));max-height:85dvh;overflow:auto}.user-question h2{font-size:21px;overflow-wrap:anywhere}.user-question-options{display:grid;gap:10px;margin:20px 0}.user-question-options label{display:flex;align-items:center;gap:12px;min-height:52px;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}.user-question-options label:has(input:checked){background:var(--accent-soft);border-color:var(--accent)}.user-question-options label span{min-width:0;overflow-wrap:anywhere}.user-question-options input{flex:0 0 20px;width:20px;min-height:20px;accent-color:var(--accent)}.user-question textarea{margin-top:8px}
+@media(max-width:650px){.app-header{gap:6px;padding-right:60px}.header-model{min-width:0}.settings-row>.segmented{width:100%}.page-actions,.actions{gap:var(--space-2)}.preferences-content>form{padding-bottom:var(--space-4)}}

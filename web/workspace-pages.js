@@ -1,0 +1,12 @@
+import { markup as preferences } from './personal-settings.js';
+import { markup as hardware } from './status-hardware.js';
+export const node = () => `<div class="segmented page-tabs" role="group" aria-label="Node status"><button type="button" data-status-tab="resources" aria-pressed="true">Resources</button><button type="button" data-status-tab="queue" aria-pressed="false">Queue</button></div>
+<section id="resources-panel">${hardware()}
+<section class="settings-sheet"><h2>Service and server</h2><p id="live-status" role="status">Connecting…</p><div id="server-details"></div><p id="status-error" class="error" role="status"></p><div class="page-actions"><button class="danger" type="button" id="stop-node">Stop node and close app</button></div><p class="small muted">The node keeps serving when you close the app. Stop it here or from its notification.</p></section></section>
+<section id="queue-panel" hidden><p id="queue-status" class="muted" role="status">Loading…</p><div id="queue-list"></div></section>`;
+export const models = () => `<div class="model-toolbar" data-native-only><button class="primary" id="model-import">Import file</button><button class="secondary" id="model-find">Find models</button></div>
+<p id="model-action-status" class="error" role="status"></p><section class="active-model"><p class="muted small">Loaded model</p><h2 id="catalog-model">Loading…</h2><p id="catalog-state" role="status"></p><div id="model-capabilities"></div></section>
+<section data-native-only><h2>Local models</h2><div id="local-models"></div>
+<section class="model-hub" id="model-hub" aria-labelledby="model-hub-title"><h2 id="model-hub-title">Download from Hugging Face</h2><p class="small muted">Search GGUF models and compare their estimated RAM needs before downloading.</p><form id="model-search"><label class="sr-only" for="model-query">Search for a model</label><div class="search-row"><input id="model-query" maxlength="100" placeholder="Model name or repository" required><button class="primary" type="submit">Search</button></div></form>
+<div id="model-download" hidden></div><p id="model-search-status" class="muted" role="status"></p><div id="model-search-results"></div><div id="model-variants"></div></section></section>`;
+export const profile = () => `<section class="profile-sheet"><span class="profile-avatar" id="profile-avatar">M</span><div><h2 id="profile-name">Profile</h2><p id="profile-role" class="muted"></p></div></section>${preferences()}`;

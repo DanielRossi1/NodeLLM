@@ -1,0 +1,97 @@
+import * as api from './api.js';
+import {projectId} from './work-context.js';
+import {markup as attachments} from './chat-attachments.js';
+const labels = { 'web.search': 'Web search', 'deep.research': 'Deep research', 'code.run': 'Code execution', 'web.images': 'Images', 'mcp.call': 'MCP' };
+const efforts = ['auto','low','medium','high'];
+const effortLabels = ['Auto','Low','Medium','High'];
+const approvals = ['ask','auto_read','auto_allowed'];
+const approvalLabels = ['Ask','Auto-approve reads','Auto-approve allowed actions'];
+let prefilled = false, prefilledLow = false,codeTools=['code.run'],projectTools=[],skillReader=false,questionTool=false,csvTool=false,webTools=[],documentReader=false;
+let selected = new Set(), profile = { thinkingEffort:'auto', approvalMode:'ask' }, pending = Promise.resolve();
+export const reasoningPrefilled = () => profile.thinkingEffort === 'low' ? prefilledLow : prefilled;
+/** Tools the user turned on in the + menu. */
+// Work project file tools are not a toggle: every conversation of an open project gets them, presets included.
+export const chosen = () => [...new Set([...[...selected].flatMap(tool=>tool==='code.run'?codeTools:tool==='web.search'?webTools:tool==='mcp.call'?['mcp.tools','mcp.call']:[tool]),...(projectId()?projectTools:[])])];
+// Offered without a toggle, always under the master policy: node skills in every chat, file writes in a Work project.
+export const mode = () => [...new Set([...chosen(),...(skillReader?['skills.read']:[]),...(questionTool?['user.ask']:[]),...(csvTool?['data.csv']:[]),...(documentReader?['documents.read']:[])])];
+export const preferences = () => ({ thinkingEffort: profile.thinkingEffort, rollingContext:true });
+export const flush = () => pending;
+export function markup() {
+  return `<div id="composer-menu" class="composer-menu" role="dialog" aria-label="Chat options" hidden>
+<div class="slider-setting"><label for="chat-effort">Thinking effort <output id="chat-effort-value">Auto</output></label><input id="chat-effort" type="range" min="0" max="3" step="1" value="0" disabled></div>
+<div class="slider-setting"><label for="chat-approvals">Approvals <output id="chat-approvals-value">Ask</output></label><input id="chat-approvals" type="range" min="0" max="2" step="1" value="0" disabled></div>
+${attachments()}<div class="chat-tool-options">${Object.entries(labels).map(([id,label]) => `<button type="button" data-tool="${id}" aria-pressed="false" disabled><span>${label}</span><small></small></button>`).join('')}</div><p id="tool-selection-note" role="status"></p></div>`;
+}
+export function bind() {
+  const toggle = document.querySelector('#composer-plus'), menu = document.querySelector('#composer-menu');
+  if (!toggle || !menu) return () => {};
+  let active = true;
+  const earlier = pending.catch(() => {}); profile = { thinkingEffort:'auto', approvalMode:'ask' };
+  const buttons = [...menu.querySelectorAll('[data-tool]')], client = api.sessionClient();
+  const note = document.querySelector('#tool-selection-note');
+  const close = () => { menu.hidden = true; toggle.setAttribute('aria-expanded','false'); };
+  let availabilityVersion = 0;
+  const availability = (catalog,caps) => {
+    codeTools=['code.run'].filter(id=>catalog.tools.some(tool=>tool.id===id && tool.available));
+    prefilled = caps.models.some(model => model.prefilledReasoning); prefilledLow = caps.models.some(model => model.prefilledReasoningLow);
+    const modelReady = caps.models.some(model => model.tools);
+    // Honest about how tools reach this model: its own template format, the node's generic one, or none.
+    note.textContent = caps.models.some(model => model.toolProtocol === 'node-xml-v1') ? 'This model has no tool format of its own: NodeLLM describes the tools, so calls may be less reliable.' :
+      caps.models.length && !modelReady ? 'This model cannot use tools: its instructions are fixed by the model.' : '';
+    projectTools=modelReady?['project.read_file','project.list_files','project.edit_file','project.write_file','project.move_file','project.delete_file'].filter(id=>catalog.tools.some(tool=>tool.id===id&&tool.available)):[];
+    skillReader = modelReady && catalog.tools.some(tool=>tool.id==='skills.read' && tool.available);
+    documentReader=modelReady&&catalog.tools.some(tool=>tool.id==='documents.read'&&tool.available);
+    csvTool=modelReady&&catalog.tools.some(tool=>tool.id==='data.csv'&&tool.available);questionTool=modelReady&&catalog.tools.some(tool=>tool.id==='user.ask'&&tool.available);webTools=modelReady?['web.search','web.fetch'].filter(id=>catalog.tools.some(tool=>tool.id===id&&tool.available)):[];
+    buttons.forEach(button => {
+      const tool = catalog.tools.find(item => item.id === button.dataset.tool);
+      button.disabled = !tool?.available || !modelReady;
+      if(button.dataset.tool==='code.run')button.disabled=!modelReady || codeTools.length===0;
+      if(button.dataset.tool==='web.search'){button.disabled=!modelReady||webTools.length===0;button.querySelector('span').textContent=webTools.includes('web.search')?'Web search':'Read web pages';}
+      button.title = !modelReady ? 'Load a model that supports tools' : tool?.reason || 'Unavailable';
+      if(button.dataset.tool==='code.run' && !button.disabled)button.title='Runs code in an isolated sandbox, without file or network access';
+      button.querySelector('small').textContent = !tool?.ready ? tool?.id === 'web.search' ? 'Setup required' : 'Unavailable' : tool?.policy === 'DENY' ? 'Denied' : '';
+      if(['code.run','web.search'].includes(button.dataset.tool) && !button.disabled)button.querySelector('small').textContent='';
+      if(button.dataset.tool==='web.search'&&!button.disabled)button.title=webTools.includes('web.search')?'Search and read public pages under node policy':'Read public pages; search is unavailable under node policy';
+      if (button.disabled) selected.delete(button.dataset.tool);
+    }); paint();
+  };
+  const refresh = async () => {
+    if (!api.connected()) return;
+    const captured = ++availabilityVersion; buttons.forEach(button => button.disabled = true);
+    try {
+      const [catalog,caps] = await Promise.all([client('/api/tools'),client('/api/capabilities')]);
+      if (active && captured === availabilityVersion) availability(catalog,caps);
+    } catch (error) { if (active && captured === availabilityVersion) { selected.clear(); projectTools=[];webTools=[]; skillReader = questionTool = csvTool = documentReader = false; paint(); note.textContent = error.message; } }
+  };
+  toggle.onclick = () => { if (menu.hidden) refresh(); menu.hidden = !menu.hidden; toggle.setAttribute('aria-expanded',String(!menu.hidden)); };
+  const outside = event => { if (!menu.contains(event.target) && !toggle.contains(event.target)) close(); };
+  const keyboard = event => { if (event.key === 'Escape' && !event.defaultPrevented && !menu.hidden) { event.preventDefault();close(); toggle.focus(); } };
+  document.addEventListener('pointerdown',outside); document.addEventListener('keydown',keyboard);
+  window.addEventListener?.('nodellm:updated',refresh);
+  const paint = () => buttons.forEach(button => button.setAttribute('aria-pressed',String(selected.has(button.dataset.tool))));
+  buttons.forEach(button => button.onclick = () => { selected.has(button.dataset.tool) ? selected.delete(button.dataset.tool) : selected.add(button.dataset.tool); paint(); });
+  for (const [id,key,values,names] of [['chat-effort','thinkingEffort',efforts,effortLabels],['chat-approvals','approvalMode',approvals,approvalLabels]]) {
+    const input = document.querySelector(`#${id}`), output = document.querySelector(`#${id}-value`);
+    input.oninput = () => { profile[key] = values[Number(input.value)]; output.textContent = names[Number(input.value)]; };
+    input.onchange = () => {
+      const update = { [key]:profile[key] };
+      pending = pending.catch(() => {}).then(() => client('/api/profile',{method:'PATCH',body:JSON.stringify(update)}));
+      pending.catch(error => { if (active) note.textContent = error.message; });
+    };
+  }
+  if (api.connected()) pending = earlier.then(() => Promise.all([client('/api/profile'),client('/api/tools'),client('/api/capabilities')])).then(([saved,catalog,caps]) => {
+    if (!active) return;
+    profile = { thinkingEffort:saved.thinkingEffort || 'auto', approvalMode:saved.approvalMode || 'ask' };
+    for (const [id,key,values,names] of [['chat-effort','thinkingEffort',efforts,effortLabels],['chat-approvals','approvalMode',approvals,approvalLabels]]) {
+      const index = Math.max(0,values.indexOf(profile[key]));
+      document.querySelector(`#${id}`).value = index; document.querySelector(`#${id}`).disabled = false;
+      document.querySelector(`#${id}-value`).textContent = names[index];
+    }
+    if (availabilityVersion === 0) availability(catalog,caps);
+    note.textContent = 'Approvals follow the node permissions.';
+  });
+  else { selected.clear(); projectTools=[];webTools=[]; skillReader = questionTool = csvTool = documentReader = false; pending = Promise.resolve(); }
+  pending.catch(error => { if (active) note.textContent = error.message; });
+  paint();
+  return () => { active = false; document.removeEventListener('pointerdown',outside); document.removeEventListener('keydown',keyboard); window.removeEventListener?.('nodellm:updated',refresh); };
+}

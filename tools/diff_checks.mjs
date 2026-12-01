@@ -1,0 +1,28 @@
+// Line diff, unified diff parsing, compact view and the diff renderer: small inputs exact, large inputs capped.
+import assert from 'node:assert/strict';
+import {Node} from './diff_fixture.mjs';
+import {lineDiff,parseUnified,compact,maxCells} from '../web/diff-lines.js';
+import {renderDiff} from '../web/diff-view.js';
+const text=ops=>ops.map(op=>`${op.type}:${op.text}`);
+assert.deepEqual(text(lineDiff('a\nb\nc','a\nB\nc')),['eq:a','del:b','add:B','eq:c'],'a replaced line is one removal and one addition');
+assert.deepEqual(text(lineDiff('','x')),['add:x'],'an empty file is all additions');
+assert.deepEqual(text(lineDiff('x\n','x')),['eq:x'],'one trailing newline is not a line');
+assert.deepEqual(text(lineDiff('a\r\nb','a\nb\nc')),['eq:a','eq:b','add:c'],'CRLF and LF compare equal');
+assert.equal(lineDiff('a\n'.repeat(2000),'b\n'.repeat(2000)),null,'inputs over the cell cap fall back instead of building a huge table');
+assert.ok((1001*1001)>maxCells&&lineDiff('a\n'.repeat(999),'b\n'.repeat(999))!==null,'the cap is the table size, not the line count alone');
+const unified='--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n keep\n--- old\n+new\n\\ No newline at end of file\n';
+assert.deepEqual(text(parseUnified(unified)),['hunk:@@ -1,3 +1,3 @@','eq:keep','del:-- old','add:new'],'headers are skipped and a removed "--" line stays a removal');
+const long=Array.from({length:20},(_,i)=>({type:'eq',text:`line ${i}`}));long[10]={type:'add',text:'changed'};
+const segments=compact(long,3);
+assert.deepEqual(segments.map(segment=>segment.type),['gap','lines','gap']);
+assert.equal(segments[0].count,7);assert.equal(segments[1].ops.length,7);assert.equal(segments[2].count,6);
+const view=renderDiff(long,{context:3});
+assert.ok(view.textContent.includes('1 added, 0 removed'));
+assert.ok(view.textContent.includes('… 7 unchanged lines'),'unchanged rows collapse by default');
+assert.ok(!view.textContent.includes('line 0'),'collapsed rows are not in the compact view');
+const toggle=view.querySelectorAll('button')[0];assert.equal(toggle.textContent,'Show all lines');
+toggle.click();assert.ok(view.textContent.includes('  line 0'),'show all reveals unchanged rows');assert.equal(toggle.textContent,'Show changes only');
+const same=renderDiff([{type:'eq',text:'x'}]);assert.ok(same.textContent.includes('No text changes.'));assert.equal(same.querySelectorAll('button').length,0,'no toggle without a change');
+const rows=view.querySelectorAll('div').filter(node=>node.className.includes('diff-add'));assert.equal(rows.length,1,'additions are coloured');
+const hostile=renderDiff([{type:'add',text:'<img src=x onerror=alert(1)>'}]);assert.ok(hostile.textContent.includes('<img src=x'),'diff text is literal');assert.ok(hostile.all().every(node=>node.tag!=='img'));
+console.log('Diff checks passed: exact line diff, CRLF, cap fallback, unified parsing with literal "--" lines, collapsed context, show-all toggle and literal rendering');

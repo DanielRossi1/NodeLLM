@@ -1,0 +1,308 @@
+--- a/src/llama-arch.cpp
++++ b/src/llama-arch.cpp
+@@ -163,6 +163,7 @@
+     { LLM_ARCH_QWEN3TTS,         "qwen3tts"         },
+     { LLM_ARCH_POCKETTTS,        "pockettts"        },
+     { LLM_ARCH_K2_HORIZON,       "k2-horizon"       },
++    { LLM_ARCH_LIMITE,           "limite"           },
+     { LLM_ARCH_UNKNOWN,          "(unknown)"        },
+ };
+ 
+@@ -461,6 +462,16 @@
+ };
+ 
+ static const std::map<llm_tensor, const char *> LLM_TENSOR_NAMES = {
++    { LLM_TENSOR_LIMITE_VALUE_EMBD, "value_embd" },
++    { LLM_TENSOR_LIMITE_ROPE_COS, "limite_rope_cos" },
++    { LLM_TENSOR_LIMITE_ROPE_SIN, "limite_rope_sin" },
++    { LLM_TENSOR_LIMITE_ROPE_SWAP, "limite_rope_swap" },
++    { LLM_TENSOR_LIMITE_MUDD_DENSE1, "limite_mudd_dense1" },
++    { LLM_TENSOR_LIMITE_MUDD_DENSE2, "blk.%d.limite_mudd_dense2" },
++    { LLM_TENSOR_LIMITE_MUDD_DENSE2_R, "blk.%d.limite_mudd_dense2_r" },
++    { LLM_TENSOR_LIMITE_RESIDUAL, "blk.%d.limite_residual" },
++    { LLM_TENSOR_LIMITE_XSA_ALPHA, "blk.%d.limite_xsa_alpha" },
++    { LLM_TENSOR_LIMITE_VE_GATE, "blk.%d.limite_ve_gate" },
+     { LLM_TENSOR_TOKEN_EMBD,                             "token_embd" },
+     { LLM_TENSOR_OUTPUT_NORM,                            "output_norm" },
+     { LLM_TENSOR_OUTPUT_NORM_LFM2,                       "token_embd_norm" }, // fix for wrong tensor name
+@@ -773,6 +784,16 @@
+ // example: https://github.com/ggml-org/llama.cpp/pull/17548
+ //
+ static const std::map<llm_tensor, llm_tensor_info> LLM_TENSOR_INFOS = {
++    {LLM_TENSOR_LIMITE_VALUE_EMBD, {LLM_TENSOR_LAYER_INPUT, GGML_OP_GET_ROWS}},
++    {LLM_TENSOR_LIMITE_ROPE_COS, {LLM_TENSOR_LAYER_INPUT, GGML_OP_GET_ROWS}},
++    {LLM_TENSOR_LIMITE_ROPE_SIN, {LLM_TENSOR_LAYER_INPUT, GGML_OP_GET_ROWS}},
++    {LLM_TENSOR_LIMITE_ROPE_SWAP, {LLM_TENSOR_LAYER_INPUT, GGML_OP_GET_ROWS}},
++    {LLM_TENSOR_LIMITE_MUDD_DENSE1, {LLM_TENSOR_LAYER_INPUT, GGML_OP_MUL_MAT}},
++    {LLM_TENSOR_LIMITE_MUDD_DENSE2, {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
++    {LLM_TENSOR_LIMITE_MUDD_DENSE2_R, {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
++    {LLM_TENSOR_LIMITE_RESIDUAL, {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
++    {LLM_TENSOR_LIMITE_XSA_ALPHA, {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL}},
++    {LLM_TENSOR_LIMITE_VE_GATE, {LLM_TENSOR_LAYER_REPEATING, GGML_OP_MUL_MAT}},
+     {LLM_TENSOR_TOKEN_EMBD,                 {LLM_TENSOR_LAYER_INPUT,     GGML_OP_GET_ROWS}},
+     {LLM_TENSOR_POS_EMBD,                   {LLM_TENSOR_LAYER_INPUT,     GGML_OP_GET_ROWS}},
+     {LLM_TENSOR_TOKEN_TYPES,                {LLM_TENSOR_LAYER_INPUT,     GGML_OP_GET_ROWS}},
+--- a/src/llama-arch.h
++++ b/src/llama-arch.h
+@@ -168,6 +168,7 @@
+     LLM_ARCH_MINIMAX_01,
+     LLM_ARCH_HRM_TEXT,
+     LLM_ARCH_K2_HORIZON,
++    LLM_ARCH_LIMITE,
+     LLM_ARCH_UNKNOWN,
+ };
+ 
+@@ -763,6 +764,16 @@
+     LLM_TENSOR_DFLASH_FFN_CONV_BASE,
+     LLM_TENSOR_DFLASH_FFN_CONV_PROJ,
+     LLM_TENSOR_DFLASH_SELECTOR_PREV,
++    LLM_TENSOR_LIMITE_VALUE_EMBD,
++    LLM_TENSOR_LIMITE_ROPE_COS,
++    LLM_TENSOR_LIMITE_ROPE_SIN,
++    LLM_TENSOR_LIMITE_ROPE_SWAP,
++    LLM_TENSOR_LIMITE_MUDD_DENSE1,
++    LLM_TENSOR_LIMITE_MUDD_DENSE2,
++    LLM_TENSOR_LIMITE_MUDD_DENSE2_R,
++    LLM_TENSOR_LIMITE_RESIDUAL,
++    LLM_TENSOR_LIMITE_XSA_ALPHA,
++    LLM_TENSOR_LIMITE_VE_GATE,
+     LLM_TENSOR_DFLASH_SELECTOR_NEXT,
+     LLM_TENSOR_DFLASH_SELECTOR_HIDDEN,
+     LLM_TENSOR_ATTN_V_GATE,
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -2503,6 +2503,8 @@
+     if (model.arch == LLM_ARCH_KIMI_K3 || model.arch == LLM_ARCH_GLM5_NEXT) {
+         // the n_tokens*40 budget below is exhausted at ubatch 3840
+         res = std::max<uint32_t>(n_tokens * 160, 64u * model.n_tensors());
++    } else if (model.arch == LLM_ARCH_LIMITE) {
++        res = std::max<uint32_t>(n_tokens * 16, 24u * model.n_tensors());
+     } else if (model.arch == LLM_ARCH_HRM_TEXT) {
+         // the 128-slot looped graph needs roughly one stack per token budget
+         res = std::max<uint32_t>(n_tokens * 80, 64u * model.n_tensors());
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -42,6 +42,8 @@
+ 
+ static llama_model * llama_model_mapping(llm_arch arch, const llama_model_params & params) {
+     switch (arch) {
++        case LLM_ARCH_LIMITE:
++            return new llama_model_limite(params);
+         case LLM_ARCH_CLIP:
+             return new llama_model_clip(params);
+         case LLM_ARCH_LLAMA:
+@@ -3440,7 +3442,8 @@
+ 
+ llama_rope_type llama_model_rope_type(const llama_model * model) {
+     switch (model->arch) {
+-        // these models do not use RoPE
++        // these models do not use runtime-managed RoPE
++        case LLM_ARCH_LIMITE:
+         case LLM_ARCH_CLIP:
+         case LLM_ARCH_GPT2:
+         case LLM_ARCH_GPTJ:
+--- a/src/llama-quant.cpp
++++ b/src/llama-quant.cpp
+@@ -294,7 +294,11 @@
+     const std::string name = ggml_get_name(tensor);
+ 
+     // This used to be a regex, but <regex> has an extreme cost to compile times.
+-    bool quantize = name.rfind("weight") == name.size() - 6; // ends with 'weight'?
++    bool quantize = name.rfind("weight") == name.size() - 6;
++    if (arch == LLM_ARCH_LIMITE) {
++        quantize &= name.find("limite_") == std::string::npos;
++        quantize &= name.find("attn_gate.weight") == std::string::npos;
++    } // ends with 'weight'?
+ 
+     // do not quantize norm tensors
+     quantize &= name.find("_norm.weight") == std::string::npos;
+--- a/src/models/limite.cpp
++++ b/src/models/limite.cpp
+@@ -0,0 +1,152 @@
++// Limite adapter derived from Paradigma's Apache-2.0 reference graph.
++#include "models.h"
++
++void llama_model_limite::load_arch_hparams(llama_model_loader & ml) {
++    ml.get_key(LLM_KV_ATTENTION_SLIDING_WINDOW, hparams.n_swa);
++    ml.get_key(LLM_KV_ATTENTION_LAYERNORM_RMS_EPS, hparams.f_norm_rms_eps);
++    hparams.swa_type = LLAMA_SWA_TYPE_STANDARD;
++    load_swa_pattern(ml, 4);
++    hparams.f_attention_scale = 0.1f;
++    type = LLM_TYPE_1B;
++    if (hparams.n_layer() != 48 || hparams.n_embd != 1280 || hparams.n_head(0) != 10) {
++        throw std::runtime_error("Limite adapter supports only the released 1B architecture");
++    }
++}
++
++void llama_model_limite::load_arch_tensors(llama_model_loader &) {
++    LLAMA_LOAD_LOCALS;
++    tok_embd = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {n_embd, n_vocab}, 0);
++    output = create_tensor(tn(LLM_TENSOR_TOKEN_EMBD, "weight"), {n_embd, n_vocab}, TENSOR_DUPLICATED);
++    value_embd = create_tensor(tn(LLM_TENSOR_LIMITE_VALUE_EMBD, "weight"), {256, n_vocab}, 0);
++    rope_cos = create_tensor(tn(LLM_TENSOR_LIMITE_ROPE_COS, "weight"), {128, hparams.n_ctx_train}, 0);
++    rope_sin = create_tensor(tn(LLM_TENSOR_LIMITE_ROPE_SIN, "weight"), {128, hparams.n_ctx_train}, 0);
++    rope_swap = create_tensor(tn(LLM_TENSOR_LIMITE_ROPE_SWAP, "weight"), {2}, 0);
++    mix_in = create_tensor(tn(LLM_TENSOR_LIMITE_MUDD_DENSE1, "weight"), {n_embd, 32}, 0);
++    extra.resize(n_layer);
++    for (int i = 0; i < n_layer; ++i) {
++        auto & layer = layers[i];
++        auto & ext = extra[i];
++        create_tensor_qkv(layer, i, n_embd, 1280, 256, 256, 0);
++        layer.wo = create_tensor(tn(LLM_TENSOR_ATTN_OUT, "weight", i), {1280, n_embd}, 0);
++        layer.ffn_gate = create_tensor(tn(LLM_TENSOR_FFN_GATE, "weight", i), {n_embd, n_ff}, 0);
++        layer.ffn_up = create_tensor(tn(LLM_TENSOR_FFN_UP, "weight", i), {n_embd, n_ff}, 0);
++        layer.ffn_down = create_tensor(tn(LLM_TENSOR_FFN_DOWN, "weight", i), {n_ff, n_embd}, 0);
++        ext.residual = create_tensor(tn(LLM_TENSOR_LIMITE_RESIDUAL, "weight", i), {4}, 0);
++        ext.alpha = create_tensor(tn(LLM_TENSOR_LIMITE_XSA_ALPHA, "weight", i), {10}, 0);
++        ext.gate = create_tensor(tn(LLM_TENSOR_ATTN_GATE, "weight", i), {128, 10}, 0);
++        if (i % 3 == 1) {
++            ext.ve_gate = create_tensor(tn(LLM_TENSOR_LIMITE_VE_GATE, "weight", i), {12, 2}, 0);
++        }
++        if (i == 24 || i == 47) {
++            ext.mix = create_tensor(tn(LLM_TENSOR_LIMITE_MUDD_DENSE2, "weight", i), {32, 3}, 0);
++            ext.mix_bias = create_tensor(tn(LLM_TENSOR_LIMITE_MUDD_DENSE2, "bias", i), {3}, 0);
++            ext.mix_r = create_tensor(tn(LLM_TENSOR_LIMITE_MUDD_DENSE2_R, "weight", i), {32, 3}, 0);
++            ext.mix_r_bias = create_tensor(tn(LLM_TENSOR_LIMITE_MUDD_DENSE2_R, "bias", i), {3}, 0);
++        }
++    }
++}
++
++std::unique_ptr<llm_graph_context> llama_model_limite::build_arch_graph(const llm_graph_params & params) const {
++    return std::make_unique<graph>(*this, params);
++}
++
++llama_model_limite::graph::graph(const llama_model_limite & model, const llm_graph_params & params) : llm_graph_context(params) {
++    auto norm = [&](ggml_tensor * x) { return ggml_rms_norm(ctx0, x, hparams.f_norm_rms_eps); };
++    ggml_tensor * x = norm(build_inp_embd(model.tok_embd));
++    ggml_tensor * ve = ggml_reshape_3d(ctx0, ggml_get_rows(ctx0, model.value_embd, res->get_inp_tokens()), 128, 2, n_tokens);
++    auto * pos = build_inp_pos();
++    auto * cos = ggml_reshape_3d(ctx0, ggml_get_rows(ctx0, model.rope_cos, pos), 128, 1, n_tokens);
++    auto * sin = ggml_reshape_3d(ctx0, ggml_get_rows(ctx0, model.rope_sin, pos), 128, 1, n_tokens);
++    auto * attention = build_attn_inp_kv_iswa();
++    auto * out_ids = build_inp_out_ids();
++    std::vector<ggml_tensor *> history(n_layer + 1);
++    history[0] = x;
++    auto rotary = [&](ggml_tensor * t) {
++        auto * pairs = ggml_cont(ctx0, ggml_transpose(ctx0, ggml_reshape_2d(ctx0, ggml_cont(ctx0, t), 2, ggml_nelements(t) / 2)));
++        auto * even = ggml_view_2d(ctx0, pairs, pairs->ne[0], 1, pairs->nb[1], 0);
++        auto * odd = ggml_view_2d(ctx0, pairs, pairs->ne[0], 1, pairs->nb[1], pairs->nb[1]);
++        auto * swapped = ggml_cont(ctx0, ggml_transpose(ctx0, ggml_concat(ctx0, odd, even, 1)));
++        swapped = ggml_reshape_3d(ctx0, swapped, 128, t->ne[1], n_tokens);
++        return ggml_add(ctx0, ggml_mul(ctx0, t, cos), ggml_mul(ctx0, swapped, sin));
++    };
++    auto prefix = [&](ggml_tensor * t, int length) { return ggml_view_2d(ctx0, t, length, n_tokens, t->nb[1], 0); };
++    for (int il = 0; il < n_layer; ++il) {
++        const auto & layer = model.layers[il];
++        const auto & ext = model.extra[il];
++        auto * residual_base = x;
++        auto * input = norm(x);
++        if (ext.mix) {
++            auto * inner = ggml_gelu_erf(ctx0, build_lora_mm(model.mix_in, input));
++            int taps[3] = {0, il == 24 ? 12 : 23, il};
++            auto mix = [&](ggml_tensor * weight, ggml_tensor * bias) {
++                auto * coefficients = ggml_add(ctx0, build_lora_mm(weight, inner), bias);
++                ggml_tensor * sum = nullptr;
++                for (int j = 0; j < 3; ++j) {
++                    auto * coefficient = ggml_view_2d(ctx0, coefficients, 1, n_tokens, coefficients->nb[1], j * sizeof(float));
++                    auto * term = ggml_mul(ctx0, history[taps[j]], coefficient);
++                    sum = sum ? ggml_add(ctx0, sum, term) : term;
++                }
++                return sum;
++            };
++            input = norm(mix(ext.mix, ext.mix_bias));
++            residual_base = mix(ext.mix_r, ext.mix_r_bias);
++        }
++        auto [q, k, v] = build_qkv(layer, input, 128, 10, 2, il);
++        if (ext.ve_gate) {
++            auto * gate = ggml_scale(ctx0, ggml_sigmoid(ctx0, build_lora_mm(ext.ve_gate, prefix(input, 12))), 2.0f);
++            gate = ggml_reshape_3d(ctx0, gate, 1, 2, n_tokens);
++            v = ggml_add(ctx0, v, ggml_mul(ctx0, ve, gate));
++        }
++        q = norm(q);
++        k = norm(k);
++        if (il % 4 != 3) {
++            q = rotary(q);
++            k = rotary(k);
++        }
++        cb(q, "Qcur", il);
++        cb(k, "Kcur", il);
++        cb(v, "Vcur", il);
++        auto * y = build_attn(attention, nullptr, nullptr, nullptr, q, k, v, nullptr, nullptr, nullptr, 0.1f, il);
++        y = ggml_reshape_3d(ctx0, y, 128, 10, n_tokens);
++        auto * vn = ggml_repeat_4d(ctx0, ggml_reshape_4d(ctx0, ggml_cont(ctx0, v), 128, 1, 2, n_tokens), 128, 5, 2, n_tokens);
++        vn = ggml_reshape_3d(ctx0, vn, 128, 10, n_tokens);
++        auto * length = ggml_clamp(ctx0, ggml_sqrt(ctx0, ggml_sum_rows(ctx0, ggml_sqr(ctx0, vn))), 0.0001f, INFINITY);
++        vn = ggml_div(ctx0, vn, length);
++        auto * projection = ggml_sum_rows(ctx0, ggml_mul(ctx0, y, vn));
++        projection = ggml_mul(ctx0, projection, ggml_reshape_3d(ctx0, ext.alpha, 1, 10, 1));
++        y = ggml_sub(ctx0, y, ggml_mul(ctx0, vn, projection));
++        auto * gate = ggml_scale(ctx0, ggml_sigmoid(ctx0, build_lora_mm(ext.gate, prefix(input, 128))), 2.0f);
++        y = ggml_mul(ctx0, y, ggml_reshape_3d(ctx0, gate, 1, 10, n_tokens));
++        y = build_lora_mm(layer.wo, ggml_reshape_2d(ctx0, ggml_cont(ctx0, y), n_embd, n_tokens));
++        auto scale = [&](ggml_tensor * t, int index) {
++            return ggml_mul(ctx0, t, ggml_view_1d(ctx0, ext.residual, 1, index * sizeof(float)));
++        };
++        x = ggml_add(ctx0, scale(residual_base, 0), scale(y, 1));
++        ggml_tensor * mlp;
++        auto * normalized = norm(x);
++        if (ggml_is_quantized(layer.ffn_down->type)) {
++            auto * up = build_lora_mm(layer.ffn_up, normalized);
++            auto * activated = ggml_mul(ctx0, ggml_silu(ctx0, build_lora_mm(layer.ffn_gate, normalized)), up);
++            cb(activated, "ffn_swiglu", il);
++            // q8_1 stores block sums in FP16. Scale each token, then undo it.
++            auto * scale = ggml_clamp(ctx0, ggml_scale(ctx0, ggml_sum_rows(ctx0, ggml_abs(ctx0, activated)), 1.0f/32768.0f), 1.0f, INFINITY);
++            mlp = ggml_mul(ctx0, build_lora_mm(layer.ffn_down, ggml_div(ctx0, activated, scale)), scale);
++        } else {
++            mlp = build_ffn(normalized, layer.ffn_up, nullptr, nullptr, layer.ffn_gate, nullptr, nullptr,
++                            layer.ffn_down, nullptr, nullptr, nullptr, LLM_FFN_SILU, LLM_FFN_PAR, il);
++        }
++        x = ggml_add(ctx0, scale(x, 2), scale(mlp, 3));
++        history[il + 1] = x;
++        cb(x, "l_out", il);
++    }
++    x = norm(x);
++    if (out_ids) { x = ggml_get_rows(ctx0, x, out_ids); }
++    res->t_embd = x;
++    cb(x, "result_norm", -1);
++    x = build_lora_mm(model.output, x);
++    x = ggml_scale_bias(ctx0, x, 1.0f / 7.5f, 5.0f / 7.5f);
++    x = ggml_scale(ctx0, ggml_sigmoid(ctx0, x), 23.0f);
++    res->t_logits = x;
++    cb(x, "result_output", -1);
++    ggml_build_forward_expand(gf, x);
++}
+--- a/src/models/models.h
++++ b/src/models/models.h
+@@ -144,6 +144,32 @@
+ // models
+ //
+ 
++struct llama_model_limite : public llama_model_base {
++    llama_model_limite(const llama_model_params & params) : llama_model_base(params) {}
++    struct extra_layer {
++        ggml_tensor * residual = nullptr;
++        ggml_tensor * alpha = nullptr;
++        ggml_tensor * gate = nullptr;
++        ggml_tensor * ve_gate = nullptr;
++        ggml_tensor * mix = nullptr;
++        ggml_tensor * mix_bias = nullptr;
++        ggml_tensor * mix_r = nullptr;
++        ggml_tensor * mix_r_bias = nullptr;
++    };
++    ggml_tensor * value_embd = nullptr;
++    ggml_tensor * rope_cos = nullptr;
++    ggml_tensor * rope_sin = nullptr;
++    ggml_tensor * rope_swap = nullptr;
++    ggml_tensor * mix_in = nullptr;
++    std::vector<extra_layer> extra;
++    void load_arch_hparams(llama_model_loader & ml) override;
++    void load_arch_tensors(llama_model_loader & ml) override;
++    struct graph : public llm_graph_context {
++        graph(const llama_model_limite & model, const llm_graph_params & params);
++    };
++    std::unique_ptr<llm_graph_context> build_arch_graph(const llm_graph_params & params) const override;
++};
++
+ struct llama_model_llama : public llama_model_base {
+     llama_model_llama(const struct llama_model_params & params) : llama_model_base(params) {}
+     void load_arch_hparams(llama_model_loader & ml) override;

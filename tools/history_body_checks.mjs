@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import {bind} from '../web/history-body-search.js';
+import {select} from '../web/history-search.js';
+let timers=new Map(),counter=0;globalThis.setTimeout=fn=>{timers.set(++counter,fn);return counter};globalThis.clearTimeout=id=>timers.delete(id);
+const tick=()=>{const [id,fn]=timers.entries().next().value;timers.delete(id);return fn()};
+let active=true,requests=[],pending=[],published=[];
+const controller=bind(()=>async(path,options)=>{
+ requests.push([path,JSON.parse(options.body)]);return new Promise((resolve,reject)=>pending.push({resolve,reject}));
+},()=>active,state=>published.push(state));
+controller.update('a',false);assert.equal(timers.size,0,'One character only filters titles');
+controller.update('older',false);controller.update('latest',true);assert.equal(timers.size,1);
+const first=tick();assert.equal(requests.length,1);assert.deepEqual(requests[0],['/api/chats/search',{query:'latest',archived:true}]);
+const cursor={snapshot:'snapshot',index:0,row:64};pending.shift().resolve({matches:['id'],next:cursor});
+await new Promise(r=>setImmediate(r));assert.equal(requests.length,2);assert.deepEqual(requests[1][1].cursor,cursor);
+pending.shift().resolve({matches:['id','other'],next:null});await first;
+assert.deepEqual(published.at(-1),{matches:['id','other'],searching:false,error:''});
+assert.equal(select([{id:'id',title:'Unrelated',archived:true}],true,'latest',['id']).length,1);
+controller.update('stale',false);const stale=tick();const old=pending.shift();controller.update('new',false);
+old.resolve({matches:['wrong'],next:cursor});await stale;assert.deepEqual(published.at(-1).matches,[],'Late earlier query is discarded without another batch');
+const fresh=tick();pending.shift().reject(Error('Chat history changed. Search again.'));await fresh;
+assert.equal(published.at(-1).error,'Chat history changed. Search again.');
+controller.update('closed',false);const closing=tick();const closed=pending.shift();controller.cancel();const count=published.length;
+closed.resolve({matches:['leak'],next:cursor});await closing;assert.equal(published.length,count,'Closing cancels late publications and paging');
+controller.update('offline',false);active=false;const before=requests.length;await tick();assert.equal(requests.length,before);
+active=true;controller.update('repeat',false);const repeating=tick();pending.shift().resolve({matches:[],next:cursor});
+await new Promise(r=>setImmediate(r));pending.shift().resolve({matches:[],next:cursor});await repeating;
+assert.equal(published.at(-1).error,'Search did not advance. Try again.');
+console.log('Body search UI passed: debounce, minimum query, incremental IDs, Unicode title merge, no body fetch, stale/close/identity guards and nonadvancing cursor');

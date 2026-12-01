@@ -1,0 +1,27 @@
+package nodellm.core
+
+import java.lang.reflect.Modifier
+import java.security.MessageDigest
+
+/**
+ * Pins the persisted shape of library records. Gson stores every non-transient field of [LocalModel], [ModelDescriptor],
+ * [StreamLayout] and [KvClass]; a field added without a [ModelRegistry.DESCRIPTOR_VERSION] bump leaves saved records
+ * without it forever (the phone's OLMoE record lacked streamLayout at version 2). Changing this hash therefore requires
+ * bumping the version and recording the new hash here.
+ */
+fun main() {
+    val shape = listOf(LocalModel::class.java, ModelDescriptor::class.java, StreamLayout::class.java, KvClass::class.java)
+        .joinToString(";") { type ->
+            type.simpleName + ":" + type.declaredFields
+                .filter { !Modifier.isStatic(it.modifiers) && !Modifier.isTransient(it.modifiers) }
+                .map { it.name }.sorted().joinToString(",")
+        }
+    val digest = MessageDigest.getInstance("SHA-256").digest(shape.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
+    val pinned = mapOf(3 to PINNED_SHAPE_V3)
+    check(pinned[ModelRegistry.DESCRIPTOR_VERSION] == digest) {
+        "Persisted descriptor fields changed (shape $shape, sha256 $digest). Bump ModelRegistry.DESCRIPTOR_VERSION and pin the new hash here."
+    }
+    println("Registry shape checks passed: persisted descriptor fields match DESCRIPTOR_VERSION ${ModelRegistry.DESCRIPTOR_VERSION}")
+}
+
+private const val PINNED_SHAPE_V3 = "7eab503f4ca62b868871d12a0232f395bed69fdcc07de93dbac933f4e667f2ae"

@@ -1,0 +1,40 @@
+{
+  "repository": "https://github.com/unslothai/unsloth.git",
+  "revision": "d8696f7573d5231e6af07ca0b666e2292ffed940",
+  "commit_date": "2026-10-12T13:36:22-07:00",
+  "review_date": "2026-10-13",
+  "checkout": ".tools/references/unsloth",
+  "checkout_kind": "shallow, detached HEAD",
+  "git_fsck": "passed",
+  "working_tree": "clean",
+  "review_scope": "targeted reading; not all files or lines reviewed",
+  "upstream_code_executed": false,
+  "incorporated_into_apk": false,
+  "licenses": {
+    "core": "Apache-2.0",
+    "reviewed_studio_sources": "AGPL-3.0-only"
+  },
+  "reviewed_files_sha256": {
+    "LICENSE": "40e0b458a68b557560def38b106a1a0da1aac57685536dcb882f1c78c647e4d3",
+    "pyproject.toml": "3f728f630fd3d760bf0acb5f16634f171d9d137bcd8eac454086af43d5f3d3b2",
+    "studio/LICENSE.AGPL-3.0": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+    "studio/backend/core/inference/tool_loop_controller.py": "51cc871f793e46f2520703f5ed95498a99c12444fc258cff506bb778e0c8ecb9",
+    "studio/backend/core/inference/studio_tool_loop.py": "32dfc962a151c1bcdff61c46c3a837ab2b3fe78fb9ee78e6c62e950b3fe238c5",
+    "studio/backend/core/inference/tools.py": "a0d60d49d3d4a0fd20d4831c5f7b7cf7804794127baa5a5b922cea5f7468bb10",
+    "studio/backend/core/inference/llama_cpp.py": "3b414eef47b70c6373475ec16402fddd68f546afc12031c89f7f22fcce673b81",
+    "studio/backend/core/inference/llama_tool_schema.py": "34aaa2f65de03c3623e138ae79712af0a5036fd07fb45d1f0c2027d7f29c025f",
+    "studio/backend/core/inference/context_window.py": "7cc40dbef9853400a9cc804b3310985afdabe2b3533376d731a2145d8f5be027",
+    "studio/backend/core/inference/os_sandbox.py": "c0c8a713337b0d025f2e4770e2dd752eba5fa7186b645ca9862e1fc52ff401e4",
+    "studio/backend/core/inference/tool_confinement.py": "57ea4eeab43aa60f2908cb7a2067cdefbed9bb6d419579ba24e7dfcbefa47b77",
+    "studio/backend/core/inference/mcp_client.py": "46db76b49784b406b77f966d3d57ac9303151af496cd5e3c7ca73ab55297403b",
+    "studio/backend/core/research_runs.py": "5123474a42a0a5c2c84d699c0cf69afab6a41d8378bf9296f200e53ed657032b",
+    "studio/backend/storage/research_runs_db.py": "2f5be931fe26f16867dc4d5bb63b30485a642c65b9457c0f585b1ad6990c121a",
+    "studio/backend/state/tool_policy.py": "138c6aa1fbb58c983a6a42e5d0c61d7d9427c649da5b1523acb6cfb176cb52ef",
+    "studio/backend/state/tool_approvals.py": "395bd34f69401f88de334a7689d0a27640ad8dd5de22dd980d0e251629e728a8",
+    "studio/backend/utils/inference/inference_config.py": "216a8e666a0be18412325955833f45f6099ccb6d2181da2fa3f624e9b5c35204",
+    "studio/frontend/src/features/chat/utils/studio-tool-history.ts": "3261b51c974ef9ba90a114a406dbab5d28fc529a513e9792b1fad344bcddb8b6",
+    "studio/backend/tests/test_tool_loop_controller.py": "7e8af22a5c8e23aa235ca21173c7b896413258be140abd7f71984a4c86302b66",
+    "studio/backend/tests/test_no_progress_tool_results.py": "79739c3a1bfe4626b8ebbff94f944d4bc0e4b809d5572a3bb5fc39503b011270",
+    "studio/backend/tests/test_web_search_tiers.py": "fe6cb1ab3817d38c8308c482a27cb1353075ff8caa1b70529f921e48233293f1"
+  }
+}

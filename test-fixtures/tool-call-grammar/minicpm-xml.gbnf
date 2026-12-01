@@ -1,0 +1,9 @@
+answer ::= ("<function name=\"project.move_file\">"  "<param name=\"path\">" tc-value "</param>"  "<param name=\"to\">" tc-value "</param>" "</function>" | "<function name=\"project.write_file\">"  "<param name=\"path\">" tc-value "</param>" (  "<param name=\"content\">" tc-value "</param>" )? "</function>")
+tc-value-s0 ::= "<" tc-value-s1 | "/" tc-value-s0 | "p" tc-value-s0 | "a" tc-value-s0 | "r" tc-value-s0 | "m" tc-value-s0 | [^\x3c\x2f\x70\x61\x72\x6d] tc-value-s0 | ""
+tc-value-s1 ::= "<" tc-value-s1 | "/" tc-value-s2 | "p" tc-value-s0 | "a" tc-value-s0 | "r" tc-value-s0 | "m" tc-value-s0 | [^\x3c\x2f\x70\x61\x72\x6d] tc-value-s0 | ""
+tc-value-s2 ::= "<" tc-value-s1 | "/" tc-value-s0 | "p" tc-value-s3 | "a" tc-value-s0 | "r" tc-value-s0 | "m" tc-value-s0 | [^\x3c\x2f\x70\x61\x72\x6d] tc-value-s0 | ""
+tc-value-s3 ::= "<" tc-value-s1 | "/" tc-value-s0 | "p" tc-value-s0 | "a" tc-value-s4 | "r" tc-value-s0 | "m" tc-value-s0 | [^\x3c\x2f\x70\x61\x72\x6d] tc-value-s0 | ""
+tc-value-s4 ::= "<" tc-value-s1 | "/" tc-value-s0 | "p" tc-value-s0 | "a" tc-value-s0 | "r" tc-value-s5 | "m" tc-value-s0 | [^\x3c\x2f\x70\x61\x72\x6d] tc-value-s0 | ""
+tc-value-s5 ::= "<" tc-value-s1 | "/" tc-value-s0 | "p" tc-value-s0 | "a" tc-value-s6 | "r" tc-value-s0 | "m" tc-value-s0 | [^\x3c\x2f\x70\x61\x72\x6d] tc-value-s0 | ""
+tc-value-s6 ::= "<" tc-value-s1 | "/" tc-value-s0 | "p" tc-value-s0 | "a" tc-value-s0 | "r" tc-value-s0 | [^\x3c\x2f\x70\x61\x72\x6d] tc-value-s0 | ""
+tc-value ::= tc-value-s0

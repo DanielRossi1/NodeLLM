@@ -1,0 +1,406 @@
+[
+  {
+    "label": "project.write_file completed with change",
+    "record": {
+      "type": "tool",
+      "text": "project.write_file: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0000",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.write_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "notes/fib.py",
+          "content": "a = 0\n"
+        },
+        "output": "Wrote notes/fib.py (version 3)",
+        "change": {
+          "path": "notes/fib.py",
+          "version": 3,
+          "beforeSha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "afterSha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "diff": "@@ -1 +1 @@\n-a\n+b",
+          "diffTruncated": false
+        },
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "project.edit_file completed without version",
+    "record": {
+      "type": "tool",
+      "text": "project.edit_file: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0001",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.edit_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "notes/fib.py",
+          "old_text": "a = 0",
+          "new_text": "a = 1"
+        },
+        "output": "Edited",
+        "change": {
+          "path": "notes/fib.py",
+          "version": null,
+          "beforeSha": null,
+          "afterSha": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "diff": null,
+          "diffTruncated": false
+        },
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "project.delete_file completed",
+    "record": {
+      "type": "tool",
+      "text": "project.delete_file: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0002",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.delete_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "old.txt"
+        },
+        "output": "Deleted old.txt",
+        "change": {
+          "path": "old.txt",
+          "version": 5,
+          "beforeSha": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "afterSha": null,
+          "diff": null,
+          "diffTruncated": false
+        },
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "project.move_file completed with replaced target",
+    "record": {
+      "type": "tool",
+      "text": "project.move_file: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0003",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.move_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "a.md",
+          "to": "b.md",
+          "overwrite": "true"
+        },
+        "output": "Moved a.md to b.md",
+        "change": {
+          "path": "b.md",
+          "version": 2,
+          "beforeSha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "afterSha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "diff": "",
+          "diffTruncated": false,
+          "from": "a.md",
+          "replaced": true
+        },
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "project.move_file completed to a new path",
+    "record": {
+      "type": "tool",
+      "text": "project.move_file: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0004",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.move_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "a.md",
+          "to": "b.md"
+        },
+        "output": "Moved a.md to b.md",
+        "change": {
+          "path": "b.md",
+          "version": 1,
+          "beforeSha": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "afterSha": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+          "diff": "",
+          "diffTruncated": false,
+          "from": "a.md",
+          "replaced": false
+        },
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "project.move_file with a long accented path",
+    "record": {
+      "type": "tool",
+      "text": "project.move_file: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0005",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.move_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "x.md",
+          "to": "y.md"
+        },
+        "output": "Moved",
+        "change": {
+          "path": "cartella-è/ààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààààà",
+          "version": 1,
+          "beforeSha": null,
+          "afterSha": "gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg",
+          "diff": "",
+          "diffTruncated": false,
+          "from": "cartella-è/òòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòò",
+          "replaced": false
+        },
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "project.write_file with a diff over the card budget",
+    "record": {
+      "type": "tool",
+      "text": "project.write_file: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0006",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.write_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "notes/fib.py",
+          "content": "a = 0\n"
+        },
+        "output": "Wrote",
+        "change": {
+          "path": "big.txt",
+          "version": 9,
+          "beforeSha": "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+          "afterSha": "iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii",
+          "diff": "+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova\n+riga di prova",
+          "diffTruncated": true
+        },
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "code.run failed with exception and streams",
+    "record": {
+      "type": "tool",
+      "text": "code.run: FAILED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0007",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "code.run",
+        "arguments": {
+          "language": "python",
+          "code": "print(x)"
+        },
+        "output": "NameError",
+        "failed": true,
+        "stdout": "",
+        "stderr": "Traceback",
+        "language": "python",
+        "source": "inline",
+        "exception": "NameError: name x is not defined",
+        "exitStatus": 1,
+        "timedOut": false,
+        "sources": [],
+        "state": "FAILED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "code.run timed out with a large stream",
+    "record": {
+      "type": "tool",
+      "text": "code.run: FAILED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0008",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "code.run",
+        "arguments": {
+          "path": "main.js"
+        },
+        "output": "timeout",
+        "failed": true,
+        "stdout": "linea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlinea\nlin",
+        "stderr": "",
+        "language": "javascript",
+        "source": "main.js",
+        "exitStatus": 137,
+        "timedOut": true,
+        "sources": [],
+        "truncated": true,
+        "state": "FAILED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "mcp.tools with no arguments",
+    "record": {
+      "type": "tool",
+      "text": "mcp.tools: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0009",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "mcp.tools",
+        "arguments": {},
+        "output": "[]",
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "project.move_file completed with bound project",
+    "record": {
+      "type": "tool",
+      "text": "project.move_file: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0011",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.move_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "a.md",
+          "to": "c.md"
+        },
+        "output": "Moved a.md to c.md",
+        "change": {
+          "path": "c.md",
+          "version": 1,
+          "beforeSha": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+          "afterSha": "jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj",
+          "diff": "",
+          "diffTruncated": false,
+          "from": "a.md",
+          "replaced": false
+        },
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900,
+        "bound": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f"
+        }
+      }
+    }
+  },
+  {
+    "label": "mcp.tools with an empty bound map",
+    "record": {
+      "type": "tool",
+      "text": "mcp.tools: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0012",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "mcp.tools",
+        "arguments": {},
+        "output": "[]",
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900,
+        "bound": {}
+      }
+    }
+  },
+  {
+    "label": "tool still waiting for approval",
+    "record": {
+      "type": "tool",
+      "text": "project.write_file: INTERRUPTED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0010",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "project.write_file",
+        "arguments": {
+          "project": "3c9d2f10-7a4b-4e21-8f6d-9b0a1c2d3e4f",
+          "path": "notes/fib.py",
+          "content": "a = 0\n"
+        },
+        "state": "INTERRUPTED",
+        "approval": "UNRESOLVED",
+        "startedAt": 1700000000100
+      }
+    }
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "name": "enum-bounded-array",
+  "body": "answer ::\u003d j-n8\nj-n0 ::\u003d (\"\\\"ok\\\"\" | \"\\\"error\\\"\")\nj-n1 ::\u003d \"\\\"\" (j-char){0,5} \"\\\"\"\nj-n2 ::\u003d \"[\" j-ws j-n1 (j-ws \",\" j-ws j-n1)? j-ws \"]\"\nj-n3 ::\u003d \"\"\nj-n4 ::\u003d j-ws \",\" j-ws \"\\\"tags\\\"\" j-ws \":\" j-ws j-n2 j-n3\nj-n5 ::\u003d \"\\\"tags\\\"\" j-ws \":\" j-ws j-n2 j-n3\nj-n6 ::\u003d j-ws \",\" j-ws \"\\\"status\\\"\" j-ws \":\" j-ws j-n0 j-n4\nj-n7 ::\u003d \"\\\"status\\\"\" j-ws \":\" j-ws j-n0 j-n4\nj-n8 ::\u003d \"{\" j-ws j-n7 j-ws \"}\"\n\nj-ws ::\u003d [ \\t\\n\\r]{0,16}\nj-hex ::\u003d [0-9a-fA-F]\nj-char ::\u003d [^\"\\\\\\x00-\\x1f] | \"\\\\\" ([\"\\\\/bfnrt] | \"u\" j-hex j-hex j-hex j-hex)\nj-string ::\u003d \"\\\"\" j-char* \"\\\"\"\nj-number ::\u003d \"-\"? (\"0\" | [1-9] [0-9]{0,15}) (\".\" [0-9]{1,15})? ([eE] [-+]? [0-9]{1,3})?\nj-integer ::\u003d \"-\"? (\"0\" | [1-9] [0-9]{0,15})\n",
+  "valid": [
+    "{\"status\":\"ok\",\"tags\":[\"a\"]}",
+    "{\"status\":\"error\",\"tags\":[\"ab\",\"cdefg\"]}"
+  ],
+  "invalid": [
+    "{\"status\":\"warn\",\"tags\":[\"a\"]}",
+    "{\"status\":\"ok\",\"tags\":[]}",
+    "{\"status\":\"ok\",\"tags\":[\"toolong!\"]}",
+    "{\"status\":\"ok\",\"tags\":[\"a\",\"b\",\"c\"]}"
+  ]
+}

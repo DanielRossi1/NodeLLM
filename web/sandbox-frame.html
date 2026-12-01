@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Isolated HTML preview</title></head>
+<body><div id="preview"></div><script>
+(() => {
+  let received = false;
+  // The sandbox blocks modal dialogs (no allow-modals), so alert, confirm and prompt show an inline banner in the preview instead.
+  // confirm answers false and prompt answers null: nothing is confirmed or typed on the person's behalf.
+  const notify = message => {
+    const banner = document.createElement('div'), text = document.createElement('span'), close = document.createElement('button');
+    banner.setAttribute('role', 'alert');
+    banner.style.cssText = 'position:fixed;top:0;left:0;right:0;z-index:2147483647;display:flex;gap:12px;align-items:center;padding:10px 14px;background:#fff7d6;color:#1d1d1f;border-bottom:1px solid #d9b93c;font:14px system-ui,sans-serif';
+    text.textContent = 'Message from the page: ' + String(message ?? '');
+    text.style.cssText = 'flex:1;overflow-wrap:anywhere';
+    close.type = 'button'; close.textContent = 'Dismiss';
+    close.addEventListener('click', () => banner.remove());
+    banner.append(text, close);
+    document.body.append(banner);
+  };
+  window.alert = message => notify(message);
+  window.confirm = message => { notify(message); return false; };
+  window.prompt = message => { notify(message); return null; };
+  // Registered before any model code runs: links and forms cannot move this frame to another page; in-page anchors still work.
+  document.addEventListener('click', event => {
+    const link = event.target?.closest?.('a[href],area[href]');
+    if (link && !link.getAttribute('href').startsWith('#')) event.preventDefault();
+  }, true);
+  document.addEventListener('submit', event => event.preventDefault(), true);
+  window.addEventListener('message', event => {
+    if (received || window.parent === window || event.source !== window.parent || event.data?.type !== 'nodellm:html-preview' || typeof event.data.source !== 'string' || event.data.source.length > 32768) return;
+    received = true;
+    const root = document.getElementById('preview');
+    root.innerHTML = event.data.source;
+    // HTML parsing leaves scripts inert. Recreate inline scripts deliberately inside this sandbox only.
+    for (const original of root.querySelectorAll('script')) {
+      const script = document.createElement('script');
+      if (original.hasAttribute('src')) { original.remove(); continue; }
+      if (original.type) script.type = original.type;
+      script.textContent = original.textContent; original.replaceWith(script);
+    }
+  });
+  // Tells the embedding page that this listener is installed, so the source is sent only to a frame that can receive it.
+  window.parent.postMessage({ type: 'nodellm:html-preview-ready' }, '*');
+})();
+</script></body></html>

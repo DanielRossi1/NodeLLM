@@ -1,0 +1,15 @@
+{
+  "name": "no-tool-call-hermes-json",
+  "body": "tc-na-s0 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s0 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s1 ::= \"<\" tc-na-s1 | \"t\" tc-na-s2 | \"o\" tc-na-s0 | \"l\" tc-na-s0 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s2 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s3 | \"l\" tc-na-s0 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s3 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s4 | \"l\" tc-na-s0 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s4 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s5 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s5 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s0 | \"_\" tc-na-s6 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s6 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s0 | \"_\" tc-na-s0 | \"c\" tc-na-s7 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s7 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s0 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s8 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s8 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s9 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s9 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s10 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\ntc-na-s10 ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s0 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0 | \"\"\nanswer ::= \"<\" tc-na-s1 | \"t\" tc-na-s0 | \"o\" tc-na-s0 | \"l\" tc-na-s0 | \"_\" tc-na-s0 | \"c\" tc-na-s0 | \"a\" tc-na-s0 | \">\" tc-na-s0 | [^\\x3c\\x74\\x6f\\x6c\\x5f\\x63\\x61\\x3e] tc-na-s0\n",
+  "valid": [
+    "Okay, dimmi pure.",
+    "a < b",
+    "<b>",
+    "<function=",
+    "{\"name\": \"x\"}"
+  ],
+  "invalid": [
+    "<tool_call>{\"name\": \"x\"}</tool_call>",
+    "Ok <tool_call>"
+  ]
+}

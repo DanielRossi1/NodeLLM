@@ -1,0 +1,15 @@
+{
+  "name": "toolcall-minicpm-xml",
+  "body": "answer ::= (\"<function name=\\\"project.move_file\\\">\"  \"<param name=\\\"path\\\">\" tc-value \"</param>\"  \"<param name=\\\"to\\\">\" tc-value \"</param>\" \"</function>\" | \"<function name=\\\"project.write_file\\\">\"  \"<param name=\\\"path\\\">\" tc-value \"</param>\" (  \"<param name=\\\"content\\\">\" tc-value \"</param>\" )? \"</function>\")\ntc-value-s0 ::= \"<\" tc-value-s1 | \"/\" tc-value-s0 | \"p\" tc-value-s0 | \"a\" tc-value-s0 | \"r\" tc-value-s0 | \"m\" tc-value-s0 | [^\\x3c\\x2f\\x70\\x61\\x72\\x6d] tc-value-s0 | \"\"\ntc-value-s1 ::= \"<\" tc-value-s1 | \"/\" tc-value-s2 | \"p\" tc-value-s0 | \"a\" tc-value-s0 | \"r\" tc-value-s0 | \"m\" tc-value-s0 | [^\\x3c\\x2f\\x70\\x61\\x72\\x6d] tc-value-s0 | \"\"\ntc-value-s2 ::= \"<\" tc-value-s1 | \"/\" tc-value-s0 | \"p\" tc-value-s3 | \"a\" tc-value-s0 | \"r\" tc-value-s0 | \"m\" tc-value-s0 | [^\\x3c\\x2f\\x70\\x61\\x72\\x6d] tc-value-s0 | \"\"\ntc-value-s3 ::= \"<\" tc-value-s1 | \"/\" tc-value-s0 | \"p\" tc-value-s0 | \"a\" tc-value-s4 | \"r\" tc-value-s0 | \"m\" tc-value-s0 | [^\\x3c\\x2f\\x70\\x61\\x72\\x6d] tc-value-s0 | \"\"\ntc-value-s4 ::= \"<\" tc-value-s1 | \"/\" tc-value-s0 | \"p\" tc-value-s0 | \"a\" tc-value-s0 | \"r\" tc-value-s5 | \"m\" tc-value-s0 | [^\\x3c\\x2f\\x70\\x61\\x72\\x6d] tc-value-s0 | \"\"\ntc-value-s5 ::= \"<\" tc-value-s1 | \"/\" tc-value-s0 | \"p\" tc-value-s0 | \"a\" tc-value-s6 | \"r\" tc-value-s0 | \"m\" tc-value-s0 | [^\\x3c\\x2f\\x70\\x61\\x72\\x6d] tc-value-s0 | \"\"\ntc-value-s6 ::= \"<\" tc-value-s1 | \"/\" tc-value-s0 | \"p\" tc-value-s0 | \"a\" tc-value-s0 | \"r\" tc-value-s0 | [^\\x3c\\x2f\\x70\\x61\\x72\\x6d] tc-value-s0 | \"\"\ntc-value ::= tc-value-s0\n",
+  "valid": [
+    "<function name=\"project.move_file\"><param name=\"path\">utils.py</param><param name=\"to\">matematica.py</param></function>",
+    "<function name=\"project.write_file\"><param name=\"path\">a.md</param><param name=\"content\"><div>x</div> </ p</param></function>"
+  ],
+  "invalid": [
+    "Sposto il file ora.",
+    "<function name=\"project.move_file\"><param name=\"path\">utils.py</param></function>",
+    "<function name=\"project.delete_all\"></function>",
+    "<function name=\"project.move_file\"><param name=\"path\">a</param>b</param><param name=\"to\">b</param></function>",
+    "<function name=\"project.move_file\"><param name=\"path\">a</parameter>b</param></function>"
+  ]
+}

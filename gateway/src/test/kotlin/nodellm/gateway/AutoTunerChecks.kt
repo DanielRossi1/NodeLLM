@@ -1,0 +1,88 @@
+package nodellm.gateway
+
+import nodellm.core.*
+
+/** Synthetic host: rates in tokens per second per thread count; [noisy] alternates decode times to create variance. */
+private class FakeHost(private val decodeRate: Map<Int, Double>, private val prefillRate: Map<Int, Double>,
+                       private val onBench: (Int) -> Unit = {}, private val noisy: Boolean = false) : TuningHost {
+    var decode = 0; var batch = 0; var reading = ThermalReading(0, Double.NaN, null)
+    /** Degrees added per measured run on top of a 40 °C start, to model a device that heats under the sweep. */
+    var warming = 0.0
+    val setCalls = mutableListOf<Pair<Int, Int>>(); val benches = mutableListOf<Pair<Int, Int>>()
+    override fun setThreads(decode: Int, batch: Int) { this.decode = decode; this.batch = batch; setCalls += decode to batch }
+    override fun bench(promptTokens: Int, decodeTokens: Int): DoubleArray {
+        benches += decode to batch
+        onBench(benches.size)
+        // Real timings never repeat exactly; a tiny run-dependent spread keeps the fake samples distinct.
+        val jitter = (if (noisy && benches.size % 2 == 0) 2.0 else 1.0) * (1.0 + 0.002 * (benches.size % 3))
+        val decodeMs = decodeTokens / decodeRate.getValue(decode) * 1000 * jitter
+        val promptMs = promptTokens / prefillRate.getValue(batch) * 1000 * jitter
+        return doubleArrayOf(promptMs, promptTokens.toDouble(), decodeMs, decodeTokens.toDouble())
+    }
+    override fun thermal() = if (warming > 0) ThermalReading(0, Double.NaN, 40.0 + warming * benches.size) else reading
+}
+
+private val topology = CpuTopology(listOf(CpuCluster(null, listOf(0, 1, 2, 3))), 4, true)
+private val decodeRates = mapOf(1 to 5.0, 2 to 9.0, 4 to 7.0)
+private val prefillRates = mapOf(1 to 25.0, 2 to 60.0, 4 to 100.0)
+
+fun main() {
+    val normal = FakeHost(decodeRates, prefillRates)
+    val tuned = AutoTuner(normal, topology, 4, 4, yielding = { false }, clock = { 0L }).run()
+    check(tuned.state == TuningState.TUNED && tuned.decode == 2 && tuned.batch == 4 && tuned.stopReason == "complete") { "normal run: $tuned" }
+    check(normal.benches.size == 5 * (TuningPolicy.WARMUP_RUNS + TuningPolicy.MEASURED_RUNS)) { "3 decode + 2 batch candidates" }
+    check(normal.setCalls.last() == (2 to 4)) { "best values applied last" }
+    check(tuned.evidence.count { it.phase == "decode" } == 3 && tuned.evidence.count { it.phase == "batch" } == 2)
+
+    var benchCount = 0
+    val yielded = FakeHost(decodeRates, prefillRates, onBench = { benchCount = it })
+    val yieldAfter = AutoTuner(yielded, topology, 4, 4, yielding = { benchCount >= 5 }, clock = { 0L }).run()
+    check(yieldAfter.state == TuningState.KEPT && yieldAfter.stopReason == "yielded") { "yield keeps values: $yieldAfter" }
+    check(yielded.setCalls.last() == (4 to 4)) { "yield restores the current values" }
+
+    val hot = FakeHost(decodeRates, prefillRates, onBench = { if (it >= 3) Unit })
+    hot.reading = ThermalReading(3, Double.NaN, null)
+    val thermal = AutoTuner(hot, topology, 4, 4, yielding = { false }, clock = { 0L }).run()
+    check(thermal.state == TuningState.KEPT && thermal.stopReason == "thermal:status" && hot.benches.isEmpty()) { "thermal limit before any run: $thermal" }
+
+    val warm = FakeHost(decodeRates, prefillRates)
+    warm.warming = 10.0
+    val rise = AutoTuner(warm, topology, 4, 4, yielding = { false }, clock = { 0L }).run()
+    check(rise.state == TuningState.KEPT && rise.stopReason == "thermal:rise" && warm.benches.size == 3) { "a 25 degree rise stops the sweep: $rise" }
+    check(warm.setCalls.last() == (4 to 4)) { "a thermal stop restores the current values" }
+
+    var now = 0L
+    val slow = FakeHost(decodeRates, prefillRates, onBench = { now += 20_000 })
+    val budget = AutoTuner(slow, topology, 4, 4, yielding = { false }, clock = { now }).run()
+    check(slow.benches.size < 20 && budget.state == TuningState.KEPT && budget.stopReason == "decode:budget;batch:budget") { "budget stops the sweep: $budget" }
+
+    val noisyHost = FakeHost(decodeRates, prefillRates, noisy = true)
+    val noisy = AutoTuner(noisyHost, topology, 2, 2, yielding = { false }, clock = { 0L }).run()
+    check(noisy.state == TuningState.KEPT && noisy.stopReason == "no accepted candidate" && noisyHost.setCalls.last() == (2 to 2)) { "noisy samples keep current values" }
+    check(noisy.evidence.all { !it.accepted }) { "each noisy candidate is rejected" }
+
+    // Budget ends after one complete decode candidate: that single sample must not select the phase (it used to pick decode 1).
+    var sweepClock = 0L
+    val partial = FakeHost(decodeRates, prefillRates, onBench = { sweepClock += 15_000 })
+    val partialOutcome = AutoTuner(partial, topology, 4, 4, yielding = { false }, clock = { sweepClock }).run()
+    check(partialOutcome.state == TuningState.KEPT && partialOutcome.decode == 4 && partialOutcome.batch == 4) { "one-candidate budget keeps current values: $partialOutcome" }
+    check(partial.setCalls.last() == (4 to 4) && partialOutcome.stopReason.contains("budget")) { "partial sweep is recorded as budget: $partialOutcome" }
+    check(partialOutcome.evidence.count { it.phase == "decode" } == 1) { "the measured candidate stays visible as evidence" }
+
+    // A lower prompt count must beat the current one beyond the tie ratio; an exact tie keeps the current count.
+    val tiedBatch = AutoTuner(FakeHost(decodeRates, mapOf(1 to 25.0, 2 to 100.0, 4 to 100.0)), topology, 4, 4,
+        yielding = { false }, clock = { 0L }).run()
+    check(tiedBatch.state == TuningState.TUNED && tiedBatch.decode == 2 && tiedBatch.batch == 4) { "tied lower batch keeps current: $tiedBatch" }
+
+    // The current decode count (8) is outside the candidates, so it is never measured and no advantage over it can be shown: keep it.
+    val unmeasured = AutoTuner(FakeHost(decodeRates + (8 to 6.0), prefillRates), topology, 8, 4, yielding = { false }, clock = { 0L }).run()
+    check(unmeasured.decode == 8 && unmeasured.batch == 4) { "unmeasured current count is kept: $unmeasured" }
+    // One performance core: each phase has a single possible candidate, all measured, so the result is complete and cacheable.
+    val single = CpuTopology(listOf(CpuCluster(null, listOf(0))), 1, true)
+    val oneCore = AutoTuner(FakeHost(decodeRates, prefillRates), single, 1, 1, yielding = { false }, clock = { 0L }).run()
+    check(oneCore.state == TuningState.TUNED && oneCore.decode == 1 && oneCore.batch == 1 && oneCore.stopReason == TuningCache.COMPLETE) { "single candidate per phase is complete: $oneCore" }
+    // An unmeasured current value is not a measured winner: the same single-candidate sweep keeps it and is not stored.
+    val unmeasuredCurrent = AutoTuner(FakeHost(decodeRates, prefillRates), single, 4, 4, yielding = { false }, clock = { 0L }).run()
+    check(unmeasuredCurrent.state == TuningState.KEPT && unmeasuredCurrent.decode == 4 && unmeasuredCurrent.batch == 4) { "unmeasured current is kept, not stored: $unmeasuredCurrent" }
+    println("AutoTunerChecks passed")
+}

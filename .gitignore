@@ -1,0 +1,35 @@
+.gradle/
+.gradle-home/
+.tools/
+build/
+**/build/
+local.properties
+*.jks
+*.keystore
+.env
+
+# Internal working documents: status, roadmap, reviews and test diaries. They contain network, device
+# and test evidence and are kept out of the published tree.
+docs/status.md
+docs/roadmap.md
+docs/revision-16-oct.md
+docs/revision-16-stress.md
+docs/continuation-work.md
+docs/restructure-work.md
+docs/model-eval.md
+docs/model-stability.md
+docs/model-stability-structured-output.md
+docs/model-quality-evaluation.md
+docs/limite-performance.md
+docs/visual-semantic-parity-proposal.md
+docs/background-lifecycle.md
+docs/bonsai-2-2b.md
+
+# Analisi e copie di materiale di terzi tenute solo come riferimento locale.
+docs/unsloth-review.md
+docs/upstream/
+
+# Local output and tooling caches (not published)
+vault/
+__pycache__/
+*.pyc

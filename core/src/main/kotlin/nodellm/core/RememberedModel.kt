@@ -1,0 +1,30 @@
+package nodellm.core
+
+/**
+ * The model the master chose last. It survives an explicit unload, so a parked master request can load it again;
+ * it is forgotten only when that model file is deleted. The key-value store is injected (SharedPreferences on the phone).
+ */
+class RememberedModel(private val store: Store) {
+    interface Store {
+        fun read(key: String): String?
+        /** Null removes the key. Returns false when the write was not stored. */
+        fun write(key: String, value: String?): Boolean
+    }
+
+    /** Stores [fileName] as the last chosen model; false when the store refused the write. */
+    fun remember(fileName: String): Boolean = store.write(KEY, fileName)
+
+    /** The remembered file name; a node upgraded from before this memory reads the earlier "model-file" key. */
+    fun fileName(): String? = (store.read(KEY) ?: store.read(LEGACY_KEY))?.takeIf { it.isNotBlank() }
+
+    /** Forgets the memory only when [deletedFileName] is the remembered model. */
+    fun forget(deletedFileName: String): Boolean = fileName() != deletedFileName || store.write(KEY, null) && store.write(LEGACY_KEY, null)
+
+    /** The registered model a parked request should load: the remembered one while it is still registered. */
+    fun target(registered: List<LocalModel>): LocalModel? = fileName()?.let { name -> registered.find { it.fileName == name } }
+
+    companion object {
+        const val KEY = "last-model-file"
+        const val LEGACY_KEY = "model-file"
+    }
+}

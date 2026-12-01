@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22)
+project(nodellm_template_checks LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+if(NOT LLAMA_SOURCE_DIR)
+  message(FATAL_ERROR "Set LLAMA_SOURCE_DIR to the pinned upstream source")
+endif()
+include(../template-sources.cmake)
+add_executable(template-check ../template-tests-main.cpp ../prompt-template.cpp ${NODE_TEMPLATE_SOURCES})
+target_include_directories(template-check PRIVATE .. ${LLAMA_SOURCE_DIR}/common
+    ${LLAMA_SOURCE_DIR}/vendor ${LLAMA_SOURCE_DIR}/ggml/include)

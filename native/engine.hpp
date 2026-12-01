@@ -1,0 +1,83 @@
+#pragma once
+#include <jni.h>
+#include "generate-request.hpp"
+#include "sampling.hpp"
+#include "prompt-template.hpp"
+#include "prompt-cache.hpp"
+#include "prompt-segments.hpp"
+#include "prefix-snapshot-engine.hpp"
+#include "step-checkpoint.hpp"
+#include "step-checkpoint-engine.hpp"
+#include "load-mode.hpp"
+#include "stream-weights.hpp"
+#include <llama.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Engine {
+    // Declared first, so it is destroyed last: the model and context read its slots and callback (streaming only).
+    std::unique_ptr<StreamedWeights> streamed;
+    std::unique_ptr<llama_model, decltype(&llama_model_free)> model{nullptr, llama_model_free};
+    // Declared after model: the context is freed before its model.
+    std::unique_ptr<llama_context, decltype(&llama_free)> context{nullptr, llama_free};
+    std::unique_ptr<PromptTemplate> prompt_template;
+    int context_size;
+    int threads;        // decode (generation) threads
+    int threads_batch;  // prompt processing threads; planned separately from decode
+    int cache_type = GGML_TYPE_F16; // ggml_type of K and V, validated by kv-cache-types.hpp
+    int batch_size = 256;        // n_batch, logical prompt batch (validated by BatchPlanning in core)
+    int micro_batch_size = 256;  // n_ubatch, physical batch; never larger than batch_size
+    /** Weights come from storage in streamed mode (native/stream-weights.hpp); the file is mapped without lock or prefetch. */
+    bool streaming = false;
+    LoadMode load_mode = LoadMode::Resident; // how the weights of this load are kept (native/load-mode.hpp)
+    uint64_t streaming_budget = 0;           // RAM the streamed plan was allowed, in bytes (streaming only)
+    std::string template_source;
+    PromptCache<llama_token> cache; // what the reused context holds, see prompt-cache.hpp
+    PrefixCache prefix;             // stable system-prefix copies, see prefix-snapshot-engine.hpp
+    StepCheckpoint step;            // state after the latest step's prompt, exact-state models only (step-checkpoint.hpp)
+    PromptControls controls; // vocabulary markers, see prompt-controls.hpp
+    bool controls_ready = false;
+};
+
+inline void fail(JNIEnv *env, const std::string &message) {
+    if (!env->ExceptionCheck())
+        env->ThrowNew(env->FindClass("java/lang/IllegalStateException"), message.c_str());
+}
+
+inline std::string bytes(JNIEnv *env, jbyteArray input) {
+    const auto length = env->GetArrayLength(input);
+    std::string value(length, '\0');
+    env->GetByteArrayRegion(input, 0, length, reinterpret_cast<jbyte *>(value.data()));
+    return value;
+}
+
+inline jintArray to_int_array(JNIEnv *env, const std::vector<int32_t> &values) {
+    auto result = env->NewIntArray(static_cast<jsize>(values.size()));
+    if (result && !values.empty()) env->SetIntArrayRegion(result, 0, static_cast<jsize>(values.size()), values.data());
+    return result;
+}
+
+// prompt_fallback: 1 when the prompt used the marker-neutralizing fallback (see PromptTemplate::render_pieces).
+// prefill_ms: time to decode the prompt tokens that were not reused; decode_ms: sampling and decoding of the answer;
+// reasoning_tokens: sampled tokens emitted while inside <think> (diagnostic, an estimate of the reasoning share).
+struct GenerationStats {
+    int prompt_tokens; int completion_tokens; int reason; int reused_tokens = 0; int prompt_fallback = 0;
+    int prefill_ms = 0; int decode_ms = 0; int reasoning_tokens = 0;
+    int major_faults = 0; // storage page-fault waits of this turn, prefix restore included (whole process; zero when unreadable)
+    int prefix_source = 0; // PrefixSource: 0 decoded, 1 restored from RAM, 2 restored from disk
+    int prefill_major_faults = 0; // part of major_faults after the prefix plan, up to the end of prompt decode
+    int prefix_boundary = 0;      // tokens of the stable prefix planned for this request (0 when it has no owner or no prefix)
+    int decode_major_faults = 0;  // part of major_faults while sampling the answer
+};
+/** Number of ints in the JNI result of nativeGenerate; keep in step with NativeBackend.kt. */
+constexpr int kGenerationStatsFields = 13;
+llama_context_params context_params(const Engine &engine);
+/** Streamed automatic batches: sets engine batch sizes once at load; returns the log line, empty when unchanged. */
+std::string resolve_streamed_batches(Engine &engine);
+/** Reads the Kotlin NativeGenerateRequest object (native/generate-request-jni.cpp). */
+GenerateRequest read_generate_request(JNIEnv *env, jobject object);
+
+GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::string> &roles,
+              const std::vector<std::string> &contents, const GenerateRequest &request, jobject callback,
+              std::vector<float> *prompt_logits = nullptr);

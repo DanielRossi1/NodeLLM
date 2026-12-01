@@ -1,0 +1,133 @@
+"""Real Firefox check (headless, repository geckodriver): the HTML preview starts and its sandboxed page receives the source.
+
+Serves web/ with the same Content-Security-Policy strings the gateway sends (read from WebAssets.kt and SandboxAssets.kt),
+so the check runs the production policy, not a relaxed copy. "Run preview" stayed "Preview is stopped." on the phone.
+"""
+from pathlib import Path
+import json
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from html_preview_serve import gateway_policies, serve  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+DRIVER = ROOT / '.tools/geckodriver/geckodriver'
+
+
+class Session:
+    def __init__(self, port: int):
+        self.base = f'http://127.0.0.1:{port}'
+        self.process = subprocess.Popen([str(DRIVER), '--host', '127.0.0.1', '--port', str(port), '--log', 'fatal'],
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                self.request('GET', '/status')
+                break
+            except OSError:
+                assert time.monotonic() < deadline, 'geckodriver did not start'
+                time.sleep(.2)
+        capabilities = {'capabilities': {'alwaysMatch': {'browserName': 'firefox', 'moz:firefoxOptions': {'args': ['-headless']}}}}
+        self.sid = self.request('POST', '/session', capabilities)['sessionId']
+
+    def request(self, method, path, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        query = urllib.request.Request(self.base + path, data=data, method=method, headers={'Content-Type': 'application/json'})
+        try:
+            with urllib.request.urlopen(query, timeout=60) as reply:
+                return json.load(reply)['value']
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(json.load(error).get('value', {}).get('message', 'WebDriver error')) from error
+
+    def script(self, source, *args):
+        return self.request('POST', f'/session/{self.sid}/execute/sync', {'script': source, 'args': list(args)})
+
+    def close(self):
+        try:
+            self.request('DELETE', f'/session/{self.sid}')
+        finally:
+            self.process.terminate()
+
+
+def wait_for(session: Session, source: str, seconds: float = 15):
+    deadline = time.monotonic() + seconds
+    while True:
+        value = session.script(source)
+        if value:
+            return value
+        assert time.monotonic() < deadline, f'timed out waiting for: {source}'
+        time.sleep(.2)
+
+
+def make_site(root: Path, with_frame: bool) -> Path:
+    site = Path(tempfile.mkdtemp(prefix='html-preview-', dir=ROOT / 'build/tmp'))
+    (site / 'web').symlink_to(ROOT / 'web', target_is_directory=True)
+    if with_frame:
+        (site / 'sandbox-frame.html').symlink_to(ROOT / 'web/sandbox-frame.html')
+    (site / 'index.html').write_text('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Preview check</title></head>'
+                                     '<body><div id="chat"></div><script type="module" src="app.js"></script></body></html>', encoding='utf8')
+    (site / 'app.js').write_text("import {render} from './web/message-markdown.js';\n"
+                                 "render(document.getElementById('chat'), \"```html\\n<p>Hi</p><button>Clicca</button>\\n```\");\n", encoding='utf8')
+    return site
+
+
+def click_run(session: Session):
+    button = session.request('POST', f'/session/{session.sid}/element', {'using': 'css selector', 'value': '.html-preview button'})
+    session.request('POST', f'/session/{session.sid}/element/{list(button.values())[0]}/click', {})
+
+
+def note_when(session: Session, prefix: str) -> str:
+    return wait_for(session, "const n=document.querySelector('.html-preview [role=status]');"
+                             f"return n&&n.textContent.startsWith({json.dumps(prefix)})?n.textContent:null", seconds=20)
+
+
+def main() -> int:
+    assert DRIVER.exists(), 'geckodriver is missing from .tools/geckodriver'
+    assert shutil.which('firefox'), 'Firefox is required for the preview check'
+    sandbox_policy, page_policy = gateway_policies()
+    assert "sandbox allow-scripts" in sandbox_policy and "script-src 'self'" in page_policy, 'policies not read from the gateway'
+    good = make_site(ROOT, with_frame=True)
+    missing = make_site(ROOT, with_frame=False)
+    servers = [serve(good, sandbox_policy, page_policy), serve(missing, sandbox_policy, page_policy)]
+    with socket.socket() as probe:
+        probe.bind(('127.0.0.1', 0))
+        driver_port = probe.getsockname()[1]
+    session = Session(driver_port)
+    try:
+        # The frame is served and runs: the source reaches the sandboxed page only after its ready message.
+        session.request('POST', f'/session/{session.sid}/url', {'url': f'http://127.0.0.1:{servers[0].server_address[1]}/index.html'})
+        wait_for(session, "return !!document.querySelector('.html-preview button')")
+        click_run(session)
+        assert 'Stop it' in note_when(session, 'Preview running'), 'the preview did not report running'
+        frame = session.request('POST', f'/session/{session.sid}/element', {'using': 'css selector', 'value': '.html-preview iframe'})
+        session.request('POST', f'/session/{session.sid}/frame', {'id': {'element-6066-11e4-a52e-4f735466cecf': list(frame.values())[0]}})
+        wait_for(session, "return !!document.querySelector('#preview p')")
+        assert session.script("return document.querySelector('#preview p').textContent") == 'Hi', 'the sandboxed page did not receive the source'
+        # alert shows an inline banner with the text as text; confirm and prompt return without a modal.
+        assert session.script("window.alert('Saved <b>now</b>'); return document.querySelector('[role=alert] span').textContent") == 'Message from the page: Saved <b>now</b>', 'alert did not show an inline banner'
+        assert session.script("return window.confirm('Sure?') === false && window.prompt('Name?') === null && document.querySelectorAll('[role=alert]').length === 3 && !document.querySelector('[role=alert] b')") is True, 'confirm or prompt did not answer inside the frame'
+        session.request('POST', f'/session/{session.sid}/frame', {'id': None})
+        # Without the frame route the preview must say it did not start, never "running".
+        session.request('POST', f'/session/{session.sid}/url', {'url': f'http://127.0.0.1:{servers[1].server_address[1]}/index.html'})
+        wait_for(session, "return !!document.querySelector('.html-preview button')")
+        click_run(session)
+        assert 'did not start' in note_when(session, 'Preview did not start'), 'a missing frame must not show running'
+    finally:
+        session.close()
+        for server in servers:
+            server.shutdown()
+        for site in (good, missing):
+            shutil.rmtree(site, ignore_errors=True)
+    print('HTML preview browser checks passed: Run preview reaches the sandboxed page under the gateway policy; a missing frame reports that it did not start')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

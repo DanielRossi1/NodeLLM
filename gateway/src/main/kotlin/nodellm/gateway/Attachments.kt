@@ -1,0 +1,113 @@
+package nodellm.gateway
+
+import nodellm.core.ChatMessage
+import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.Semaphore
+import java.util.concurrent.TimeUnit
+
+/** Platform-specific preparation: PDF text and, only with verified vision, image input. */
+interface AttachmentPreparer {
+    /** Null when the loaded runtime accepts images, otherwise the reason shown to the user. */
+    fun visionUnavailable(): String?
+    fun pdf(file: File, limits: AttachmentLimits): ExtractedText
+}
+
+/** Marks an expanded attachment block; ModelToolCatalog keys the data tools on it. */
+const val ATTACHMENT_ID_PREFIX = "Attachment ID: "
+
+object TextOnlyPreparer : AttachmentPreparer {
+    override fun visionUnavailable() = "The active model does not accept images."
+    override fun pdf(file: File, limits: AttachmentLimits): ExtractedText = throw DocumentRejected("PDF reading is unavailable on this server.")
+}
+
+/** Upload lifecycle, background preparation and expansion of attachment IDs into user turns. */
+class Attachments(val store: AttachmentStore, private val preparer: AttachmentPreparer = TextOnlyPreparer,
+                  private val executor: Executor = Executors.newSingleThreadExecutor { Thread(it, "nodellm-attachments").apply { isDaemon = true } },
+                  completionPermits: Int = 2, private val busyTimeoutMillis: Long = 5_000) {
+    /** Global bound on concurrent completion checks: each one reads the upload, so parallel requests must not multiply memory. */
+    private val completionGate = Semaphore(completionPermits)
+    private sealed interface Verdict {
+        data class Failed(val reason: String) : Verdict
+        data class Typed(val type: AttachmentSniffer.Type) : Verdict
+    }
+
+    fun view(meta: AttachmentMeta): Map<String, Any?> {
+        val reason = if (meta.kind == "image" && meta.state == "READY") preparer.visionUnavailable() else meta.reason
+        return mapOf("id" to meta.id, "name" to meta.name, "kind" to meta.kind, "mime" to meta.mime, "bytes" to meta.bytes,
+            "received" to meta.received, "state" to meta.state, "pages" to meta.pages, "characters" to meta.characters,
+            "usable" to (meta.state == "READY" && reason == null), "reason" to reason, "createdAt" to meta.createdAt)
+    }
+
+    fun complete(user: String, id: String): AttachmentMeta {
+        val meta = store.get(user, id) ?: throw NoSuchElementException("Attachment not found.")
+        check(meta.state == "UPLOADING") { "Upload already finished." }
+        require(meta.received == meta.bytes) { "Incomplete upload: received ${meta.received} di ${meta.bytes} byte." }
+        return when (val verdict = withPermit { inspect(user, id, meta) }) {
+            is Verdict.Failed -> finish(user, id) { it.copy(state = "FAILED", reason = verdict.reason) }
+            is Verdict.Typed -> {
+                val preparing = finish(user, id) { it.copy(state = "PREPARING", kind = verdict.type.kind, mime = verdict.type.mime) }
+                executor.execute { prepare(user, id) }
+                preparing
+            }
+        }
+    }
+
+    private fun inspect(user: String, id: String, meta: AttachmentMeta): Verdict {
+        if (meta.sha256 != null && store.sha256(user, id) != meta.sha256)
+            return Verdict.Failed("The received file does not match the declared checksum.")
+        return try {
+            AttachmentSniffer.detect(store.original(user, id))?.let { Verdict.Typed(it) }
+                ?: Verdict.Failed("Unsupported format: use text, PDF, DOCX, ODT or a PNG, JPEG or WebP image.")
+        } catch (rejected: DocumentRejected) {
+            Verdict.Failed(rejected.message ?: "The document was rejected.")
+        }
+    }
+
+    private fun <T> withPermit(work: () -> T): T {
+        if (!completionGate.tryAcquire(busyTimeoutMillis, TimeUnit.MILLISECONDS))
+            throw IllegalStateException("Attachment checks are busy: retry in a moment.")
+        try { return work() } finally { completionGate.release() }
+    }
+
+    /** Leaves UPLOADING under the store lock: of two concurrent completions only one wins and schedules preparation. */
+    private fun finish(user: String, id: String, change: (AttachmentMeta) -> AttachmentMeta) = store.update(user, id) {
+        check(it.state == "UPLOADING") { "Upload already finished." }; change(it)
+    }
+
+    private fun prepare(user: String, id: String) {
+        val meta = store.get(user, id)?.takeIf { it.state == "PREPARING" } ?: return
+        runCatching {
+            if (meta.kind == "image") store.update(user, id) { it.copy(state = "READY") }
+            else {
+                val file = store.original(user, id)
+                val extracted = if (meta.mime == "application/pdf") preparer.pdf(file, store.limits)
+                    else DocumentText.extract(file, meta.mime!!, store.limits.characters)
+                store.writePrepared(user, id, extracted.text)
+                store.update(user, id) { it.copy(state = "READY", characters = extracted.text.length, pages = extracted.pages) }
+            }
+        }.onFailure { error ->
+            val reason = (error as? DocumentRejected)?.message ?: "Document preparation failed."
+            runCatching { store.update(user, id) { it.copy(state = "FAILED", reason = reason) } }
+        }
+    }
+
+    /** Inlines owned, usable attachments into their user turns; [budget] characters are shared among them. */
+    fun expand(user: String, request: GenerationRequest, budget: Int): GenerationRequest {
+        if (request.attachments.isEmpty()) return request
+        val share = maxOf(256, budget / request.attachments.values.sumOf { it.size })
+        val messages = request.messages.mapIndexed { index, message ->
+            val ids = request.attachments[index] ?: return@mapIndexed message
+            val blocks = ids.map { id ->
+                val meta = store.get(user, id) ?: throw IllegalArgumentException("Attachment not found.")
+                val view = view(meta)
+                require(view["usable"] == true) { "Attachment «${meta.name}» cannot be used: ${view["reason"] ?: "preparing."}" }
+                require(meta.kind == "document") { "Attachment «${meta.name}» cannot be used with this model." }
+                "$ATTACHMENT_ID_PREFIX$id (documents.read can read more prepared text)\n"+AttachmentContext.block(meta.name, meta.pages, AttachmentContext.select(store.prepared(user, id).readText(), message.content, share))
+            }
+            ChatMessage(message.role, blocks.joinToString("\n\n") + "\n\n" + message.content)
+        }
+        return request.copy(messages = messages, attachments = emptyMap())
+    }
+}

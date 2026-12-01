@@ -1,0 +1,178 @@
+[
+  {
+    "id": "plain",
+    "text": "<think>Check data. \n</think>\n\n```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "unicode",
+    "text": "<think>Città 😀 < 4. \n</think>\n\n```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "overlap",
+    "text": "<think>x <</thin<</thinkx><> y\n</think>\n\n```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "xml",
+    "text": "<think><tool>inert</tool>\n</think>\n\n```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "incomplete-thought",
+    "text": "<think>Check values",
+    "allowed": true,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "no-artifact-after-close",
+    "text": "<think>ok</think>Created.",
+    "allowed": false,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "second-think",
+    "text": "<think>ok</think><think>again</think>```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "raw-json-after-close",
+    "text": "<think>ok</think>{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}",
+    "allowed": false,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "no-reasoning",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "false-promise",
+    "text": "Created.",
+    "allowed": false,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "escaped-pair",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"\\ud83d\\ude00 \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "lone-high-surrogate",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"\\ud800 \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "lone-low-surrogate",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"\\udc00 \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "too-long-title",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "bad-json-escape",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"\\q \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "wrong-root-array",
+    "text": "```chart\n[]\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "too-many-labels",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\",\"X\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "too-many-series",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]},{\"name\":\"Valore\",\"values\":[2,3]},{\"name\":\"Valore\",\"values\":[2,3]},{\"name\":\"Valore\",\"values\":[2,3]},{\"name\":\"Valore\",\"values\":[2,3]},{\"name\":\"Valore\",\"values\":[2,3]},{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "too-many-values",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"N\",\"values\":[2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "too-long-unit",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Valore\",\"values\":[2,3]}],\"unit\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\"}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "misaligned-series",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"N\",\"values\":[2]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "semantic-counterexample",
+    "parseSpecial": true
+  },
+  {
+    "id": "large-value",
+    "text": "```chart\n{\"type\":\"bar\",\"title\":\"Città \\\"A\\\" 😀\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"N\",\"values\":[1e+101,3]}],\"unit\":\"migliaia di euro\"}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "semantic-counterexample",
+    "parseSpecial": true
+  }
+]

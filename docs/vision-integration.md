@@ -1,0 +1,114 @@
+# Bonsai vision — contratto di integrazione proposto
+
+Questa è preparazione tecnica, non implementazione o capacità dichiarata del nodo.
+Adapter nativo mtmd, trasporto/UI, compilazione e prove richiedono evidenze
+separate. La provenienza dei pesi consultati è riportata sotto.
+
+## Dati e condizioni osservati
+
+Header letti dai due GGUF verificati, senza caricare o eseguire il modello:
+
+- Lingua: qwen35,24strati, intervallo full attention4, embedding2048;151tensori
+  GGML42/Q2_0 e169F32; Hadamardv2 con tied_output. Filetype generale41.
+- Vision: clip/qwen3vl_merger, projection2048, patch16, spatial merge2,
+ 24strati;98tensori Q8_0 e200F32. Image_size768 è metadato del modello,
+  non autorizza a ridimensionare ogni input a768x768 ignorando la procedura mtmd.
+- `ModelDescriptor` attuale ignora intervallo full attention e stato SSM.
+  L'esempio F16/32768token della formula corrente dà1.5GiB per24strati; il solo
+  componente KV dei6strati full attention dà384MiB. Stato ricorrente, encoder,
+  compute e picchi rimangono ignoti: nessuno dei due numeri è la RAM necessaria.
+
+Evidenze in `build/bonsai-2-2b/{language-metadata,vision-metadata,memory-layout-review}.json`.
+Non presentare un fit positivo basato sulla formula per sola attenzione completa.
+
+## Confini del percorso reale
+
+1. Il master associa esplicitamente modello e projector verificati, con SHA e
+   provenienza conservati; nessuna scelta basata solo sul nome del file o su
+   embedding compatibili. Preservare modello/preset reali e caricamento testuale.
+2. I client trasmettono ID di allegati, mai percorsi locali o URL arbitrari.
+   Il gateway risolve proprietà, stato e formato dall'archivio dell'owner.
+   L'immagine resta un input tipizzato del turno utente, non testo/OCR fittizio.
+3. Prima dell'allocazione del bitmap, verificare dimensioni/pixel e byte secondo
+   limiti espliciti. Gestire file troncati, immagini piccole compresse con enorme
+   dimensione dichiarata, EXIF e alpha. Un magic header non basta a dichiarare READY.
+4. Il bridge deve conservare immagini, ordine dei turni e associazioni durante
+   selezione del contesto, orchestrazione e rami. Il conteggio deve usare gli stessi
+   chunk/token/posizioni della generazione, inclusi output e istruzioni.
+5. Pubblicare images=true solo dopo successo del percorso runtime e del projector
+   attivi. Un file GGUF che dichiara vision non basta. Video/audio e tool calling
+   sono capacità separate, da non abilitare tramite questo smoke.
+
+## API effettive del checkout da verificare nella build
+
+Consultati in sola lettura `.tools/llama.cpp/tools/mtmd/mtmd.h`,
+`mtmd-helper.h` e `CMakeLists.txt`; verificare nuovamente la sorgente effettiva
+patchata usata per la compilazione. Non aggiornare silenziosamente il vendor.
+
+- Il contesto si inizializza con `mtmd_init_from_file` e il modello testuale;
+  controllare `mtmd_support_vision` e ogni errore prima di aggiornare capacità.
+- `mtmd_tokenize` richiede corrispondenza esatta fra marker media e bitmap.
+  `mtmd_helper_get_n_tokens` e `mtmd_helper_get_n_pos` sono grandezze distinte
+  per M-RoPE. Non usare il numero dei token come unica posizione temporale.
+- `mtmd_helper_eval_chunks` esegue encode/decode e non è thread-safe: rimane
+  sotto l'unico slot fisico d'inferenza. Errori/cancel non liberano backend mentre
+  il callback sta ancora usando modello, projector o contesto.
+- `batch_max_tokens` è documentato come limite non rigido: la prima immagine
+  può superarlo. Non usarlo come protezione RAM o budget del prompt; verificare
+  pixel e token prima dell'encode, e configurare i limiti immagine supportati.
+- L'helper di decodifica del checkout usa stb per PNG/JPEG, ma indica FFmpeg
+  per WebP con MTMD_VIDEO. L'opzione mtmd parte ON, ma Android ha già
+  LLAMA_SUBPROCESS OFF di default e il CMake mtmd forza quindi MTMD_VIDEO OFF.
+  Verificare i flag effettivi e mantenerli disabilitati; per WebP evitare
+  quell'helper e passare RGB tramite il decoder Android compatibile. Nessun FFmpeg di sistema,
+  shell o supporto WebP/video inventato. Capacità e diagnostiche per formato
+  devono seguire il decoder effettivamente compilato e verificato.
+
+## Fixture e prove successive
+
+`build/bonsai-2-2b/fixtures/manifest.json` fissa SHA, domande e risultati attesi
+prima delle inferenze: due immagini con gli stessi oggetti in ordine scambiato,
+conteggio4cerchi/2quadrati, testo noto, JPEG EXIF6, PNG alpha, non-immagine,
+PNG troncato e header con3.6miliardi di pixel. Sei input positivi e tre negativi.
+
+Pillow ha verificato decodifica, dimensioni, orientamento e colori campione;
+tre screenshot di input sono stati rivisti. Il primo controllo semantico ha
+trovato il fixture alpha rettangolare pur etichettato square: corretto prima di
+inferenze; `fixture-review-first.json` conserva il FAIL. Questo non è preprocessing
+NodeLLM, risultato OCR o prova mtmd. Conservare risposte reali, tempi e condizioni
+per ogni successiva esecuzione; confronto senza immagine e con ordine scambiato.
+
+Rimangono da implementare e provare: trasporto tipizzato, budget/cancellazione,
+caricamento projector, build Android, inferenza nativa e LAN, preservazione e
+cleanup delle sole fixture. Nessuna generazione o tool dopo kill viene ripresa.
+
+## Stato ricorrente: aritmetica sorgenti, non misura (17 ottobre)
+
+`build/bonsai-2-2b/recurrent-layout-arithmetic.json` collega SHA dei sorgenti e
+header reali a un esempio nominale: una sequenza, nessuno snapshot di rollback,
+24strati senza MTP/PLE aggiuntivi, F16 per i6strati full attention e F32 per lo
+stato dei18strati ricorrenti. Nel checkout letto, `n_embd_r()` usa
+`(conv_kernel-1)*(inner_size+2*group_count*state_size)` e `n_embd_s()` usa
+`state_size*inner_size`. Ogni tensore ricorrente ha
+`max(1,n_seq_max)*(1+n_rs_seq)` righe; il percorso hybrid seleziona F32
+separatamente dalla precisione KV dell'attenzione.
+
+Con questi soli presupposti: R18432 e S262144 elementi per strato/riga,
+20201472byte (19.27MiB) ricorrenti, più402653184byte di KV full attention per
+32768token; somma nominale422854656byte (403.27MiB). Non sono RAM necessaria o
+allocazioni misurate. Padding, metadati, pesi, encoder, compute e picchi restano
+esclusi; configurazione e filtri effettivi vanno verificati sul target. Cambiare
+F16/Q8/Q4 per l'attenzione non scala automaticamente anche lo stato F32.
+Il fit rimane **UNKNOWN**. Nessun caricamento/inferenza o ricattura baseline.
+
+## Provenienza dei pesi consultati
+
+Modello: Prism ML Ternary-Bonsai-2-2B-gguf, revisione
+`683f7be2629342a50987627b40881e54761a2430`, metadati e documenti di licenza
+Apache2.0/NOTICE conservati con i checksum nell’archivio interno.
+Il testo Q2_0 è546689504byte, SHA-256
+`c2893fa6f951daee8b7263d5f49b455e57989ef56417a22125b03566dc560650`;
+il projector Q8_0 è364664352byte, SHA-256
+`ac9934e8d7966d0d62442c202ec8fdad99a045dea79366c1a4a246a46f5c0533`.
+Questa provenienza riguarda i file consultati, non dimostra un’inferenza vision
+né autorizza ridistribuzione dei pesi senza conservarne i termini applicabili.

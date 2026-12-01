@@ -1,0 +1,36 @@
+package nodellm.gateway
+
+/**
+ * Platform side of master administration. Only AdminRoutes calls it, and AdminRoutes is
+ * reachable only through Gateway.nativeDispatch; HTTP clients never reach these methods.
+ */
+interface NodeControl {
+    val builtinSkills: List<Map<String,String>> get() = emptyList()
+    fun skillText(name: String): String = throw IllegalArgumentException("Unknown skill")
+    /** Removes the model-created skill [name] of [owner] (null: shared). Packaged skills are never removed. */
+    fun forgetModelSkill(owner: String?, name: String): Boolean = false
+    val skillLibrary: nodellm.core.SkillLibrary? get() = null
+    val modelRepository: ModelRepository? get() = null
+    val mcpServers: McpServers? get() = null
+    /** Model, engine, network and secret state; secrets are reported only as configured/absent. */
+    fun snapshot(): Map<String, Any?>
+    fun configureEngine(contextSize: Int, threads: Int)
+    fun setSystemPrompt(prompt: String)
+    fun setPort(port: Int)
+    /** Write-only provider credential; blank removes it. */
+    fun setSearchKey(secret: String)
+    fun setHuggingFaceKey(secret: String) { throw UnsupportedOperationException("Hugging Face token is unavailable") }
+    fun setModelLimit(bytes: Long) { throw UnsupportedOperationException("Storage configuration is unavailable") }
+    /** Opens the platform file picker; progress is reported through snapshot(). */
+    /** Stops serving: running work is cancelled in order, the model is released and the app closes. */
+    fun stopNode() { throw UnsupportedOperationException("Stopping the node is available only on the phone") }
+    /** Opens the system prompt that lets the node keep running without battery restrictions. */
+    fun requestBackgroundExemption() { throw UnsupportedOperationException("Battery settings are available only on the phone") }
+    /** Measures the thread counts of the loaded model again; the result is returned as the tuning status. */
+    fun retuneThreads(): Map<String, Any?> = throw UnsupportedOperationException("Thread tuning is available only on the phone")
+    fun pickModel()
+    fun reloadModel()
+}
+
+/** Raised by NodeControl when the requested change conflicts with the node state. */
+class NodeBusy(message: String) : IllegalStateException(message)

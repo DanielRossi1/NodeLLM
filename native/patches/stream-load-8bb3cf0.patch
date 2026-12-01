@@ -1,0 +1,101 @@
+# Patch: tensor preset hook (llama.cpp 8bb3cf0). llama_model_params.tensor_preset returns caller-owned data for a tensor;
+# the loader then binds that tensor to its file's mapping buffer without mapping or reading it. NodeLLM streaming
+# (native/stream-weights.cpp) uses it for resident and ring-slot tensors. Default NULL keeps llama.cpp behaviour.
+# Applied by tools/llama-source.sh after mmap-prefetch; the pinned .tools/llama.cpp is never edited.
+--- a/include/llama.h
++++ b/include/llama.h
+@@ -245,6 +245,10 @@
+ 
+     typedef bool (*llama_progress_callback)(float progress, void * user_data);
+ 
++    // NodeLLM streaming: return the caller-owned data pointer of a tensor (NULL loads it normally). A preset tensor is
++    // neither mapped nor read by the loader; the caller must keep its bytes valid while the model is alive. mmap only.
++    typedef void * (*llama_tensor_preset_fn)(const char * tensor_name, void * user_data);
++
+     // Input data for llama_encode/llama_decode
+     // A llama_batch object can contain input about one or many sequences
+     // The provided arrays (i.e. token, embd, pos, etc.) must have size of n_tokens
+@@ -355,6 +359,8 @@
+         bool no_alloc;        // only load metadata and simulate memory allocations
+         bool load_mtp;        // whether to load MTP layers
+         bool mmap_prefetch;   // mmap only: MAP_POPULATE and WILLNEED for the whole file (default true); false faults pages on demand
++        llama_tensor_preset_fn tensor_preset;        // NULL: every tensor is loaded from the file (see llama_tensor_preset_fn)
++        void * tensor_preset_user_data;
+     };
+ 
+     struct llama_sampler_seq_config {
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -2010,7 +2010,8 @@
+ 
+     // load tensor data
+     for (auto & [ctx, buf_map] : ctx_buf_maps) {
+-        if (!ml.load_all_data(ctx, buf_map, use_mlock ? &pimpl->mlock_mmaps : NULL, params.progress_callback, params.progress_callback_user_data)) {
++        if (!ml.load_all_data(ctx, buf_map, use_mlock ? &pimpl->mlock_mmaps : NULL, params.progress_callback, params.progress_callback_user_data,
++                          params.tensor_preset, params.tensor_preset_user_data)) {
+             return false;
+         }
+     }
+@@ -3346,6 +3347,8 @@
+         /*.no_alloc                    =*/ false,
+         /*.load_mtp                    =*/ false,
+         /*.mmap_prefetch               =*/ true,
++        /*.tensor_preset              =*/ nullptr,
++        /*.tensor_preset_user_data     =*/ nullptr,
+     };
+ 
+     return result;
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1495,7 +1495,9 @@
+         llama_buf_map & bufs,
+         llama_mlocks * lmlocks,
+         llama_progress_callback progress_callback,
+-        void * progress_callback_user_data) {
++        void * progress_callback_user_data,
++        llama_tensor_preset_fn tensor_preset,
++        void * tensor_preset_user_data) {
+     if (files.empty()) {
+         for (ggml_tensor * t = ggml_get_first_tensor(ctx); t != nullptr; t = ggml_get_next_tensor(ctx, t)) {
+             set_tensor_data(t, set_tensor_data_ud);
+@@ -1608,6 +1610,10 @@
+         tensors.push_back(cur);
+     }
+ 
++    if (tensor_preset && !use_mmap) {
++        throw std::runtime_error("tensor preset requires the mmap load mode");
++    }
++
+     // without mmap, tensors in non-host buffers are staged through a temporary buffer sized like the tensor
+     // load them biggest-first so the largest staging buffer is allocated while the fewest weights are resident
+     if (!use_mmap) {
+@@ -1628,6 +1634,16 @@
+             continue;
+         }
+ 
++        if (tensor_preset) {
++            if (void * preset = tensor_preset(ggml_get_name(cur), tensor_preset_user_data)) {
++                // NodeLLM streaming: the caller owns these bytes; the tensor joins the file's mapped buffer without a read.
++                GGML_ASSERT(bufs.count(weight->idx) && "preset tensor needs the mapped buffer of its file");
++                cur->buffer = bufs.at(weight->idx);
++                cur->data = preset;
++                continue;
++            }
++        }
++
+         if (progress_callback) {
+             if (!progress_callback((float) size_done / size_data, progress_callback_user_data)) {
+                 return false;
+--- a/src/llama-model-loader.h
++++ b/src/llama-model-loader.h
+@@ -257,7 +257,9 @@
+             llama_buf_map & bufs,
+             llama_mlocks * lmlocks,
+             llama_progress_callback progress_callback,
+-            void * progress_callback_user_data);
++            void * progress_callback_user_data,
++            llama_tensor_preset_fn tensor_preset = nullptr,
++            void * tensor_preset_user_data = nullptr);
+ 
+     std::string ftype_name() const;
+ 

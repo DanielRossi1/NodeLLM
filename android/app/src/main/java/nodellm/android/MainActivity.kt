@@ -1,0 +1,120 @@
+package nodellm.android
+
+import android.Manifest
+import android.app.*
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.Bundle
+import android.view.WindowManager
+import android.net.Uri
+import android.util.Log
+import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.widget.FrameLayout
+
+class MainActivity : Activity() {
+    private companion object { const val HOME = "https://nodellm.local/"; const val BACK_ANSWER_MS = 400L }
+    private val ui = Handler(Looper.getMainLooper())
+    private val node get() = (application as NodeApplication).node
+    private lateinit var web: WebView
+    private lateinit var channel: NativeChannel
+    private lateinit var historySaver: HistoryDocumentSaver
+    private lateinit var exporter: FileExporter
+    private val modelRequest = 11
+    private val fileRequest = 13
+    private var pendingFiles: ValueCallback<Array<Uri>>? = null
+    private val crashes = RendererCrashPolicy()
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
+        startForegroundService(Intent(this, NodeService::class.java))
+        web = newWebView()
+        historySaver = HistoryDocumentSaver(this,node); exporter = FileExporter(this)
+        channel = NativeChannel(node, web, backup = historySaver::save, appearance = { color -> PhoneAppearance.apply(window, web, color) }, exporter = exporter::export)
+        node.modelPicker = picker; node.uiListener = updates; node.exitListener = exit
+        setContentView(PhoneWindow.host(window, web))
+        // Debuggable builds only: an adb start with --ez nodellm.debug.crash_renderer true crashes the renderer once (recovery test).
+        val crashTest = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && intent.getBooleanExtra("nodellm.debug.crash_renderer", false)
+        web.loadUrl(if (crashTest) "chrome://crash" else HOME)
+    }
+
+    private fun newWebView(): WebView = LocalWebSurface.create(this, ::chooseFiles, { channel.attach() }, ::rendererGone)
+
+    /** A renderer that died leaves its WebView dead: a fresh WebView replaces it and reloads the page; after a crash loop the error screen is shown. */
+    private fun rendererGone(dead: WebView, detail: RenderProcessGoneDetail): Boolean {
+        Log.w("NodeLLM", "WebView renderer gone: didCrash=${detail.didCrash()} priorityAtExit=${detail.rendererPriorityAtExit()}")
+        if (dead !== web) return true // an earlier callback already replaced this view
+        val container = dead.parent as? FrameLayout ?: return true
+        container.removeView(dead); dead.destroy()
+        val replacement = newWebView().also { web = it; channel.rebind(it) }
+        if (crashes.allowReload()) attachPage(container, replacement)
+        else container.addView(RendererRecovery.errorScreen(this) { crashes.reset(); container.removeAllViews(); attachPage(container, replacement) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        return true
+    }
+
+    private fun attachPage(container: FrameLayout, view: WebView) {
+        container.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        view.loadUrl(HOME)
+    }
+
+    private val picker: () -> Unit = { runOnUiThread { pickModel() } }
+    private val updates: () -> Unit = { channel.event("updated") }
+    private val exit: () -> Unit = { runOnUiThread { finishAndRemoveTask() } }
+
+    override fun onResume() { super.onResume(); node.foreground = true; EventNotifier.clear(this) } // the chat now shows them
+    override fun onPause() { node.foreground = false; super.onPause() }
+
+    override fun onActivityResult(request: Int, result: Int, data: Intent?) {
+        super.onActivityResult(request, result, data)
+        if (request == historySaver.requestCode) historySaver.result(result,data)
+        if (request == exporter.requestCode) exporter.result(result, data)
+        if (request == fileRequest) { pendingFiles?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); pendingFiles = null }
+        if (request == modelRequest && result == RESULT_OK) data?.data?.let { uri ->
+            runCatching { node.control.importModel(uri) }.onFailure { channel.event("updated") }
+        }
+    }
+
+    /** Back closes the innermost open layer or returns to Chat inside the page (web/back-navigation.js). Only the root Chat page
+     *  is left, by moving the task to the background: finishing the activity would destroy the WebView and the user's place.
+     *  A dead or busy WebView never answers: after BACK_ANSWER_MS the task is moved to the background instead. Both paths run on the UI thread. */
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        var answered = false
+        val fallback = Runnable { if (!answered) { answered = true; moveTaskToBack(true) } }
+        ui.postDelayed(fallback, BACK_ANSWER_MS)
+        web.evaluateJavascript("window.nodellmBack ? window.nodellmBack() : false") { handled ->
+            if (answered) return@evaluateJavascript
+            answered = true; ui.removeCallbacks(fallback)
+            if (handled != "true") moveTaskToBack(true)
+        }
+    }
+
+    /** Attachment picker for the chat page; a previous unanswered request is closed first. */
+    private fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+        pendingFiles?.onReceiveValue(null); pendingFiles = callback
+        return runCatching { startActivityForResult(params.createIntent().addCategory(Intent.CATEGORY_OPENABLE), fileRequest) }
+            .onFailure { pendingFiles = null; callback.onReceiveValue(null) }.isSuccess
+    }
+
+    private fun pickModel() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+            .addCategory(Intent.CATEGORY_OPENABLE), modelRequest)
+    }
+
+    override fun onDestroy() {
+        // Clear only what THIS instance registered: another MainActivity may be the one on screen now.
+        if (node.modelPicker === picker) node.modelPicker = null
+        if (node.uiListener === updates) node.uiListener = null
+        if (node.exitListener === exit) node.exitListener = null
+        pendingFiles?.onReceiveValue(null); pendingFiles = null
+        historySaver.close(); exporter.close(); channel.close(); web.destroy(); super.onDestroy()
+    }
+}

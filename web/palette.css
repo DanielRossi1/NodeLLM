@@ -1,0 +1,32 @@
+@font-face{font-family:Node Display;src:url('/fonts/bricolage.ttf') format('truetype');font-weight:200 800;font-display:swap}
+/* Theme tokens. Every theme defines the same token set (checked by tools/theme_tokens_checks.mjs).
+   Light is the default; [data-theme=x] selectors also match nested swatches in the picker. */
+:root{font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
+:root,[data-theme=light]{color-scheme:light;
+  --bg:#eff4f1;--panel:#fffdf6;--soft:#e7eeea;--text:#173330;--muted:#526963;--line:#cedbd4;
+  --accent:#00645b;--accent-soft:#dceee5;--on-accent:#fffdf6;--green:#226644;
+  --copper:#984321;--copper-soft:#f9e7d9;--lime:#485b1b;--lime-soft:#eaf1d2;
+  --error:#a03628;--amber:#86521a;--avatar:#805028;--avatar-bg:#f4e4cf;
+  --focus:#00645b;--selection:#dceee5;--selection-text:#173330;--math-ink:#173330;
+  --shadow:0 5px 18px #17333006;--backdrop:#102a3073;--menu-backdrop:#00000033;--menu-shadow:0 12px 40px #0000001f;
+  --inset-shadow:inset 0 3px 12px #17333008;--preview-canvas:#ffffff;
+  --series-0:#2a78d6;--series-1:#eb6834;--series-2:#14805a;--series-3:#9a6a00;--series-4:#c2466f;--series-5:#008300;--series-6:#6250d6;--series-7:#e34948}
+:root[data-theme=dark],[data-theme=dark]{color-scheme:dark;
+  --bg:#111e20;--panel:#192a2c;--soft:#223638;--text:#eef3e8;--muted:#b0c3bd;--line:#395253;
+  --accent:#8addcb;--accent-soft:#203f3a;--on-accent:#12332e;--green:#a0d7a3;
+  --copper:#f0b28e;--copper-soft:#49332b;--lime:#d2e58d;--lime-soft:#354025;
+  --error:#ffad9c;--amber:#e4bb72;--avatar:#f1cf9c;--avatar-bg:#453b2a;
+  --focus:#8addcb;--selection:#203f3a;--selection-text:#eef3e8;--math-ink:#eef3e8;
+  --shadow:0 5px 18px #00000012;--backdrop:#071618b3;--menu-backdrop:#00000066;--menu-shadow:0 12px 40px #00000040;
+  --inset-shadow:inset 0 3px 12px #00000033;--preview-canvas:#ffffff;
+  --series-0:#3987e5;--series-1:#d95926;--series-2:#199e70;--series-3:#c98500;--series-4:#d55181;--series-5:#008300;--series-6:#9085e9;--series-7:#e66767}
+/* System follows the OS between Light and Dark. Must stay identical to the dark block above. */
+@media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;
+  --bg:#111e20;--panel:#192a2c;--soft:#223638;--text:#eef3e8;--muted:#b0c3bd;--line:#395253;
+  --accent:#8addcb;--accent-soft:#203f3a;--on-accent:#12332e;--green:#a0d7a3;
+  --copper:#f0b28e;--copper-soft:#49332b;--lime:#d2e58d;--lime-soft:#354025;
+  --error:#ffad9c;--amber:#e4bb72;--avatar:#f1cf9c;--avatar-bg:#453b2a;
+  --focus:#8addcb;--selection:#203f3a;--selection-text:#eef3e8;--math-ink:#eef3e8;
+  --shadow:0 5px 18px #00000012;--backdrop:#071618b3;--menu-backdrop:#00000066;--menu-shadow:0 12px 40px #00000040;
+  --inset-shadow:inset 0 3px 12px #00000033;--preview-canvas:#ffffff;
+  --series-0:#3987e5;--series-1:#d95926;--series-2:#199e70;--series-3:#c98500;--series-4:#d55181;--series-5:#008300;--series-6:#9085e9;--series-7:#e66767}}

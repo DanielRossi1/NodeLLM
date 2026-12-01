@@ -1,0 +1,7 @@
+charts
+code
+data-analysis
+documents
+web
+project-memory
+project-files

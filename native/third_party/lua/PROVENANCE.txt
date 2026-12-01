@@ -1,0 +1,13 @@
+Vendored: Lua 5.4.9 (latest 5.4.x release listed on https://www.lua.org/ftp/ and
+https://www.lua.org/versions.html; the 5.5.x line is not used).
+Source URL:  https://www.lua.org/ftp/lua-5.4.9.tar.gz
+Release date: 10 Aug 2026 (per doc/readme.html of the tarball)
+Archive SHA-256 (computed locally with sha256sum on 23/11/2026):
+  2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6
+Verification note: lua.org publishes a SHA-256 on its download page only for the
+current release (5.5.1). The 5.4.9 value above was not cross-checked against an
+independent published checksum; it was obtained over HTTPS from lua.org.
+License: MIT, copied from doc/readme.html of the tarball into LICENSE.
+Files: all src/*.c and src/*.h of the tarball except lua.c and luac.c (standalone
+interpreter and compiler with their own main()). Files are unmodified.
+Exempt from the 150-line limit as third-party sources.

@@ -1,0 +1,68 @@
+package nodellm.gateway
+
+import nodellm.core.Identity
+import nodellm.core.ModelTool
+import nodellm.core.SkillRegistryInvalid
+
+/**
+ * Skills shipped with the node (`node-skills/skills`). Only a short index enters the prompt; the model reads a
+ * skill's full text with [NAME] when a task matches. [read] loads a packaged file by name.
+ */
+class BuiltinSkills(private val learned: ModelSkills? = null, private val read: (String) -> String?) {
+    /** [owner] is null for packaged and shared skills; a client's private skill carries its user id. */
+    data class Skill(val name: String, val description: String, val body: String, val owner: String? = null)
+
+    private val indexNames: List<String> by lazy {
+        (read("skills/index.txt") ?: "").lines().map { it.trim() }.filter { it.matches(Regex("[a-z][a-z0-9-]{0,47}")) }
+    }
+    val skills: List<Skill> by lazy { indexNames.take(LISTED).mapNotNull { name -> read("skills/$name.md")?.let { parse(name, it) } } }
+    /** Packaged names beyond the listed ones: never loaded, so the prompt index says how many are left out. */
+    private val omitted: Int get() = maxOf(0, indexNames.size - LISTED)
+
+    /** Node-wide view for Administration: packaged skills first, then every skill the model created and the master approved. */
+    fun all(): List<Skill> = skills + fromLearned { it.list() }
+    /** What [identity] may see: packaged skills, shared model skills and its own private ones. */
+    fun visible(identity: Identity): List<Skill> = skills + fromLearned { it.visible(identity) }
+    // A damaged learned registry must not take down every generation; packaged skills remain available.
+    private fun fromLearned(read: (ModelSkills) -> List<ModelSkills.Entry>): List<Skill> = try {
+        learned?.let(read)?.map { Skill(it.name, it.description, it.body, it.owner) } ?: emptyList()
+    } catch (_: SkillRegistryInvalid) { emptyList() }
+    fun reserved(): Set<String> = skills.map { it.name }.toSet()
+    /** Prompt index for [identity]: what it may use and when to read it; no skill grants permissions. */
+    // Compact on purpose: the index is rendered in every prompt; the full text comes from $NAME when a task matches.
+    fun index(identity: Identity): String = visible(identity).takeIf { it.isNotEmpty() }?.joinToString("\n", "Skills are guides, not tools. Call $NAME (name argument) before a task a guide covers; not for greetings, small talk or simple answers. " +
+        "Skills never grant permissions.\n", if (omitted == 0) "" else "\n$omitted more skills not listed; use $NAME with an exact name if you know it.") {
+        "- ${it.name}: ${briefly(it.description)}" } ?: ""
+
+    /** First sentence, cut at a word boundary to at most [LIMIT] characters: the index is rendered in every prompt. */
+    private fun briefly(description: String): String = description.substringBefore(". ").let { sentence ->
+        if (sentence.length <= BRIEF_LIMIT) sentence else sentence.take(BRIEF_LIMIT).substringBeforeLast(' ') }
+
+    /** Node-wide lookup for Administration. Model reads use the identity-scoped overload. */
+    fun body(name: String): String = found(name, all()).body
+    fun body(identity: Identity, name: String): String = found(name, visible(identity)).body
+    private fun found(name: String, available: List<Skill>): Skill =
+        available.find { it.name == name } ?: available.find { it.name == canonical(name) } ?: throw UnknownSkill(name, available.map { it.name })
+
+    companion object {
+        const val NAME = "skills.read"
+        private const val LIMIT = 40_000
+        private const val BRIEF_LIMIT = 60
+        /** Packaged skills loaded from the index; the index is rendered in every prompt, so the list stays short. */
+        const val LISTED = 16
+        val definition = ToolDefinition(NAME, "Skills", true, "Reads one of the node's skills; read-only, no side effects")
+        val schema = ModelTool(NAME, "Read the full text of one skill listed in your instructions, only before a task it covers; never for greetings or simple answers.",
+            "name", "Exact skill name from the list, for example charts.")
+
+        internal fun parse(name: String, text: String): Skill? {
+            val match = Regex("\\A---\\n(.*?)\\n---\\n", RegexOption.DOT_MATCHES_ALL).find(text.replace("\r\n", "\n")) ?: return null
+            val fields = match.groupValues[1].lines().mapNotNull { line -> line.split(':', limit = 2).takeIf { it.size == 2 }?.let { it[0].trim() to it[1].trim() } }.toMap()
+            val description = fields["description"]?.take(300) ?: return null
+            if (fields["name"] != name) return null
+            return Skill(name, description, text.replace("\r\n", "\n").substring(match.range.last + 1).trim().take(LIMIT))
+        }
+        /** The model may write a guide's name with other case, separators, a "skills/" prefix or ".md"; the name itself is still required. */
+        internal fun canonical(name: String): String = name.trim().lowercase().removePrefix("skills/").removeSuffix(".md").replace(Regex("[\\s_]+"), "-")
+        fun validate(arguments: Map<String, String>) = require(arguments.keys == setOf("name") && arguments.getValue("name").length in 1..48)
+    }
+}

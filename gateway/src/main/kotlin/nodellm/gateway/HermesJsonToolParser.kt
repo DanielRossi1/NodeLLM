@@ -1,0 +1,98 @@
+package nodellm.gateway
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
+import nodellm.core.ToolCall
+import java.util.UUID
+
+/**
+ * Parses Hermes-style JSON calls (Qwen3 and Granite-style templates): optional short prose, then `<tool_call>` blocks, one or
+ * more per turn. A block holds one object or an array of such objects, and its `</tool_call>` may be missing: each `<tool_call>`
+ * starts a segment, judged alone, which is a call once its JSON is complete. Each block is strict JSON with text, number or
+ * boolean argument values; nothing but blanks may follow the JSON, and a raw control character inside a JSON string is refused.
+ */
+object HermesJsonToolParser {
+    private const val OPEN = "<tool_call>"
+    private const val CLOSE = "</tool_call>"
+    private const val MAXIMUM_BLOCK = 16_384
+    private val opening = Regex(OPEN)
+    private const val MAXIMUM_DEPTH = 4
+    private val toolName = Regex("[a-z][a-z0-9_.]{0,63}")
+    private val argumentName = Regex("[a-z][a-z0-9_]{0,63}")
+
+    fun parse(output: String, prefilled: Boolean = false): ModelTurn {
+        if (output.toByteArray().size > 131_072) throw ToolProtocolError("Tool response too large")
+        val (text, reasoning) = ToolTurnText.split(output, prefilled)
+        val start = text.indexOf(OPEN)
+        if (start < 0) return ModelTurn(text, emptyList(), reasoning)
+        val outcome = ToolCallSegments.judge(text, start, opening.findAll(text, start + 1).map { it.range.first }.toList(),
+            cutMayNest = { cutInsideString(it) }, parse = { segment, insideFence -> parseSegment(segment, insideFence) })
+        if (outcome.calls.isEmpty()) throw outcome.refusals.first()
+        return ModelTurn(outcome.visibleText(ToolCallLayout.prose(text.substring(0, start))), outcome.calls, reasoning,
+            refusals = outcome.refusals.map { it.clientMessage })
+    }
+
+    /**
+     * One segment: the opening tag, one JSON object or array (or a value that is refused as not an object), an optional closing tag,
+     * then blanks, fence markers or prose. Prose after the closing tag is kept only when that tag is explicit.
+     */
+    private fun parseSegment(segment: String, insideFence: Boolean): SegmentResult {
+        val body = segment.removePrefix(OPEN)
+        val lead = body.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) body.length else it }
+        val end = if (body.getOrNull(lead) == '{' || body.getOrNull(lead) == '[') {
+            JsonExtent.of(body, lead).end.takeIf { it >= 0 } ?: throw ToolProtocolError("Invalid or truncated JSON tool call", "JSON object or array is not closed")
+        } else body.indexOf(CLOSE).let { if (it < 0) body.length else it }
+        val rest = body.substring(end).trimStart()
+        val prose = ToolCallSegments.proseAfter(rest.removePrefix(CLOSE), closed = rest.startsWith(CLOSE), insideFence = insideFence)
+        return SegmentResult(block(body.substring(lead, end)), prose)
+    }
+
+    /** A cut inside a JSON string may hide a nested call, so the whole turn is refused rather than running the piece after the cut. */
+    private fun cutInsideString(segment: String): Boolean {
+        val body = segment.removePrefix(OPEN).trimStart()
+        return (body.startsWith("{") || body.startsWith("[")) && JsonExtent.of(body, 0).let { it.end < 0 && it.inString }
+    }
+
+    private fun block(raw: String): List<ToolCall> {
+        if (raw.length > MAXIMUM_BLOCK) throw ToolProtocolError("Tool call too large")
+        val body = raw.trim()
+        rejectRawControls(body)
+        val root = try { StrictJson.parse(body, MAXIMUM_DEPTH) } catch (_: RuntimeException) { throw ToolProtocolError("Invalid JSON tool call") }
+        return when (root) {
+            is JsonObject -> listOf(call(root))
+            is JsonArray -> root.map { item -> call(item as? JsonObject ?: throw ToolProtocolError("Each call must be a JSON object")) }
+            else -> throw ToolProtocolError("A tool call must be a JSON object")
+        }.also { if (it.isEmpty()) throw ToolProtocolError("A tool call must name a tool") }
+    }
+
+    private fun call(json: JsonObject): ToolCall {
+        if (json.keySet() != setOf("name", "arguments")) throw ToolProtocolError("A tool call needs exactly name and arguments")
+        val tool = json.get("name").asPrimitiveString() ?: throw ToolProtocolError("Tool name must be text")
+        if (!toolName.matches(tool)) throw ToolProtocolError("Invalid tool name")
+        val arguments = json.get("arguments") as? JsonObject ?: throw ToolProtocolError("Arguments must be a JSON object")
+        if (arguments.size() !in 1..4) throw ToolProtocolError("One to four arguments are required")
+        val values = arguments.entrySet().associate { (key, value) ->
+            if (!argumentName.matches(key)) throw ToolProtocolError("Invalid argument name")
+            key to (value.asPrimitiveString() ?: throw ToolProtocolError("Argument values must be text, numbers or booleans"))
+        }
+        return ToolCall(UUID.randomUUID().toString(), tool, values)
+    }
+
+    /** Text, number or boolean only: the literal text of the value, never an object, array or null. */
+    private fun JsonElement.asPrimitiveString(): String? = (this as? JsonPrimitive)?.asString
+
+    /** A raw control character inside a JSON string is not strict JSON, although the Gson reader accepts it. */
+    private fun rejectRawControls(body: String) {
+        var inString = false; var escaped = false
+        for (char in body) {
+            when {
+                escaped -> escaped = false
+                inString && char == '\\' -> escaped = true
+                char == '"' -> inString = !inString
+                inString && char < ' ' -> throw ToolProtocolError("Control character inside a JSON string")
+            }
+        }
+    }
+}

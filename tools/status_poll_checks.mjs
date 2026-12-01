@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import * as api from '../web/api.js';
+import {bind} from '../web/status-page.js';
+const fields=new Map(),buttons=['resources','queue'].map(value=>({dataset:{statusTab:value},setAttribute(){}}));
+globalThis.document={querySelector:selector=>{if(!fields.has(selector))fields.set(selector,{textContent:'',hidden:false});return fields.get(selector)},querySelectorAll:()=>buttons};
+const pending=[];globalThis.fetch=async path=>path==='/api/session'?new Response('{}'):new Promise((resolve,reject)=>pending.push({path,resolve,reject}));
+await api.connect('fixture');const close=bind();buttons[1].onclick();
+assert.deepEqual(pending.map(p=>p.path),['/api/status','/api/admin/queue']);
+pending[0].reject(Error('Stale resources failure'));await new Promise(r=>setImmediate(r));
+assert.equal(document.querySelector('#queue-status').textContent,'','An old tab failure must not overwrite the active tab');
+pending[1].resolve(new Response('{"jobs":[]}'));await new Promise(r=>setImmediate(r));
+assert.equal(document.querySelector('#queue-status').textContent,'No requests.');close();api.disconnect();
+console.log('Status polling passed: stale resources errors cannot overwrite the queue or schedule a competing poll');

@@ -1,0 +1,5 @@
+answer ::= "<tool_call>" tc-ws "{" tc-ws ("\"name\"" tc-ws ":" tc-ws "\"project.move_file\"" tc-ws "," tc-ws "\"arguments\"" tc-ws ":" tc-ws "{" tc-ws  "\"path\"" tc-ws ":" tc-ws tc-json-string  tc-ws "," tc-ws  "\"to\"" tc-ws ":" tc-ws tc-json-string tc-ws "}" | "\"name\"" tc-ws ":" tc-ws "\"project.write_file\"" tc-ws "," tc-ws "\"arguments\"" tc-ws ":" tc-ws "{" tc-ws  "\"path\"" tc-ws ":" tc-ws tc-json-string (  tc-ws "," tc-ws  "\"content\"" tc-ws ":" tc-ws tc-json-string )? tc-ws "}") tc-ws "}" tc-ws "</tool_call>"
+
+tc-ws ::= [ \t\n\r]{0,16}
+tc-json-char ::= [^"\\\x00-\x1f] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F])
+tc-json-string ::= "\"" tc-json-char* "\""

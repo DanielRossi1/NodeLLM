@@ -1,0 +1,154 @@
+[
+  {
+    "id": "plain",
+    "text": "Check data. \n</think>\n\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "unicode",
+    "text": "Città 😀 < 4. \n</think>\n\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "overlap",
+    "text": "x <</thin<</thinkx><> y\n</think>\n\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "xml",
+    "text": "<tool>inert</tool>\n</think>\n\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "incomplete-thought",
+    "text": "Check values",
+    "allowed": true,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "no-artifact-after-close",
+    "text": "ok</think>Created.",
+    "allowed": false,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "second-think",
+    "text": "ok</think><think>again</think>```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "raw-json-after-close",
+    "text": "ok</think>{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}",
+    "allowed": false,
+    "complete": false,
+    "kind": "reasoning-framing",
+    "parseSpecial": true
+  },
+  {
+    "id": "escaped-pair",
+    "text": "ok</think>\n```diagram\n{\"title\":\"\\ud83d\\ude00\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "lone-high-surrogate",
+    "text": "ok</think>\n```diagram\n{\"title\":\"\\ud800\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "lone-low-surrogate",
+    "text": "ok</think>\n```diagram\n{\"title\":\"\\udc00\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "too-long-title",
+    "text": "ok</think>\n```diagram\n{\"title\":\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "bad-json-escape",
+    "text": "ok</think>\n```diagram\n{\"title\":\"\\q\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "wrong-root-array",
+    "text": "ok</think>\n```diagram\n[]\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "too-many-nodes",
+    "text": "ok</think>\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "too-many-edges",
+    "text": "ok</think>\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"},{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "empty-node-id",
+    "text": "ok</think>\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"\",\"label\":\"X\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": false,
+    "complete": false,
+    "kind": "syntax",
+    "parseSpecial": true
+  },
+  {
+    "id": "dangling-edge",
+    "text": "ok</think>\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"b\",\"label\":\"End\",\"shape\":\"box\"}],\"edges\":[{\"from\":\"a\",\"to\":\"missing\",\"label\":\"\"}]}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "semantic-counterexample",
+    "parseSpecial": true
+  },
+  {
+    "id": "duplicate-ids",
+    "text": "ok</think>\n```diagram\n{\"title\":\"Flow\",\"direction\":\"TB\",\"nodes\":[{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"},{\"id\":\"a\",\"label\":\"Start\",\"shape\":\"round\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\",\"label\":\"yes\"}]}\n```",
+    "allowed": true,
+    "complete": true,
+    "kind": "semantic-counterexample",
+    "parseSpecial": true
+  }
+]

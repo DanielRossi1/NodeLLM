@@ -1,0 +1,121 @@
+package nodellm.core
+
+import java.util.UUID
+
+/**
+ * Single inference slot. Cancellation retains the slot until its worker exits.
+ * Master jobs form a FIFO lane chosen before any client; no running job is preempted.
+ */
+class PriorityScheduler(
+    private val policy: QueuePolicy,
+    private val limits: QueueLimits = QueueLimits(),
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 }
+) {
+    private val jobs = linkedMapOf<String, Job>()
+    private var sequence = 0L
+    private var active: String? = null
+
+    @Synchronized fun masterWaiting(): Boolean = jobs.values.any { it.master && it.state in setOf(JobState.QUEUED, JobState.RUNNING) }
+    /** Queued work counts as busy unless [excluded] (for example, requests parked until a model loads). */
+    @Synchronized fun busy(excluded: (Job) -> Boolean = { false }): Boolean = active != null || jobs.values.any { it.state == JobState.QUEUED && !excluded(it) }
+    @Synchronized fun waiting(): Boolean = jobs.values.any { it.state == JobState.QUEUED }
+
+    @Synchronized
+    fun submit(identity: Identity, endpoint: String): Job {
+        check("inference:submit" in identity.scopes) { "Missing inference:submit scope" }
+        require(endpoint.isNotBlank())
+        val master = identity.role == Role.MASTER
+        val queued = jobs.values.filter { it.state == JobState.QUEUED && it.master == master }
+        if (master && queued.size >= limits.maximumMasterQueued)
+            throw QueueFull("Master queue limit reached")
+        if (!master && queued.size >= limits.maximumQueued)
+            throw QueueFull("Global queue limit reached")
+        val outstanding = jobs.values.count {
+            !it.master && it.owner == identity.userId && (it.state == JobState.QUEUED || it.id == active)
+        }
+        if (!master && outstanding >= limits.maximumOutstandingPerUser)
+            throw QueueFull("User outstanding request limit reached")
+        val job = Job(UUID.randomUUID().toString(), identity.userId, identity.clientId,
+            endpoint, clock(), sequence++, master = master)
+        jobs[job.id] = job
+        prune()
+        return job
+    }
+
+    @Synchronized
+    /** Picks the best queued job that [runnable] accepts; the master lane still goes first. */
+    fun next(runnable: (Job) -> Boolean = { true }): Job? {
+        if (active != null) return null
+        val now = clock()
+        val queued = jobs.values.filter { it.state == JobState.QUEUED && runnable(it) }
+        val selected = queued.filter { it.master }.minByOrNull { it.sequence }
+            ?: queued.maxWithOrNull(compareBy<Job> { score(it, now) }.thenBy { -it.sequence }) ?: return null
+        active = selected.id
+        return selected.copy(state = JobState.RUNNING).also { jobs[it.id] = it }
+    }
+
+    @Synchronized
+    fun finish(id: String, success: Boolean) {
+        check(active == id) { "Job does not own the inference slot" }
+        val current = jobs.getValue(id)
+        if (current.state in setOf(JobState.QUEUED, JobState.RUNNING))
+            jobs[id] = current.copy(state = if (success) JobState.COMPLETED else JobState.FAILED)
+        active = null
+        prune()
+    }
+
+    @Synchronized
+    fun cancel(identity: Identity, id: String): Boolean {
+        if ("jobs:cancel" !in identity.scopes) return false
+        val job = owned(identity, id) ?: return false
+        if (job.state !in setOf(JobState.QUEUED, JobState.RUNNING)) return false
+        jobs[id] = job.copy(state = JobState.CANCELLED)
+        return true
+    }
+
+    /** Engine-only lifecycle operations do not depend on a caller's read/cancel scopes. */
+    /** True while the user has a queued job or a job still holding the inference slot (a cancelled job keeps it until its worker exits). */
+    @Synchronized fun holdsWork(userId: String): Boolean = jobs.values.any { it.owner == userId && (it.id == active || it.state == JobState.QUEUED) }
+
+    @Synchronized fun live(id: String): Boolean = jobs[id]?.state in setOf(JobState.QUEUED, JobState.RUNNING)
+    @Synchronized fun expire(id: String): Job? {
+        val job = jobs[id]?.takeIf { live(id) } ?: return null
+        jobs[id] = job.copy(state = JobState.INTERRUPTED)
+        return job
+    }
+
+    @Synchronized
+    fun owned(identity: Identity, id: String): Job? = jobs[id]?.takeIf {
+        Access.mayAccess(identity, it.owner, "jobs:read")
+    }
+
+    @Synchronized
+    fun list(identity: Identity): List<Job> = jobs.values.filter {
+        Access.mayAccess(identity, it.owner, "jobs:read")
+    }
+
+    /** Internal lifecycle lookup; retention must not depend on a caller's read permission. */
+    @Synchronized fun retains(id: String): Boolean = id in jobs
+
+    @Synchronized fun adminList(actor: Identity, channel: Channel): List<Job> {
+        check(Access.mayAdminister(actor, channel))
+        val now = clock()
+        return jobs.values.sortedWith(compareBy<Job> {
+            if (it.id == active) 0 else if (it.state == JobState.QUEUED) { if (it.master) 1 else 2 } else 3
+        }.thenBy { if (it.state == JobState.QUEUED && !it.master) -score(it, now) else 0 }
+            .thenBy { if (it.state == JobState.QUEUED || it.id == active) it.sequence else -it.sequence })
+    }
+    fun priority(job: Job): Int = policy.priority(job.endpoint, job.client)
+
+    /** Aging lets old client work overtake newer client work by at most maximumAgingBonus. */
+    private fun score(job: Job, now: Long): Long = priority(job).toLong() +
+        ((now - job.submittedAt).coerceAtLeast(0) / limits.agingMillis).coerceAtMost(limits.maximumAgingBonus.toLong())
+
+    private fun prune() {
+        val removable = jobs.values.filter {
+            it.id != active && it.state !in setOf(JobState.QUEUED, JobState.RUNNING)
+        }
+        removable.take((jobs.size - limits.retainedJobs).coerceAtLeast(0))
+            .forEach { jobs.remove(it.id) }
+    }
+}

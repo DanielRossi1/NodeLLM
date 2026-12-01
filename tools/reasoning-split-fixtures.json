@@ -1,0 +1,58 @@
+[
+ {
+  "name": "orphan closer after answer, not prefilled",
+  "input": "Ora eseguo il test per verificare.</think>",
+  "prefilled": false,
+  "answer": "Ora eseguo il test per verificare.",
+  "reasoning": null
+ },
+ {
+  "name": "prefilled reasoning then answer",
+  "input": "plan\n</think>\n\nThe total is 30.",
+  "prefilled": true,
+  "answer": "The total is 30.",
+  "reasoning": "plan"
+ },
+ {
+  "name": "explicit block then trailing orphan",
+  "input": "<think>plan</think>Answer</think>",
+  "prefilled": false,
+  "answer": "Answer",
+  "reasoning": "plan"
+ },
+ {
+  "name": "closer inside inline code kept",
+  "input": "Usa `</think>` qui.</think>",
+  "prefilled": false,
+  "answer": "Usa `</think>` qui.",
+  "reasoning": null
+ },
+ {
+  "name": "closer inside fenced code kept",
+  "input": "```html\n</think>\n```",
+  "prefilled": true,
+  "answer": "```html\n</think>\n```",
+  "reasoning": null
+ },
+ {
+  "name": "unpaired opener in prose dropped",
+  "input": "Intro <think>x",
+  "prefilled": false,
+  "answer": "Intro x",
+  "reasoning": null
+ },
+ {
+  "name": "plain text untouched",
+  "input": "Plain",
+  "prefilled": true,
+  "answer": "Plain",
+  "reasoning": null
+ },
+ {
+  "name": "prefilled reasoning with no answer",
+  "input": "pensiero</think>",
+  "prefilled": true,
+  "answer": "",
+  "reasoning": "pensiero"
+ }
+]

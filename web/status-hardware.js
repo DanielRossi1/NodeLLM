@@ -1,0 +1,69 @@
+const bytes=value=>Number.isFinite(value)&&value>=0?value>=2**30?`${(value/2**30).toFixed(1)} GiB`:`${Math.round(value/2**20)} MiB`:'Unavailable';
+const temperature=sensor=>sensor?.available&&Number.isFinite(sensor.celsius)?`${sensor.celsius.toFixed(1)} °C`:'Unavailable';
+export const markup=()=>`<div class="hardware-board">
+<section class="hardware-section battery-section" aria-labelledby="battery-heading"><h2 id="battery-heading">Battery</h2>
+<div class="battery-reading" role="group" aria-label="Battery temperature"><svg class="battery-symbol" viewBox="0 0 32 40" aria-hidden="true"><rect x="5" y="5" width="22" height="32" rx="3"/><path d="M12 2h8"/><rect id="battery-fill" x="9" y="11" width="14" height="22" rx="1"/></svg><strong id="battery-temperature">—</strong><span id="battery-level">—</span></div></section>
+<section class="hardware-section cpu-section" aria-labelledby="cpu-heading"><header class="hardware-heading"><h2 id="cpu-heading">CPU</h2><span id="cpu-count" class="muted small"></span></header>
+<p class="cpu-summary"><span>App CPU</span><strong id="resource-cpu">—</strong></p><div id="cpu-grid" class="cpu-grid" role="list" aria-label="CPU cores and current clocks"></div><p id="cpu-note" class="small muted"></p><p id="cpu-threads" class="small muted"></p><p id="cpu-temperature" class="small muted"></p></section></div>
+<div class="memory-board"><section class="hardware-section" aria-labelledby="memory-heading"><h2 id="memory-heading">Memory</h2><p class="resource-reading"><span>Available / total</span><strong id="resource-ram">—</strong></p><meter id="ram-meter" aria-label="Available system RAM" hidden></meter><p class="resource-reading small"><span>App resident RAM</span><strong id="resource-rss">—</strong></p></section>
+<section class="hardware-section" aria-labelledby="storage-heading"><h2 id="storage-heading">Storage</h2><p class="resource-reading"><span>Free / total</span><strong id="resource-storage">—</strong></p><meter id="storage-meter" aria-label="Free storage volume" hidden></meter></section></div>
+<p id="status-thermal" class="small muted"></p><details class="hardware-sensors"><summary>Other temperature sensors</summary><div id="temperature-list" class="sensor-readings"></div></details><p id="status-hardware-error" class="small muted" hidden></p>`;
+const threads=(state,text)=>{const counts=state.threads||{},topology=state.cpuTopology||{},clusters=(topology.clusters||[]).map(cluster=>`${cluster.cores.length} × ${cluster.maxFrequencyKHz?`${(cluster.maxFrequencyKHz/1e6).toFixed(2)} GHz`:'unknown clock'}`);
+ text('cpu-threads',`Threads: decode ${Number.isInteger(counts.decode)?counts.decode:'not loaded'} · prompt ${Number.isInteger(counts.batch)?counts.batch:'not loaded'} · ${topology.discovered?`clusters: ${clusters.join(' + ')}`:'cluster layout not readable'}`);};
+const grids=new WeakMap();
+function cores(grid,values){
+ let nodes=grids.get(grid);if(!nodes){nodes=new Map();grids.set(grid,nodes);}
+ const valid=values.filter(core=>Number.isInteger(core.id)&&core.id>=0),ids=valid.map(core=>core.id);
+ for(const [id,node] of nodes)if(!ids.includes(id)){node.remove();nodes.delete(id);}
+ for(const core of valid){
+  let tile=nodes.get(core.id);
+  if(!tile){tile=document.createElement('div');tile.className='core-tile';tile.setAttribute('role','listitem');
+   for(const tag of ['span','strong','small'])tile.append(document.createElement(tag));nodes.set(core.id,tile);}
+  const clock=Number.isFinite(core.frequencyKHz)&&core.frequencyKHz>0?`${(core.frequencyKHz/1e6).toFixed(2)} GHz`:'Unavailable';
+  tile.children[0].textContent=`Core ${core.id}`;tile.children[1].textContent=core.online===false?'Offline':clock;
+  tile.children[2].textContent='Clock not exposed';tile.children[2].hidden=core.online===false||clock!=='Unavailable';
+  tile.dataset.unavailable=String(clock==='Unavailable'&&core.online!==false);
+  tile.dataset.online=String(core.online);tile.setAttribute('aria-label',`Core ${core.id}: ${tile.children[1].textContent}`);
+ }
+ if(grid.dataset.ids!==ids.join(',')){grid.replaceChildren(...ids.map(id=>nodes.get(id)));grid.dataset.ids=ids.join(',');}
+}
+function usage(meter,free,total){
+ meter.hidden=!(Number.isFinite(free)&&Number.isFinite(total)&&free>=0&&total>0&&free<=total);
+ if(!meter.hidden){meter.min=0;meter.max=total;meter.value=free;meter.low=0;meter.high=0;meter.optimum=total;}
+}
+/** Missing elements resolve to a detached node, so a changed page layout cannot throw. */
+const detached=()=>document.createElement('div');
+/** Runs one section; a failure is named in the page note and never blanks the other sections. */
+function section(failed,name,work){try{work();}catch(error){failed.push(name);console.error(`NodeLLM status ${name}:`,error);}}
+export function render(root,state){
+ const field=id=>root.querySelector(`#${id}`)??detached(),text=(id,value)=>{field(id).textContent=value;};
+ const sensors=state.temperatures||[],battery=sensors.find(sensor=>sensor.id==='battery'),cpu=sensors.filter(sensor=>/^cpu(?:-|$)/i.test(sensor.id)),failed=[];
+ section(failed,'battery',()=>{
+  text('battery-temperature',temperature(battery));field('battery-temperature').title=battery?.reason||battery?.source||'';
+  field('battery-temperature').dataset.unavailable=String(temperature(battery)==='Unavailable');
+  const level=state.batteryPercent,known=Number.isFinite(level)&&level>=0&&level<=100;
+  text('battery-level',known?`${Math.round(level)}% charge`:'Charge unavailable');
+  const fill=field('battery-fill');fill.hidden=!known;fill.setAttribute('height',String(known?22*level/100:0));fill.setAttribute('y',String(known?33-22*level/100:33));
+ });
+ section(failed,'cpu',()=>{
+  text('resource-cpu',Number.isFinite(state.processCpuPercent)&&state.processCpuPercent>=0?`${state.processCpuPercent.toFixed(1)}%`:'Unavailable');
+  text('cpu-count',Number.isInteger(state.logicalCpus)&&state.logicalCpus>0?`${state.logicalCpus} logical cores`:'');
+  cores(field('cpu-grid'),state.cpuCores||[]);text('cpu-note',state.cpuCores?.length?'':'Per-core readings are not exposed.');threads(state,text);
+  text('cpu-temperature',`CPU temperature: ${cpu.length?cpu.map(temperature).join(' / '):'Unavailable'}`);
+  field('cpu-temperature').title=cpu.map(sensor=>sensor.reason||sensor.source||'').join('; ');
+ });
+ section(failed,'memory',()=>{
+  text('resource-ram',`${bytes(state.ramAvailableBytes)} / ${bytes(state.ramTotalBytes)}`);text('resource-rss',bytes(state.processRssBytes));
+  text('resource-storage',state.storageTotalBytes>0?`${bytes(state.storageFreeBytes)} / ${bytes(state.storageTotalBytes)}`:bytes(state.storageFreeBytes));
+  usage(field('ram-meter'),state.ramAvailableBytes,state.ramTotalBytes);usage(field('storage-meter'),state.storageFreeBytes,state.storageTotalBytes);
+ });
+ section(failed,'sensors',()=>{
+  const list=field('temperature-list');list.replaceChildren();
+  for(const sensor of sensors.filter(sensor=>sensor!==battery&&!cpu.includes(sensor))){
+   const row=document.createElement('div');row.className='sensor-reading';const label=document.createElement('span'),value=document.createElement('strong');
+   label.textContent=sensor.name;value.textContent=temperature(sensor);row.title=sensor.reason||sensor.source||'';row.append(label,value);list.append(row);
+  }
+ });
+ section(failed,'thermal',()=>text('status-thermal',`Device thermal state: ${['Normal','Light','Moderate','Severe','Critical','Emergency','Shutdown'][state.thermalStatus]||'Unavailable'}`));
+ const note=field('status-hardware-error');note.hidden=!failed.length;note.textContent=failed.length?`Unavailable sections: ${failed.join(', ')}.`:'';
+}

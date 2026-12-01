@@ -1,0 +1,84 @@
+package nodellm.android
+
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import javax.net.ssl.HttpsURLConnection
+
+/**
+ * Fetches the missing bytes of a variant. Each attempt resolves the Hub URL again and resumes from the partial file's size.
+ * Transient failures back off with a capped delay; an offline phone pauses with the partial file kept (see [DownloadNetworkPause]).
+ * [report] receives received bytes, consecutive failures and a notice for the UI (null when there is nothing to say).
+ */
+class DownloadTransfer(private val http: HubHttp, private val retry: DownloadRetry, private val online: () -> Boolean,
+                       private val stopped: () -> Boolean, private val report: (Long, Int, String?) -> Unit,
+                       private val waitingNotice: () -> String = { DownloadNetworkPause.NOTICE_MANUAL_RESUME }) {
+    fun fetch(variant: HubVariant, partial: File) {
+        var failures = 0
+        while (partial.length() < variant.bytes) {
+            val before = partial.length()
+            try { attempt(variant, partial, failures) } catch (error: Exception) {
+                if (stopped()) throw error
+                val kind = DownloadRetry.classify(error) ?: throw error
+                if (partial.length() > before) failures = 0
+                if (!online()) { report(partial.length(), failures, waitingNotice()); throw DownloadNetworkPause(partial.length()) }
+                failures++
+                val limit = retry.limitFor(kind)
+                if (failures >= limit) { report(partial.length(), failures, null); throw error }
+                val delay = retry.delayMillis(failures)
+                report(partial.length(), failures, "${DownloadRetry.cause(error)}. Retrying in ${(delay + 999) / 1000} s (attempt ${failures + 1} of $limit).")
+                backoff(delay)
+            }
+        }
+    }
+
+    private fun attempt(variant: HubVariant, partial: File, failures: Int) {
+        var offset = partial.length()
+        report(offset, failures, null)
+        val connection = http.open(variant.url(), offset.takeIf { it > 0 })
+        try {
+            val status = connection.responseCode
+            if (status !in setOf(200, 206)) throw HubStatusException(status)
+            var end = variant.bytes
+            if (status == 200) offset = 0 else end = resumeEnd(connection, offset, variant.bytes, partial)
+            var saved = System.nanoTime()
+            RandomAccessFile(partial, "rw").use { output ->
+                if (offset == 0L) output.setLength(0)
+                output.seek(offset)
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(262_144)
+                    while (true) {
+                        checkRunning()
+                        val count = input.read(buffer); if (count < 0) break
+                        require(offset + count <= end) { "The download is larger than its declared size" }
+                        output.write(buffer, 0, count); offset += count
+                        if (System.nanoTime() - saved > 1_000_000_000) { report(offset, failures, null); saved = System.nanoTime() }
+                    }
+                }
+                if (offset != end) throw IOException("The connection closed after $offset of $end bytes")
+                output.fd.sync()
+            }
+        } finally { connection.disconnect() }
+    }
+
+    /** A 206 must confirm the requested start and the full size; otherwise the partial file is discarded and the download restarts. */
+    private fun resumeEnd(connection: HttpsURLConnection, offset: Long, total: Long, partial: File): Long {
+        val range = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)").matchEntire(connection.getHeaderField("Content-Range") ?: "")
+        val valid = range != null && range.groupValues[1].toLong() == offset && range.groupValues[3].toLong() == total &&
+            range.groupValues[2].toLong() in offset until total
+        if (!valid || range == null) {
+            partial.writeBytes(ByteArray(0))
+            throw IOException("The server did not confirm the resume range: restarting the download")
+        }
+        return range.groupValues[2].toLong() + 1
+    }
+
+    private fun checkRunning() = check(!stopped()) { "Download paused" }
+
+    private fun backoff(millis: Long) {
+        val end = System.nanoTime() + millis * 1_000_000
+        while (System.nanoTime() < end) { checkRunning(); Thread.sleep(minOf(100L, millis)) }
+        checkRunning()
+    }
+
+}

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Actual storage/repository source on JVM; explicit platform stand-ins and own fixture files only.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+source tools/compiler-env.sh
+output_dir=build/android-model-storage-host
+mkdir -p "$output_dir"
+mapfile -t storage_sources < <(rg --files test-fixtures/android-model-storage-host -g '*.kt' | sort)
+storage_sources+=(android/app/src/main/java/nodellm/android/AndroidModelRepository.kt)
+storage_sources+=(android/app/src/main/java/nodellm/android/ModelStorage.kt)
+storage_sources+=(android/app/src/main/java/nodellm/android/ModelSelection.kt)
+storage_sources+=(android/app/src/main/java/nodellm/android/DownloadMessages.kt) # used by ModelStorage.import
+storage_sources+=(android/app/src/main/java/nodellm/android/LoadRecoveryGate.kt) # used by ModelStorage.restore
+storage_sources+=(android/app/src/main/java/nodellm/android/NetworkStatus.kt) # used by AndroidModelRepository downloads
+storage_sources+=(android/app/src/main/java/nodellm/android/DownloadNetworkWatch.kt) # started by AndroidModelRepository
+# Same-module core properties retain the smart casts used by the Android product compilation.
+for name in ModelDescriptor ModelRegistry ModelDescriptorRefresh ModelData GgufMetadata GgufHeaderInput KvShapeReader CpuTopology ThreadPlanning ModelSizeLimit RememberedModel BatchPlanning ModelPresets; do
+  storage_sources+=("core/src/main/kotlin/nodellm/core/$name.kt")
+done
+java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+  -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$runtime_classpath" \
+  -d "$output_dir/checks.jar" "${storage_sources[@]}" > "$output_dir/compile.stdout" 2> "$output_dir/compile.stderr"
+run_dir=$(mktemp -d "$PWD/$output_dir/run-XXXXXX")
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.ContextMatrixChecksKt "$run_dir/state"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.AutomaticLoadChecksKt "$run_dir/automatic"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.RememberedWakeChecksKt "$run_dir/wake"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.SelectionRollbackChecksKt "$run_dir/selection"

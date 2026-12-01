@@ -1,0 +1,33 @@
+package nodellm.android
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.os.Bundle
+
+/**
+ * Test APK only: one runner for every task, selected by the "task" argument (bench, download). Each task publishes
+ * files/bench/<name>.json and finishes the instrumentation; without "task" the caller uses the smoke path.
+ */
+object TestTasks {
+    val names = setOf("bench", "download", "tuning")
+
+    fun run(instrumentation: Instrumentation, arguments: Bundle) {
+        val task = arguments.getString("task") ?: error("Missing task argument")
+        val report = linkedMapOf<String, Any?>("task" to task, "passed" to false)
+        try {
+            instrumentation.runOnMainSync { }   // Wait for Application.onCreate before reading its runtime.
+            val node = (instrumentation.targetContext.applicationContext as NodeApplication).node
+            report += when (task) {
+                "bench" -> BenchTask.run(instrumentation, arguments)
+                "download" -> DownloadSmoke.run(instrumentation, arguments)
+                "tuning" -> TuningWatch.run(instrumentation.targetContext, node, arguments)
+                else -> error("Unknown task $task; expected one of $names")
+            }
+            report["passed"] = true
+        } catch (error: Throwable) {
+            report["error"] = error.stackTraceToString()
+        }
+        BenchEnv.writeReport(instrumentation.targetContext, report, arguments.getString("name") ?: task)
+        instrumentation.finish(if (report["passed"] == true) Activity.RESULT_OK else Activity.RESULT_CANCELED, Bundle())
+    }
+}

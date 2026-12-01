@@ -1,0 +1,35 @@
+package nodellm.gateway
+
+import nodellm.core.Decision
+import nodellm.core.Identity
+import nodellm.core.ModelCapabilities
+import nodellm.core.ModelTool
+
+/**
+ * The tools a plain master chat offers without a toggle: the single server-side definition. The synthesized prefix
+ * signature (PersonalTurn.defaultMaster) and the first real default turn both take their names from here. The composer
+ * (web/tool-controls.js mode()) sends skills.read and user.ask. skills.create is not a default: ConversationRoutes adds it
+ * when the turn asks to save a skill, or when the master set its policy to ALLOW ([skillSaveEnabled]).
+ */
+object DefaultChatTools {
+    /** Offered in every chat, in composer order. */
+    val ALWAYS: List<String> = listOf(BuiltinSkills.NAME, UserQuestion.NAME)
+
+    /** Names of a default turn given the tools the policy makes available, in the order ConversationRoutes builds them. */
+    fun names(available: Set<String>, skillSaveEnabled: Boolean = false): List<String> {
+        val requested = ALWAYS.filter { it in available }
+        return requested + listOfNotNull(ModelSkills.CREATE.takeIf { skillSaveEnabled && BuiltinSkills.NAME in requested && it in available })
+    }
+
+    /** True when the master policy allows skills.create without a prompt: only then is it part of every default turn. */
+    fun skillSaveEnabled(definitions: List<Map<String, Any>>): Boolean =
+        definitions.any { it["id"] == ModelSkills.CREATE && it["policy"] == Decision.ALLOW.name }
+
+    /** The schemas of a default turn for this identity and model: none when the model cannot use tools. */
+    fun offered(broker: ToolBroker, identity: Identity, model: ModelCapabilities?): List<ModelTool> {
+        if (model?.tools != true) return emptyList()
+        val definitions = broker.definitions(identity)
+        val available = definitions.filter { it["available"] == true }.map { it["id"] as String }.toSet()
+        return ModelToolCatalog.select(broker, identity, names(available, skillSaveEnabled(definitions)))
+    }
+}

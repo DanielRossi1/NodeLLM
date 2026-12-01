@@ -1,0 +1,38 @@
+package nodellm.android
+
+import nodellm.core.*
+
+/** Ints returned by nativeGenerate: tokens, reason, reuse, fallback, timings, major faults, prefill and decode major faults, prefix boundary (native/engine.hpp kGenerationStatsFields). */
+internal const val NATIVE_GENERATION_FIELDS = 13
+
+/**
+ * Every generation option crossing the JNI boundary, marshalled once. The native reader looks the fields up by name
+ * (native/generate-request-jni.cpp): renaming a field here requires the same change there.
+ */
+internal class NativeGenerateRequest(
+    @JvmField val maximumTokens: Int, @JvmField val temperature: Float, @JvmField val topP: Float,
+    @JvmField val tools: ByteArray, @JvmField val thinking: Boolean,
+    @JvmField val topK: Int, @JvmField val minP: Float, @JvmField val repeatPenalty: Float, @JvmField val repeatLastN: Int,
+    @JvmField val seed: Long, @JvmField val reasoningBudget: Int, @JvmField val cacheOwner: ByteArray,
+    @JvmField val visualFormat: Int, @JvmField val presencePenalty: Float, @JvmField val frequencyPenalty: Float,
+    @JvmField val dryMultiplier: Float, @JvmField val dryBase: Float, @JvmField val dryAllowedLength: Int,
+    @JvmField val dryPenaltyLastN: Int, @JvmField val dryBreakers: ByteArray, @JvmField val structuredGrammar: ByteArray,
+    @JvmField val prefillOnly: Boolean, @JvmField val toolCallOpening: ByteArray
+) {
+    companion object {
+        /** Breakers are NUL-terminated items; split_breakers in the native code reverses this encoding. */
+        /** [toolCallOpening] is the call opening a SHORT turn bans; null or empty bans nothing. */
+        fun of(parameters: GenerationParameters, tools: ByteArray, thinking: Boolean, reasoningBudget: Int, toolCallOpening: String?) = NativeGenerateRequest(
+            maximumTokens = parameters.maximumTokens, temperature = parameters.temperature.toFloat(), topP = parameters.topP.toFloat(),
+            tools = tools, thinking = thinking, topK = parameters.topK, minP = parameters.minP.toFloat(),
+            repeatPenalty = parameters.repeatPenalty.toFloat(), repeatLastN = parameters.repeatLastN,
+            seed = parameters.seed ?: -1L, reasoningBudget = reasoningBudget, cacheOwner = parameters.cacheOwner.toByteArray(),
+            visualFormat = parameters.visualOutputFormat.nativeCode, presencePenalty = parameters.presencePenalty.toFloat(),
+            frequencyPenalty = parameters.frequencyPenalty.toFloat(), dryMultiplier = parameters.dryMultiplier.toFloat(),
+            dryBase = parameters.dryBase.toFloat(), dryAllowedLength = parameters.dryAllowedLength,
+            dryPenaltyLastN = parameters.dryPenaltyLastN,
+            dryBreakers = parameters.sequenceBreakers.joinToString("") { "$it\u0000" }.toByteArray(),
+            structuredGrammar = parameters.structuredGrammar.toByteArray(Charsets.UTF_8), prefillOnly = parameters.prefillOnly,
+            toolCallOpening = (toolCallOpening ?: "").toByteArray(Charsets.UTF_8))
+    }
+}

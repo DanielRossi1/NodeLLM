@@ -1,0 +1,136 @@
+package nodellm.android
+
+import android.content.Context
+import nodellm.core.*
+import nodellm.gateway.*
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.Collections
+
+class NodeRuntime(val context: Context) {
+    /** The app on the phone is always master; it has no transferable bearer secret. */
+    val master = Identity("master", "native-master", Role.MASTER, Scopes.user)
+    val keys = KeyStorage(context).registry()
+    val preferences = context.getSharedPreferences("node-config", Context.MODE_PRIVATE)
+    /** The last model the master chose; kept through an unload for parked master requests. */
+    val remembered = nodellm.core.RememberedModel(PreferenceStore(preferences))
+    /** Names the file whose native load is running, so a load the system kills is not retried at the next start. */
+    val loadMarker = nodellm.core.LoadMarker(PreferenceStore(preferences))
+    /** Recent exits of this app, used to tell an interrupted load apart from a memory kill (API 30+). */
+    val exitHistory = ProcessExitHistory(context)
+    val queuePolicy = QueuePolicy(keys::priority, NodePreferences.endpointLevels(preferences)) { levels ->
+        check(NodePreferences.saveEndpointLevels(preferences, levels)) { "Could not save priorities" }
+    }
+    init { NodePreferences.migrateMcpDiscovery(preferences, nodellm.gateway.McpFindTool.NAME) }
+    val toolPolicy = ToolPolicy(masterOnly = setOf(nodellm.gateway.McpFindTool.NAME, nodellm.gateway.McpCallTool.NAME),
+        initialRules = mapOf(nodellm.gateway.CodeRunTool.NAME to Decision.ASK, "web.search" to Decision.ALLOW, "web.fetch" to Decision.ALLOW, nodellm.gateway.UserQuestion.NAME to Decision.ALLOW, nodellm.gateway.CsvTool.NAME to Decision.ALLOW, nodellm.gateway.DocumentReadTool.NAME to Decision.ALLOW, nodellm.gateway.ProjectWriteTool.NAME to Decision.ASK, nodellm.gateway.ProjectWriteTool.READ to Decision.ALLOW, nodellm.gateway.ProjectListTool.NAME to Decision.ALLOW, nodellm.gateway.ProjectDeleteTool.NAME to Decision.ASK, nodellm.gateway.ProjectMoveTool.NAME to Decision.ASK, nodellm.gateway.BuiltinSkills.NAME to Decision.ALLOW,
+        nodellm.gateway.ProjectEditTool.NAME to Decision.ASK, nodellm.gateway.ChatSearchTool.NAME to Decision.ALLOW, nodellm.gateway.ModelSkills.CREATE to Decision.ASK,
+        nodellm.gateway.KnowledgeSearchTool.NAME to Decision.ALLOW, nodellm.gateway.McpFindTool.NAME to nodellm.gateway.McpFindTool.DEFAULT_DECISION, nodellm.gateway.McpCallTool.NAME to Decision.ASK, nodellm.gateway.DeepResearch.NAME to Decision.ALLOW) + NodePreferences.toolRules(preferences)) { rules ->
+        check(NodePreferences.saveToolRules(preferences, rules)) { "Could not save tool policies" }
+    }
+    val backend = NativeBackend().also { CpuBackend.prepare(context); it.prefix.directory = java.io.File(context.filesDir, "prompt-cache") }
+    private val active: (Identity) -> Boolean = { it == master || keys.active(it) }
+    val activity = ActivityStore(java.io.File(context.filesDir,"activity"))
+    /** Wakes the remembered model for master requests parked without a model; every outcome is logged or reported to them. */
+    private val parkedWake: nodellm.core.ParkedModelWake = nodellm.core.ParkedModelWake(remembered, { modelStorage.registry.list() },
+        { modelTask.state in setOf("IMPORTING", "LOADING") || engine.switchingModel() },
+        { work -> Thread({ work() }, "nodellm-model-wake").apply { isDaemon = true }.start() },
+        { target -> modelStorage.load(target.id) },
+        { message -> if (engine.models.isEmpty()) engine.failWaiting(message) },
+        { line -> android.util.Log.i("NodeLLM", line) },
+        // Another switch or request in progress clears by itself; the wake retries it. Other load errors are final.
+        transient = { it is NodeBusy || it is ModelSwitchBusy }, loaded = { engine.models.isNotEmpty() })
+    val engine: JobEngine = JobEngine(PriorityScheduler(queuePolicy), backend, active,
+        admission = { identity, request -> if (identity == master) TokenLease {} else keys.reserve(identity, request.parameters.maximumTokens) },
+        measured = { identity, sample -> activity.record(identity.userId, sample) },
+        // A master request parked without a model loads the remembered model in the background, never on the caller's thread.
+        modelWanted = { parkedWake.wake() },
+        queuesWithoutModel = true)
+    private val diagnostics = NodeDiagnostics(this)
+    /** Refused tool calls: one logcat line each with the reason. Debug builds add a bounded, escaped excerpt of the raw call and
+     *  one line per rejected argument set (tool, field names, reason; no values); the master run record keeps the excerpt on the device. */
+    init {
+        ToolCallDiagnostics.sink = { android.util.Log.w("NodeLLM", it) }
+        GenerationStepLog.sink = { android.util.Log.i("NodeLLM", it) }
+        if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            ToolCallDiagnostics.excerptSink = { android.util.Log.w("NodeLLM", it) }
+            GenerationStepLog.excerptSink = { android.util.Log.w("NodeLLM", it) }
+        }
+        if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+            ToolCallDiagnostics.argumentSink = { android.util.Log.w("NodeLLM", it) }
+    }
+    val searchSecret = SearchSecret(context)
+    val huggingFaceSecret = EncryptedSecret(context, "huggingface", "nodellm-hf-secret")
+    val attachments=Attachments(AttachmentStore(java.io.File(context.filesDir,"attachments")),AndroidAttachmentPreparer(context))
+    val workspace = UserWorkspace(java.io.File(context.filesDir, "workspace"),attachments.store)
+    /** Node skills packaged as assets (node-skills/skills); only their index enters prompts. */
+    val modelSkills = nodellm.gateway.ModelSkills(java.io.File(context.filesDir, "model-skills"))
+    val builtinSkills = nodellm.gateway.BuiltinSkills(modelSkills) { name -> runCatching { context.assets.open(name).use { it.readBytes().decodeToString() } }.getOrNull() }
+    val knowledge = nodellm.gateway.KnowledgeBase(java.io.File(context.filesDir, "knowledge"), attachments.store)
+    val mcp = nodellm.gateway.McpServers(java.io.File(context.filesDir, "mcp"), McpSecretCodec(context))
+    private val nodeTools = listOf(nodellm.gateway.ProjectEditTool(workspace), nodellm.gateway.ProjectListTool(workspace), nodellm.gateway.ProjectDeleteTool(workspace), nodellm.gateway.ProjectMoveTool(workspace), nodellm.gateway.ChatSearchTool(workspace),
+        modelSkills.CreateTool(builtinSkills::reserved), nodellm.gateway.KnowledgeSearchTool(knowledge),
+        nodellm.gateway.McpFindTool(mcp), nodellm.gateway.McpCallTool(mcp))
+    val toolBroker = ToolBroker(toolPolicy, AndroidTools(context, searchSecret), active, projects = workspace, skills = builtinSkills, documents = attachments.store, nodeTools = nodeTools)
+    // Tool conversations span several long model turns plus an approval wait (measured 2–5 min per turn on the phone).
+    val conversationStore = ConversationStore(java.io.File(context.filesDir, "conversations"))
+    val conversations = ConversationEngine(engine, toolBroker, active, conversationStore, timeoutMillis = 1_800_000)
+    val modelTask = ModelTask()
+    val operations = NodeActivity({ !engine.idle() }, conversations::busy, toolBroker::busy,
+        { modelTask.state in setOf("IMPORTING", "LOADING") })
+    val modelPresets = ModelPresets(java.io.File(context.filesDir,"model-presets"))
+    val skills = SkillLibrary(java.io.File(context.filesDir, "skills"))
+    /** Startup housekeeping: runs whose chat or project is gone are removed off the UI thread; a repeat finds nothing new. */
+    init { Thread({ runCatching { nodellm.gateway.removeOrphanRuns(conversations, workspace) }
+        .onSuccess { android.util.Log.i("NodeLLM", "Orphan run sweep: removed=${it.removed} kept=${it.kept}") }
+        .onFailure { android.util.Log.w("NodeLLM", "Orphan run sweep failed: ${it.javaClass.simpleName}: ${it.message}") } }, "nodellm-run-sweep").apply { isDaemon = true; start() } }
+    val control = AndroidNodeControl(this)
+    val prompts = PromptStore(java.io.File(context.filesDir, "prompts"))
+    /** Erases one client's data on "forget with data"; built from the same stores the gateway serves. */
+    val userData = nodellm.gateway.UserDataEraser(workspace, attachments.store, knowledge, prompts, activity, conversationStore, modelSkills)
+    /** The skill text of a master or client turn; the prefix warm-up reads the same text. */
+    val skillText: (Identity) -> String = { identity -> listOf(skills.context(), builtinSkills.index(identity)).filter { it.isNotBlank() }.joinToString("\n\n") }
+    val gateway = Gateway(keys, engine, workspace = workspace,
+        tools = toolBroker, conversations = conversations, skillContext = skillText,
+        admin = AdminRoutes(keys, engine, queuePolicy, toolPolicy, control, userData, conversations),
+        attachments = attachments, activity = activity, prompts = prompts, knowledge = knowledge,
+        nodeInfo = { diagnostics.snapshot() })
+    /** Set by the visible activity: opens the system file picker for a model. */
+    @Volatile var modelPicker: (() -> Unit)? = null
+    /** Set by the visible activity: tells the master UI that node state changed. */
+    @Volatile var uiListener: (() -> Unit)? = null
+    /** True while MainActivity is resumed: phone notifications are posted only when the app is not in front. */
+    @Volatile var foreground = false
+    /** Set by MainActivity: closes the visible app when the node is stopped. */
+    @Volatile var exitListener: (() -> Unit)? = null
+    @Volatile var server: AndroidServer? = null
+    @Volatile var status: String = "Server starting"
+    val modelStorage = ModelStorage(this)
+    val tuning = ThreadTuning(this)
+    val prefixWarmup = PrefixWarmup(this)
+    val serverPort: Int get() = preferences.getInt("port", ServerPorts.DEFAULT).takeIf { it in 1024..65535 } ?: ServerPorts.DEFAULT
+    val contextSize get() = preferences.getInt("context-size", 2048)
+    /** Discovered once at start; the CPU layout does not change while the node runs. */
+    val cpuTopology: nodellm.core.CpuTopology = nodellm.core.CpuTopologyClassifier.discover(SysfsCpuFrequencySource(), Runtime.getRuntime().availableProcessors())
+    /** Manual "threads" from earlier versions is kept; without it, decode threads follow the performance clusters. */
+    val threads get() = preferences.getInt("threads", nodellm.core.ThreadPlanning.decodeThreads(cpuTopology))
+
+    init {
+        NodePreferences.migratePort(preferences)
+        backend.systemPrompt = preferences.getString("system-prompt", backend.systemPrompt)!!
+    }
+
+    fun notifyUi() { uiListener?.invoke() }
+
+    /** Download and import cap: the master's explicit value when set, else the automatic cap from free storage. */
+    fun maximumModelBytes(): Long = nodellm.core.ModelSizeLimit.effective(
+        preferences.takeIf { it.contains("maximum-model-bytes") }?.getLong("maximum-model-bytes", 0L), modelStorage.registry.directory.usableSpace)
+
+    fun addresses(): List<String> = Collections.list(NetworkInterface.getNetworkInterfaces())
+        .flatMap { Collections.list(it.inetAddresses) }
+        .filter { !it.isLoopbackAddress && it is Inet4Address }.map { it.hostAddress!! }.distinct()
+
+    fun urls(): List<String> = server?.let { instance ->
+        addresses().map { "https://$it:${instance.listeningPort}" }
+    } ?: emptyList()
+}

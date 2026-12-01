@@ -1,0 +1,5 @@
+modbinascii.c
+modheapq.c
+modjson.c
+modrandom.c
+modre.c

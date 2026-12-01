@@ -1,0 +1,268 @@
+== short-off thinking=off
+== step1
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+== probe
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+x<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+== toolprobe
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+x<|im_end|>
+<|im_start|>user
+<tool_response>
+x
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+== step2
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+== standard-on thinking=on
+== step1
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+
+== probe
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+x<|im_end|>
+<|im_start|>assistant
+
+== toolprobe
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+x<|im_end|>
+<|im_start|>user
+<tool_response>
+x
+</tool_response><|im_end|>
+<|im_start|>assistant
+
+== step2
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+
+== tool-off thinking=off
+== step1
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+== probe
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+x<|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+== toolprobe
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+x<|im_end|>
+<|im_start|>user
+<tool_response>
+x
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+== step2
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+Ho letto 12 righe.<|im_end|>
+<|im_start|>user
+<tool_response>
+ricerca completata, 3 risultati
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+
+== tool-on thinking=on
+== step1
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+
+== probe
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+<think>
+
+</think>
+
+x<|im_end|>
+<|im_start|>assistant
+
+== toolprobe
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+x<|im_end|>
+<|im_start|>user
+<tool_response>
+x
+</tool_response><|im_end|>
+<|im_start|>assistant
+
+== step2
+<|im_start|>system
+Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. Sei un assistente che risponde in italiano, con accenti corretti e concisione. <|im_end|>
+<|im_start|>user
+Leggi il file di progetto e riassumilo.<|im_end|>
+<|im_start|>assistant
+Leggo il file.<|im_end|>
+<|im_start|>user
+<tool_response>
+lettura completata, 12 righe
+</tool_response><|im_end|>
+<|im_start|>assistant
+Ho letto 12 righe.<|im_end|>
+<|im_start|>user
+<tool_response>
+ricerca completata, 3 risultati
+</tool_response><|im_end|>
+<|im_start|>assistant
+

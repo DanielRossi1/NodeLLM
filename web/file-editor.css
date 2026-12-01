@@ -1,0 +1,44 @@
+/* Source editor: gutter and highlight layer share the textarea's font, padding and scroll position */
+.code-view{display:flex;min-height:60vh;border:1px solid var(--line);border-radius:10px;background:var(--panel);overflow:hidden;font:14px/1.6 ui-monospace,monospace}
+.code-gutter{flex:0 0 auto;min-width:40px;padding:12px 8px;box-sizing:border-box;text-align:right;color:var(--muted);white-space:pre;overflow:hidden;user-select:none;border-right:1px solid var(--line);background:var(--soft)}
+.code-stage{position:relative;flex:1;min-width:0;min-height:60vh;overflow:hidden}
+.code-layer,.code-input{position:absolute;inset:0;box-sizing:border-box;margin:0;padding:12px;border:0;font:inherit;white-space:pre;tab-size:2;word-wrap:normal}
+.code-layer{pointer-events:none;color:var(--text);overflow:visible}
+.code-input{width:100%;height:100%;background:transparent;color:transparent;caret-color:var(--text);resize:none;outline:none;overflow:auto;-webkit-text-fill-color:transparent}
+.code-input::selection{background:var(--accent-soft);-webkit-text-fill-color:var(--text)}
+.tok-comment{color:var(--muted);font-style:italic}
+.tok-string{color:var(--copper)}
+.tok-keyword{color:var(--accent);font-weight:650}
+.tok-number{color:var(--lime)}
+.tok-property{color:var(--green)}
+.tok-marker{color:var(--amber);font-weight:650}
+
+/* Editor tools: find, undo and redo stay one tap away on a phone */
+.file-editor-tools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.file-editor-tools button,.find-step,.find-close{min-height:40px}
+.find-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.find-input{flex:1 1 140px;min-width:0;margin:0}
+.find-count{font-size:12px;color:var(--muted);white-space:nowrap}
+
+/* Folder tree rows; depth comes from the --depth custom property set on each row */
+.file-row{display:flex;align-items:center;gap:6px;padding-left:calc(var(--depth,0) * 18px)}
+.file-row>.file-card{flex:1;min-width:0}
+.file-folder{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:48px;padding:6px 10px;border:0;background:transparent;text-align:left;color:var(--text)}
+.file-folder .file-card-text{min-width:0}
+.file-folder-mark{width:14px;flex:0 0 auto;color:var(--accent)}
+.file-row-menu{position:relative;flex:0 0 auto}
+.file-row-menu>summary{display:grid;place-items:center;width:44px;height:44px;list-style:none;cursor:pointer;font-size:22px;border-radius:10px}
+.file-row-menu>summary::-webkit-details-marker{display:none}
+.file-row-menu>div{position:absolute;right:0;top:100%;z-index:3;display:grid;gap:4px;min-width:200px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.file-row-menu>div button{min-height:44px;border:0;background:transparent;text-align:left}
+.file-rename{padding:4px 0}
+.file-rename form{display:flex;gap:6px;flex-wrap:wrap;width:100%}
+.file-rename input{flex:1 1 200px;min-width:0;margin:0}
+
+/* Version history */
+.file-history{display:flex;flex-direction:column;flex:1;min-height:0}
+.file-history .file-viewer-body{display:flex;flex-direction:column;gap:10px}
+.file-history-row{display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.file-history-row .file-card-text{flex:1;min-width:0}
+.file-history-row .file-card-text small{white-space:normal}
+.work-files-deleted{max-width:760px;margin:24px auto 0}

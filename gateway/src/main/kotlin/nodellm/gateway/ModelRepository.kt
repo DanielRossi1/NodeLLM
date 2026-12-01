@@ -1,0 +1,22 @@
+package nodellm.gateway
+
+interface ModelRepository {
+    fun memory(id: String,context: Int,cache: nodellm.core.KvCacheMode,streaming: Boolean = false): Any { throw UnsupportedOperationException("Memory preview unavailable") }
+    fun kvFormats(id: String, context: Int): Any { throw UnsupportedOperationException("KV format list unavailable") }
+    fun estimate(repository: String, revision: String, path: String, context: Int): Any { throw UnsupportedOperationException("Estimate unavailable") }
+    fun preset(id: String): nodellm.core.ModelPreset { throw UnsupportedOperationException("Presets unavailable") }
+    fun savePreset(id: String, preset: nodellm.core.ModelPreset) { throw UnsupportedOperationException("Presets unavailable") }
+    fun library(): Map<String, Any?>
+    /** CPU count outside the lowest-clock cluster; the preset editor warns about manual thread counts above it. Null when unknown. */
+    fun performanceCores(): Int? = null
+    fun removeOrphans(names: Set<String>): Any { throw UnsupportedOperationException("Model cleanup unavailable") }
+    fun search(query: String): Any
+    fun variants(repository: String): Any
+    fun download(repository: String, revision: String, path: String): Any
+    fun pauseDownload(): Any
+    fun resumeDownload(): Any
+    fun cancelDownload(): Any
+    fun load(id: String)
+    fun unload()
+    fun remove(id: String)
+}

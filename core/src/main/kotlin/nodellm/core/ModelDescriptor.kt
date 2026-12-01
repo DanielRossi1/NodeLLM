@@ -1,0 +1,62 @@
+package nodellm.core
+
+import java.io.File
+
+data class ModelDescriptor(val architecture: String?, val name: String?, val quantization: String,
+                           val declaredInputs: List<String>, val contextLength: Long?, val bytes: Long,
+                           val metadataSource: String = "GGUF header", val tokenizer: String? = null,
+                           val layers: Long? = null, val keyDimensions: Long? = null, val valueDimensions: Long? = null,
+                           val kvHeads: Long? = null, val slidingWindow: Long? = null, val slidingLayers: Long? = null,
+                           /** Header-derived runtime estimate only; never accepted from registry or client JSON. */
+                           @Transient val hybrid: HybridLayout? = null,
+                           /** Width of window layers when they differ from the full layers (null: same widths). */
+                           val windowKv: KvClass? = null,
+                           /** MLA: the cache keeps only the latent key, no V tensor. */
+                           val keyOnlyCache: Boolean = false,
+                           /** Weights RAM of a streamed load from the tensor table; null when the table is not readable. */
+                           val streamLayout: StreamLayout? = null) {
+    /** Why this GGUF cannot run as a chat model by itself, read from its header (never its file name), or null. */
+    val notLoadable: String? get() = if (architecture == "clip") "This file is a vision projector (mmproj), not a language model. " +
+        "It only works together with its model file and vision support, which this app does not provide yet." else null
+    /** KV cache bytes for [context] tokens, or null when the layout is unknown for this architecture or metadata. */
+    fun kvBytes(context: Int, cache: KvCacheMode = KvCacheMode.F16): Long? = runCatching {
+        require(context > 0)
+        if (architecture !in KvShapeReader.SUPPORTED) return null
+        val total = layers ?: return null; val heads = kvHeads ?: return null; val keyDim = keyDimensions ?: return null
+        if (!keyOnlyCache && valueDimensions == null) return null
+        if (hybrid == HybridLayout.UNKNOWN) return null
+        val recurrent = hybrid?.recurrentLayers ?: 0L; require(recurrent in 0..total)
+        val state = hybrid?.stateBytes ?: 0L; require(state >= 0 && (recurrent == 0L) == (state == 0L))
+        val full = KvClass(heads, keyDim, if (keyOnlyCache) null else valueDimensions)
+        val windowed = if (slidingWindow != null && slidingLayers != null && slidingLayers in 0..total - recurrent) slidingLayers else 0L
+        KvAllocation.bytes(context, cache, full, total - recurrent - windowed, windowKv ?: full, windowed, slidingWindow, state)
+    }.getOrNull()
+    companion object {
+        private val quantizations = mapOf(0 to "F32", 1 to "F16", 2 to "Q4_0", 3 to "Q4_1", 7 to "Q8_0", 8 to "Q5_0", 9 to "Q5_1",
+            10 to "Q2_K", 11 to "Q3_K_S", 12 to "Q3_K_M", 13 to "Q3_K_L", 14 to "Q4_K_S", 15 to "Q4_K_M", 16 to "Q5_K_S",
+            17 to "Q5_K_M", 18 to "Q6_K", 19 to "IQ2_XXS", 20 to "IQ2_XS", 21 to "Q2_K_S", 22 to "IQ3_XS", 32 to "BF16")
+        fun inspect(file: File): ModelDescriptor = fromMetadata(GgufMetadata.read(file), file.length())
+        /** Descriptor from any byte source (a remote header read on demand); the length is the source's total length. */
+        fun inspect(source: GgufByteSource): ModelDescriptor = fromMetadata(GgufMetadata.read(source), source.length)
+
+        /** Descriptor from parsed GGUF metadata; pure, so checks can pass synthetic metadata maps. */
+        internal fun fromMetadata(data: Map<String, Any>, bytes: Long): ModelDescriptor {
+            val architecture = data["general.architecture"] as? String
+            fun number(suffix: String) = (data["$architecture.$suffix"] as? Number)?.toLong()?.takeIf { it > 0 }
+            val inputs = buildList {
+                if ((data["vocabularySize"] as? Long ?: 0) > 0 && data["tokenizer.ggml.model"] is String) add("text")
+                if (data["clip.has_vision_encoder"] == true) add("images")
+                if (data["clip.has_audio_encoder"] == true) add("audio")
+            }
+            val fileType = (data["general.file_type"] as? Number)?.toInt()
+            val shape = KvShapeReader.read(data, architecture)
+            return ModelDescriptor(architecture, (data["general.name"] as? String)?.take(200), quantizations[fileType] ?: "GGUF type ${fileType ?: "not declared"}",
+                inputs, number("context_length"), bytes, tokenizer = data["tokenizer.ggml.model"] as? String,
+                layers = shape?.layers ?: number("block_count"), keyDimensions = shape?.full?.keyDimensions,
+                valueDimensions = shape?.full?.valueDimensions, kvHeads = shape?.full?.kvHeads,
+                slidingWindow = shape?.windowSize, slidingLayers = shape?.windowLayers, hybrid = shape?.hybrid,
+                windowKv = shape?.window, keyOnlyCache = shape?.keyOnly ?: false,
+                streamLayout = (data["tensorInfos"] as? List<*>)?.let { infos -> StreamLayout.from(infos.filterIsInstance<TensorSpan>()) })
+        }
+    }
+}

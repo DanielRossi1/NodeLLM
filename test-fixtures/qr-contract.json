@@ -1,0 +1,133 @@
+{
+ "source": "ISO/IEC 18004 tables as reproduced in the Thonky QR tutorial (thonky.com/qr-code-tutorial); values originally written from memory and NOT yet checked against an independent encoder",
+ "reedSolomon": [
+  {
+   "case": "HELLO WORLD 1-M data codewords",
+   "data": [
+    32,
+    91,
+    11,
+    120,
+    209,
+    114,
+    220,
+    77,
+    67,
+    64,
+    236,
+    17,
+    236,
+    17,
+    236,
+    17
+   ],
+   "degree": 10,
+   "ecc": [
+    196,
+    35,
+    39,
+    119,
+    235,
+    215,
+    231,
+    226,
+    93,
+    23
+   ]
+  }
+ ],
+ "formatBitsLevelM": [
+  "101010000010010",
+  "101000100100101",
+  "101111001111100",
+  "101101101001011",
+  "100010111111001",
+  "100000011001110",
+  "100111110010111",
+  "100101010100000"
+ ],
+ "versionBits": {
+  "7": "000111110010010100",
+  "8": "001000010110111100",
+  "9": "001001101010011001",
+  "10": "001010010011010011"
+ },
+ "byteCapacityLevelM": [
+  14,
+  26,
+  42,
+  62,
+  84,
+  106,
+  122,
+  152,
+  180,
+  213
+ ],
+ "payloads": [
+  {
+   "text": "https://192.0.2.61:8080",
+   "version": 2
+  },
+  {
+   "text": "https://192.0.2.61:8080/#key=00000000-0000-4000-8000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "version": 7
+  }
+ ],
+ "handoff": [
+  {
+   "hash": "#key=00000000-0000-4000-8000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "history": "ok",
+   "key": "00000000-0000-4000-8000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "cleared": true,
+   "replaceCalls": 0
+  },
+  {
+   "hash": "#key=00000000-0000-4000-8000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "history": "throws",
+   "key": "00000000-0000-4000-8000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "cleared": true,
+   "replaceCalls": 1,
+   "note": "fallback location.replace('#') replaces the entry, adds none"
+  },
+  {
+   "hash": "#key=00000000-0000-4000-8000-000000000000.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+   "history": "throws",
+   "replaceThrows": true,
+   "key": null,
+   "cleared": false,
+   "replaceCalls": 1,
+   "note": "fail closed"
+  },
+  {
+   "hash": "#key=short.x",
+   "history": "ok",
+   "key": null,
+   "cleared": true,
+   "replaceCalls": 0
+  },
+  {
+   "hash": "#key=00000000-0000-4000-8000-000000000000.AAAA%3Cscript%3E",
+   "history": "ok",
+   "key": null,
+   "cleared": true,
+   "replaceCalls": 0
+  },
+  {
+   "hash": "#other",
+   "history": "ok",
+   "key": null,
+   "cleared": true,
+   "replaceCalls": 0,
+   "untouched": true
+  },
+  {
+   "hash": "",
+   "history": "ok",
+   "key": null,
+   "cleared": true,
+   "replaceCalls": 0,
+   "untouched": true
+  }
+ ]
+}

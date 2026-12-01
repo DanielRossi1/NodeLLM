@@ -1,0 +1,34 @@
+package nodellm.android
+
+import android.content.Context
+import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
+import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.pdmodel.PDDocument
+import com.tom_roush.pdfbox.text.PDFTextStripper
+import nodellm.gateway.AttachmentLimits
+import nodellm.gateway.AttachmentPreparer
+import nodellm.gateway.DocumentRejected
+import nodellm.gateway.ExtractedText
+import java.io.File
+
+/** Android preparation: PDF text with PdfBox. Images stay unusable until a vision runtime is verified. */
+class AndroidAttachmentPreparer(context: Context) : AttachmentPreparer {
+    private val application = context.applicationContext
+    private val initialized by lazy { PDFBoxResourceLoader.init(application) }
+
+    override fun visionUnavailable() = "The active model does not accept images."
+
+    override fun pdf(file: File, limits: AttachmentLimits): ExtractedText {
+        initialized
+        val document = try { PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly()) }
+            catch (_: com.tom_roush.pdfbox.pdmodel.encryption.InvalidPasswordException) { throw DocumentRejected("The PDF is password protected.") }
+            catch (_: java.io.IOException) { throw DocumentRejected("The PDF is damaged or unreadable.") }
+        return document.use {
+            if (it.numberOfPages > limits.pages) throw DocumentRejected("The PDF exceeds ${limits.pages} pages.")
+            val text = PDFTextStripper().apply { sortByPosition = true }.getText(it).replace("\r\n", "\n").trim()
+            if (text.isEmpty()) throw DocumentRejected("The PDF has no selectable text: scanned pages are not supported.")
+            if (text.length > limits.characters) throw DocumentRejected("The PDF exceeds ${limits.characters / 1000} thousand text characters.")
+            ExtractedText(text, it.numberOfPages)
+        }
+    }
+}

@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {summarize,series,dayLabel} from '../web/activity-data.js';
+import {assessment} from '../web/model-memory.js';
+const data={throughDay:20000,fromDay:19999,buckets:[{day:19999,model:'literal<script>',source:'chat',requests:1,input:10,output:5,unknown:0,durationMs:100,firstTextMs:10,firstTextSamples:1},{day:20000,model:'other',source:'api',requests:2,input:20,output:7,unknown:1,durationMs:300,firstTextMs:30,firstTextSamples:1}]};
+const result=summarize(data);assert.equal(result.total.requests,3);assert.equal(result.total.input+result.total.output,42);assert.equal(result.total.chat,15);assert.equal(result.total.api,27);assert.equal(result.activeDays,2);assert.equal(result.models[0].name,'other');
+const daily=series(data),weekly=series(data,'weekly'),cumulative=series(data,'cumulative');assert.equal(daily.length,365);assert.equal(daily.at(-1).tokens,27);assert.equal(daily.reduce((s,x)=>s+x.tokens,0),42);assert.equal(weekly.reduce((s,x)=>s+x.tokens,0),42);assert.equal(cumulative.at(-1).tokens,42);assert.equal(dayLabel(0),'Jan 1, 1970');assert.equal(summarize({buckets:[]}).total.requests,0);
+assert.equal(assessment(null).state,'UNKNOWN');assert.equal(assessment({weightsBytes:10,ramAvailableBytes:100,estimatedBaseBytes:20}).state,'UNKNOWN');
+assert.equal(assessment({weightsBytes:10,ramAvailableBytes:100,estimatedBaseBytes:20,runtimeReserveBytes:50}).state,'LIKELY_FITS');
+assert.equal(assessment({weightsBytes:10,ramAvailableBytes:60,estimatedBaseBytes:20,runtimeReserveBytes:50}).state,'INSUFFICIENT');
+assert.equal(assessment({weightsBytes:1000,ramAvailableBytes:60}).state,'INSUFFICIENT');
+console.log('Activity and memory UI checks passed: known totals, daily/weekly/cumulative conservation, unknown and insufficient RAM');
