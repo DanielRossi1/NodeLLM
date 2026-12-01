@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 source tools/compiler-env.sh
 output_dir=build/android-model-storage-host
 mkdir -p "$output_dir"
-mapfile -t storage_sources < <(rg --files test-fixtures/android-model-storage-host -g '*.kt' | sort)
+mapfile -t storage_sources < <(find test-fixtures/android-model-storage-host -type f -name '*.kt' | sort)
 storage_sources+=(android/app/src/main/java/nodellm/android/AndroidModelRepository.kt)
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelStorage.kt)
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelSelection.kt)
