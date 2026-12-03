@@ -32,10 +32,13 @@ fun main(args: Array<String>) {
         val first = register(node, "00000000-0000-4000-8000-000000000011", "First")
         val second = register(node, "00000000-0000-4000-8000-000000000012", "Second")
         node.modelStorage.load(first.id)
+        expect(node.backend.parallelRequested == 1, "a load applies the default of one parallel request")
+        node.preferences.values["parallel-requests"] = 9 // out of range: read back clamped to the maximum
         node.preferences.refusedRememberedWrites = 1
         val message = runCatching { node.modelStorage.load(second.id) }.exceptionOrNull()?.message.orEmpty()
         expect(message.contains("previous model was restored"), "message after refused save: $message")
         expect(node.backend.loadedFile?.name == first.fileName, "previous model not loaded again: ${node.backend.loadedFile}")
+        expect(node.backend.parallelRequested == nodellm.core.ParallelSlots.MAXIMUM, "every load asks for the saved parallel requests")
         expect(node.preferences.getString("model-file", null) == first.fileName, "stored choice still names the failed model")
         expect(node.preferences.getString("model-name", null) == first.displayName, "stored name still names the failed model")
         expect(node.remembered.fileName() == first.fileName, "remembered model still names the failed model")

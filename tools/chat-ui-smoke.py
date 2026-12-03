@@ -29,6 +29,12 @@ try:
     report.update(page.evaluate(f'__chatUiSmoke({json.dumps(args.model_id)},{json.dumps(args.python)})'))
     report['passed'] = report['recallPassed'] and report['modelToolSandboxAnswer'] and report['latestRequestRetainsInterveningPlainTurn']
 except Exception as error:
+    # The page-side finally restores the profile only after the pending run ends: stop it and wait for that
+    # restore instead of leaving the user's preferences overridden behind a timed-out evaluate.
+    page.evaluate("(()=>{const s=document.querySelector('#stop-generation');if(s&&!s.hidden)s.click();})()")
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline and not page.evaluate('!!window.__chatUiReport?.originalProfileRestored'):
+        time.sleep(2)
     report.update(page.evaluate('window.__chatUiReport || {}'))
     report['error'] = str(error)
 finally:

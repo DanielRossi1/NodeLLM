@@ -73,6 +73,13 @@ class NativeBackend {
         loadedFile = file
     }
     fun close() { closes++ }
+    /** Requested parallel lanes of the last load (docs/continuous-batching.md); the fixture plans nothing. */
+    var parallelRequested: Int? = null
+    fun enableParallel(requested: Int, available: Long?) { parallelRequested = requested }
+}
+/** Same contract as the Android ParallelRequestsSetting, on the fixture preferences. */
+object ParallelRequestsSetting {
+    fun read(preferences: FixturePreferences): Int = preferences.getInt("parallel-requests", 1).coerceIn(1, nodellm.core.ParallelSlots.MAXIMUM)
 }
 class FixtureTuning {
     fun tunedThreads(id: String): nodellm.core.ThreadSettings? = null

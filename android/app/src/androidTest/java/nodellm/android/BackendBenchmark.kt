@@ -15,7 +15,7 @@ object BackendBenchmark {
             val backend = NativeBackend()
             try {
                 val loadStart = SystemClock.elapsedRealtimeNanos()
-                backend.load(file, "benchmark", 512, threads)
+                backend.load(file, "benchmark", 2048, threads) // the default system prompt alone is about 500 tokens
                 val loadMs = (SystemClock.elapsedRealtimeNanos() - loadStart) / 1e6
                 val samples = mutableListOf<Map<String, Any>>()
                 val outputs = mutableListOf<String>()
@@ -59,7 +59,7 @@ object BackendBenchmark {
                     "output" to reference, "repeatableGreedy" to true, "cancelIsolation" to true, "errorIsolation" to true)
             } finally { backend.close() }
         }
-        return mapOf("context" to 512, "maximumTokens" to 32, "temperature" to 0.0, "topP" to 0.9,
+        return mapOf("context" to 2048, "maximumTokens" to 32, "temperature" to 0.0, "topP" to 0.9,
             "prompt" to prompt.single().content, "configurations" to configurations,
             "status" to File("/proc/self/status").readLines().filter { it.startsWith("VmHWM:") || it.startsWith("VmRSS:") },
             "battery" to read("/sys/class/power_supply/battery/temp"),

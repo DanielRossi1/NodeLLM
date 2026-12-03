@@ -1,0 +1,120 @@
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -1206,6 +1206,12 @@
+     const void * wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
+     const size_t row_size = ggml_row_size(vec_dot_type, ne10);
+ 
++    // NodeLLM attention: F16 K/V rows shared by the GQA query heads of one K/V head are loaded once (bit-exact).
++    if (num_rows_per_vec_dot == 1 && (src1_cont || src1->type != vec_dot_type) &&
++        ggml_mul_mat_f16_grouped(dst, wdata, row_size, ir0_start, ir0_end, ir1_start, ir1_end)) {
++        return;
++    }
++
+     assert(ne12 % ne02 == 0);
+     assert(ne13 % ne03 == 0);
+ 
+--- a/ggml/src/ggml-cpu/vec.cpp
++++ b/ggml/src/ggml-cpu/vec.cpp
+@@ -1,4 +1,5 @@
+ #include "vec.h"
++#include <algorithm>
+ 
+ #include <cassert>
+ 
+@@ -261,6 +262,82 @@
+     *s = sumf;
+ }
+ 
++// NodeLLM attention: nc <= GGML_F16_COLS_MAX dot products that share the x row (GQA query heads of one K/V head). Each
++// dot keeps the exact operation order of ggml_vec_dot_f16 (same accumulators, same reduction, same leftovers), so the
++// result is bit-identical to nc separate calls while x is loaded once. Returns false when no generic SIMD path exists.
++#if defined(GGML_SIMD) && !defined(__ARM_FEATURE_SVE) && !defined(__riscv_v_intrinsic)
++template <int NC>
++static void ggml_vec_dot_f16_cols_n(int n, float * const * s, const ggml_fp16_t * x, const ggml_fp16_t * const * y) {
++    const int np = (n & ~(GGML_F16_DOT_STEP - 1));
++    GGML_F16_DOT_VEC sum[NC][GGML_F16_DOT_ARR];
++    for (int c = 0; c < NC; c++) for (int j = 0; j < GGML_F16_DOT_ARR; j++) sum[c][j] = GGML_F16_DOT_VEC_ZERO;
++    for (int i = 0; i < np; i += GGML_F16_DOT_STEP) {
++        for (int j = 0; j < GGML_F16_DOT_ARR; j++) {
++            const GGML_F16_DOT_VEC ax = GGML_F16_DOT_VEC_LOAD(x + i + j*GGML_F16_DOT_EPR, j);
++            for (int c = 0; c < NC; c++) {
++                const GGML_F16_DOT_VEC ay = GGML_F16_DOT_VEC_LOAD(y[c] + i + j*GGML_F16_DOT_EPR, j);
++                sum[c][j] = GGML_F16_DOT_VEC_FMA(sum[c][j], ax, ay);
++            }
++        }
++    }
++    for (int c = 0; c < NC; c++) {
++        ggml_float sumf = 0.0;
++        GGML_F16_DOT_VEC_REDUCE(sumf, sum[c]);
++        for (int i = np; i < n; ++i) {
++            sumf += (ggml_float)(GGML_CPU_FP16_TO_FP32(x[i])*GGML_CPU_FP16_TO_FP32(y[c][i]));
++        }
++        *s[c] = sumf;
++    }
++}
++bool ggml_vec_dot_f16_cols(int n, int nc, float * const * s, const ggml_fp16_t * x, const ggml_fp16_t * const * y) {
++    switch (nc) {
++        case 1: ggml_vec_dot_f16_cols_n<1>(n, s, x, y); return true;
++        case 2: ggml_vec_dot_f16_cols_n<2>(n, s, x, y); return true;
++        case 3: ggml_vec_dot_f16_cols_n<3>(n, s, x, y); return true;
++        case 4: ggml_vec_dot_f16_cols_n<4>(n, s, x, y); return true;
++        case 5: ggml_vec_dot_f16_cols_n<5>(n, s, x, y); return true;
++        default: return false;
++    }
++}
++#else
++bool ggml_vec_dot_f16_cols(int, int, float * const *, const ggml_fp16_t *, const ggml_fp16_t * const *) { return false; }
++#endif
++
++bool ggml_mul_mat_f16_grouped(const struct ggml_tensor * dst, const void * wdata, size_t row_size,
++                              int64_t ir0_start, int64_t ir0_end, int64_t ir1_start, int64_t ir1_end) {
++    const struct ggml_tensor * src0 = dst->src[0];
++    const int64_t ne1 = dst->ne[1], ne12 = dst->src[1]->ne[2], ne02 = src0->ne[2], ne03 = src0->ne[3];
++    const int64_t r2 = ne12 / ne02, r3 = dst->src[1]->ne[3] / ne03;
++    if (src0->type != GGML_TYPE_F16 || r2 < 2) {
++        return false;
++    }
++    for (int64_t ir1 = ir1_start; ir1 < ir1_end;) {
++        const int64_t i13 = ir1 / (ne12 * ne1);
++        const int64_t i02 = ((ir1 - i13 * ne12 * ne1) / ne1) / r2;
++        const int64_t group_end = ne1 * (i02 * r2 + r2 + ne12 * i13);   // columns of this K/V head are consecutive
++        const int nc = (int) std::min<int64_t>(GGML_F16_COLS_MAX, std::min(ir1_end, group_end) - ir1);
++        const ggml_fp16_t * ycol[GGML_F16_COLS_MAX];
++        float * dcol[GGML_F16_COLS_MAX];
++        for (int c = 0; c < nc; c++) {
++            const int64_t k13 = (ir1 + c) / (ne12 * ne1);
++            const int64_t k12 = ((ir1 + c) - k13 * ne12 * ne1) / ne1;
++            const int64_t k11 = (ir1 + c) - k13 * ne12 * ne1 - k12 * ne1;
++            ycol[c] = (const ggml_fp16_t *) ((const char *) wdata + (ir1 + c) * row_size);
++            dcol[c] = (float *) ((char *) dst->data + k11 * dst->nb[1] + k12 * dst->nb[2] + k13 * dst->nb[3]);
++        }
++        const char * rows = (const char *) src0->data + i02 * src0->nb[2] + (i13 / r3) * src0->nb[3];
++        for (int64_t ir0 = ir0_start; ir0 < ir0_end; ir0++) {
++            float * outs[GGML_F16_COLS_MAX];
++            for (int c = 0; c < nc; c++) outs[c] = dcol[c] + ir0;
++            if (!ggml_vec_dot_f16_cols((int) src0->ne[0], nc, outs, (const ggml_fp16_t *) (rows + ir0 * src0->nb[1]), ycol)) {
++                return false;
++            }
++        }
++        ir1 += nc;
++    }
++    return true;
++}
++
+ void ggml_vec_dot_f16(int n, float * GGML_RESTRICT s, size_t bs, ggml_fp16_t * GGML_RESTRICT x, size_t bx, ggml_fp16_t * GGML_RESTRICT y, size_t by, int nrc) {
+     assert(nrc == 1);
+     GGML_UNUSED(nrc);
+--- a/ggml/src/ggml-cpu/vec.h
++++ b/ggml/src/ggml-cpu/vec.h
+@@ -71,6 +71,11 @@
+ void ggml_vec_dot_f32(int n, float * GGML_RESTRICT s, size_t bs, const float * GGML_RESTRICT x, size_t bx, const float * GGML_RESTRICT y, size_t by, int nrc);
+ void ggml_vec_dot_bf16(int n, float * GGML_RESTRICT s, size_t bs, ggml_bf16_t * GGML_RESTRICT x, size_t bx, ggml_bf16_t * GGML_RESTRICT y, size_t by, int nrc);
+ void ggml_vec_dot_f16(int n, float * GGML_RESTRICT s, size_t bs, ggml_fp16_t * GGML_RESTRICT x, size_t bx, ggml_fp16_t * GGML_RESTRICT y, size_t by, int nrc);
++#define GGML_F16_COLS_MAX 5
++bool ggml_vec_dot_f16_cols(int n, int nc, float * const * s, const ggml_fp16_t * x, const ggml_fp16_t * const * y);
++// F16 x F16 mul_mat rows [ir0_start, ir0_end) x columns [ir1_start, ir1_end) with src1 converted at wdata; false = not handled.
++bool ggml_mul_mat_f16_grouped(const struct ggml_tensor * dst, const void * wdata, size_t row_size,
++                              int64_t ir0_start, int64_t ir0_end, int64_t ir1_start, int64_t ir1_end);
+ 
+ void ggml_vec_silu_f32(const int n, float * y, const float * x);
+ ggml_float ggml_vec_cvar_f32(const int n, float * y, const float * x, const float mean); //it will also center y ( y = y - mean )

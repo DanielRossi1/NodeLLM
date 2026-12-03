@@ -19,13 +19,14 @@ globalThis.__chatUiSmoke = async (modelId,python=false) => {
     return originalPost.call(this,data,...args);
   };
   const approvalTimer=setInterval(()=>{const button=document.querySelector('[data-tool-approval="true"]');if(button && !button.disabled && /7319|7320/.test(button.closest('.message')?.querySelector('.tool-body pre')?.textContent||''))button.click();},100);
-  const tool=()=>document.querySelector('[data-tool="code.execute"]');
+  const tool=()=>document.querySelector('[data-tool="code.run"]');
   async function send(text,enabled){
     if(enabled && tool().disabled)throw Error('Code option is disabled despite verified model capability');
     if((tool().getAttribute('aria-pressed')==='true')!==enabled)tool().click();
     const input=document.querySelector('#prompt');input.value=text;
     await document.querySelector('#composer').onsubmit({preventDefault(){}});
-    if(observed.at(-1)?.path!==(enabled ? '/api/conversations/runs' : '/api/jobs'))throw Error('The selected tool mode did not reach the conversation endpoint');
+    // Always-on tools (skills, chat search, questions) also send plain turns as runs; only Code requires the runs endpoint.
+    if(enabled && observed.at(-1)?.path!=='/api/conversations/runs')throw Error('The selected tool mode did not reach the conversation endpoint');
     const answers=[...document.querySelectorAll('#messages > .assistant .answer')];
     const errors=[...document.querySelectorAll('#messages > .error')].map(row=>row.textContent);
     const answer=answers.at(-1)?.textContent || '';
@@ -48,8 +49,9 @@ globalThis.__chatUiSmoke = async (modelId,python=false) => {
     const last=observed.at(-1), runs=[];
     for(const runId of runIds)runs.push(await request('GET',`/api/conversations/runs/${runId}`));
     return Object.assign(report,{runs,recallPassed:/Iris/i.test(recalled)&&/Roma/i.test(recalled),calculationPassed:calculated.includes('7320'),
-      modelToolSandboxAnswer:runs.some(run=>run.events.some(event=>event.type==='tool_end' && event.data.tool===(python?'python.execute':'code.execute') && event.data.result.output.includes('7320')))&&calculated.includes('7320'),
-      latestRequestRetainsInterveningPlainTurn:last?.body.messages.some(message=>message.content.includes('7319')) && !last.body.previousRun,
+      modelToolSandboxAnswer:runs.some(run=>run.events.some(event=>event.type==='tool_end' && (python?['python.execute','code.run']:['code.execute','code.run']).includes(event.data.tool) && event.data.result.output.includes('7320')))&&calculated.includes('7320'),
+      // Plain turns are runs too: a continued run keeps the intervening turn in its server-side transcript.
+      latestRequestRetainsInterveningPlainTurn:(last?.body.messages.some(message=>message.content.includes('7319')) && !last.body.previousRun) || (!!last?.body.previousRun && !!runs.at(-1)?.transcript?.some(message=>String(message.content).includes('7319'))),
       fixtureOnly:true});
   } finally {
     if(!document.querySelector('#stop-generation').hidden)document.querySelector('#stop-generation').click();

@@ -1,0 +1,86 @@
+# Patch: short-batch repack matmul (llama.cpp 8bb3cf0, NodeLLM). A 2-3 row tail of src1 is quantized as one padded
+# 4-row block and multiplied with one gemm instead of one gemv per row, so the weights are read once. SM-A528B,
+# Qwen3.5-2B Q4_K_M: 2-token batch 136 -> 99 ms, 3-token ~130 -> 102 ms (single token 92 ms). Used by speculative
+# verification and any short batch.
+# Update (x10 overhead track): 6-7 row batches use one padded 8-row gemm instead of a 4-row gemm plus a padded 4-row
+# gemm (weights read once). Bit-exactness checked with ops-invariance and logits-invariance-llama.
+diff --color -ruN a/ggml/src/ggml-cpu/repack.cpp b/ggml/src/ggml-cpu/repack.cpp
+--- a/ggml/src/ggml-cpu/repack.cpp	2026-12-03 02:13:51.335730327 +0100
++++ b/ggml/src/ggml-cpu/repack.cpp	2026-12-03 02:13:51.336730309 +0100
+@@ -12,7 +12,9 @@
+ #include "arch-fallback.h"
+ 
+ #include <cmath>
++#include <algorithm>
+ #include <cstring>
++#include <vector>
+ #include <cassert>
+ #include <cstdio>  // for GGML_ASSERT
+ 
+@@ -4560,6 +4562,7 @@
+             case GGML_OP_MUL_MAT:
+                 {
+                     size = ggml_row_size(PARAM_TYPE, ggml_nelements(op->src[1]));
++                    size += 3 * ggml_row_size(PARAM_TYPE, op->src[1]->ne[0]);  // NodeLLM: padded 2-3 row tail
+                     return true;
+                 }
+             case GGML_OP_MUL_MAT_ID:
+@@ -4634,12 +4637,38 @@
+ 
+         GGML_ASSERT(src1_ptr + src1_col_stride * nrows <= (const char *) params->wdata + params->wsize);
+ 
++        // NodeLLM: 6-7 rows are the 4-row block plus a padded 4-row block (forward_mul_mat): one 8-row gemm reads the
++        // weights once (4 + 4 would read them twice); the padded rows are computed and dropped. Row results do not
++        // depend on the tile width, so every output stays bit-identical to the gemv/4-row paths.
++        if (ne12 == 1 && (nrows == 6 || nrows == 7)) {
++            thread_local std::vector<float> wide;
++            wide.resize(8 * ncols);
++            gemm<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(ne00, wide.data(), ncols, src0_ptr + src0_start * nb01,
++                                                             src1_ptr, 8, ncols);
++            for (int64_t t = 0; t < nrows; t++) {
++                memcpy((float *) (dst_ptr + t * nb1) + src0_start, wide.data() + t * ncols, ncols * sizeof(float));
++            }
++            return;
++        }
+         // If there are more than three rows in src1, use gemm; otherwise, use gemv.
+         if (nrows > 3) {
+             gemm<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(ne00, (float *) (dst_ptr) + src0_start, nb1 / nb0,
+                                                              src0_ptr + src0_start * nb01, src1_ptr,
+                                                              nrows - (nrows % 4), ncols);
+         }
++        // NodeLLM: a 2-3 row tail was quantized as one padded 4-row block (forward_mul_mat); one gemm reads the
++        // weights once instead of one gemv per row, so short batches (speculative verification) cost about one token.
++        const int64_t tail = nrows % 4;
++        if (ne12 == 1 && tail >= 2) {
++            thread_local std::vector<float> padded;
++            padded.resize(4 * ncols);
++            gemm<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(ne00, padded.data(), ncols, src0_ptr + src0_start * nb01,
++                                                             src1_ptr + src1_col_stride * (nrows - tail), 4, ncols);
++            for (int64_t t = 0; t < tail; t++) {
++                memcpy((float *) (dst_ptr + (nrows - tail + t) * nb1) + src0_start, padded.data() + t * ncols, ncols * sizeof(float));
++            }
++            return;
++        }
+         for (int iter = nrows - (nrows % 4); iter < nrows; iter++) {
+             gemv<BLOC_TYPE, INTER_SIZE, NB_COLS, PARAM_TYPE>(ne00, (float *) (dst_ptr + (iter * nb1)) + src0_start,
+                                                              ne01, src0_ptr + src0_start * nb01,
+@@ -4700,6 +4729,19 @@
+             }
+ 
+             const int64_t i11_processed = ne11 - ne11 % 4;
++            if (ne12 == 1 && ne11 % 4 >= 2) {
++                // NodeLLM: pad the 2-3 row tail to a 4-row block (last row repeated); see forward_mul_mat_one_chunk.
++                if (ith == 0) {
++                    thread_local std::vector<float> rows;
++                    rows.resize(4 * ne10);
++                    for (int64_t r = 0; r < 4; r++) {
++                        const int64_t src_row = std::min<int64_t>(i11_processed + r, ne11 - 1);
++                        memcpy(rows.data() + r * ne10, data_ptr + src_row * nb11, ne10 * sizeof(float));
++                    }
++                    ggml_quantize_mat_t<INTER_SIZE, PARAM_TYPE>(rows.data(), (void *) (wdata_ptr + i11_processed * nbw1), 4, ne10);
++                }
++                continue;
++            }
+             for (int64_t i11 = i11_processed + ith; i11 < ne11; i11 += nth) {
+                 from_float((float *) (data_ptr + i11 * nb11), (void *) (wdata_ptr + i11 * nbw1), ne10);
+             }

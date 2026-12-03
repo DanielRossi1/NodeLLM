@@ -15,7 +15,7 @@ struct Decision {
 
 /** Load-time information worth showing; everything else at INFO (and all DEBUG/CONT lines) is dropped. */
 inline bool informative(const std::string &text) {
-    static const char *const needles[] = {"buffer size", "n_batch", "n_ubatch", "n_ctx", "n_threads", "backend", "mmap", "repack", "KV"};
+    static const char *const needles[] = {"buffer size", "n_batch", "n_ubatch", "n_ctx", "n_threads", "backend", "mmap", "repack", "KV", "two-pass"};
     for (const char *needle : needles)
         if (text.find(needle) != std::string::npos) return true;
     return false;

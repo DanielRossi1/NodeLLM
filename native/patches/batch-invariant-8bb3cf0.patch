@@ -1,0 +1,137 @@
+# Patch: batch-invariant CPU ops (llama.cpp 8bb3cf0, NodeLLM). A row of a short batch (up to GGML_CPU_INVARIANT_ROWS
+# = 64 rows) gets bit-identical results to the same row computed alone, so speculative verification is lossless
+# against plain greedy decoding: Q6_K 8x4 repack gemm rounds like the gemv (no fused multiply-add), tinyBLAS
+# (llamafile) and the x86 tiled K-quant matmul only above 64 rows, flash attention without split-KV / tiling up to
+# 64 queries. SM-A528B, Qwen3.5-2B Q4_K_M: logits of widths 1..32 bit-identical to single-token decode (31 of 32
+# widths differed before). The two-pass head keeps its own row cap: set LLAMA_TWO_PASS_MAX_ROWS >= the verify width.
+--- a/ggml/src/ggml-cpu/arch/arm/repack.cpp
++++ b/ggml/src/ggml-cpu/arch/arm/repack.cpp
+@@ -4842,8 +4842,13 @@
+                     const int32x4_t acc_0123 = acc_s32[idx0];
+                     const int32x4_t acc_4567 = acc_s32[idx1];
+ 
+-                    acc_f32[idx0] = vmlaq_f32(acc_f32[idx0], vcvtq_f32_s32(acc_0123), sbd_scale_0123[row]);
+-                    acc_f32[idx1] = vmlaq_f32(acc_f32[idx1], vcvtq_f32_s32(acc_4567), sbd_scale_4567[row]);
++                    // NodeLLM batch invariance: multiply, then add, in separate statements exactly like
++                    // ggml_gemv_q6_K_8x4_q8_K. vmlaq_f32 may be contracted into one fused FMLA (one rounding)
++                    // while the gemv rounds twice, so a row would differ in a batch and alone.
++                    const float32x4_t w_0123 = vmulq_f32(vcvtq_f32_s32(acc_0123), sbd_scale_0123[row]);
++                    const float32x4_t w_4567 = vmulq_f32(vcvtq_f32_s32(acc_4567), sbd_scale_4567[row]);
++                    acc_f32[idx0] = vaddq_f32(acc_f32[idx0], w_0123);
++                    acc_f32[idx1] = vaddq_f32(acc_f32[idx1], w_4567);
+                 }
+             }  // for b
+ 
+--- a/ggml/src/ggml-cpu/arch/x86/repack.cpp
++++ b/ggml/src/ggml-cpu/arch/x86/repack.cpp
+@@ -1527,8 +1527,6 @@
+                 const __m256 col_scale_f32 = GGML_F32Cx8_REARRANGE_LOAD(b_ptr[b].d, deltamask);
+                 const __m256 col_dmin_f32 = GGML_F32Cx8_LOAD(b_ptr[b].dmin);
+ 
+-                __m256i iacc_b = _mm256_setzero_si256();
+-                __m256i iacc_min_b = _mm256_setzero_si256();
+ 
+                 const __m256i q8sums = _mm256_loadu_si256((const __m256i * )(a_ptr[b].bsums));
+                 __m256i q8s = _mm256_castsi128_si256(_mm_hadd_epi16(_mm256_castsi256_si128(q8sums), _mm256_extracti128_si256(q8sums, 1)));
+@@ -1659,15 +1657,12 @@
+                     __m256i iacc_min_sb = _mm256_madd_epi16(q8s_sb, mins_01);
+                     q8s = _mm256_bsrli_epi128(q8s, 4);
+ 
+-                    // Accumulate for the complete block
+-                    iacc_b = _mm256_add_epi32(iacc_b, iacc_sb);
+-                    iacc_min_b = _mm256_add_epi32(iacc_min_b, iacc_min_sb);
++                    // NodeLLM batch invariance: one float multiply-add per pair of sub-blocks, as in
++                    // ggml_gemm_q4_K_8x8_q8_K, so a row rounds the same alone (gemv) and in a batch (gemm).
++                    acc_row = _mm256_fmadd_ps(_mm256_cvtepi32_ps(iacc_sb), _mm256_mul_ps(col_scale_f32, row_scale_f32), acc_row);
++                    acc_min_rows = _mm256_fmadd_ps(_mm256_cvtepi32_ps(iacc_min_sb), _mm256_mul_ps(col_dmin_f32, row_scale_f32), acc_min_rows);
+                 }
+ 
+-                // Multiply-Add with scale values for the complete super block
+-                acc_row = _mm256_fmadd_ps(_mm256_cvtepi32_ps(iacc_b), _mm256_mul_ps(col_scale_f32, row_scale_f32), acc_row);
+-                acc_min_rows = _mm256_fmadd_ps(_mm256_cvtepi32_ps(iacc_min_b), _mm256_mul_ps(col_dmin_f32, row_scale_f32), acc_min_rows);
+-
+             }
+ 
+             // Accumulated output values permuted so as to be stored in appropriate order post accumulation
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -1266,7 +1266,8 @@
+     }
+ 
+     // If tiled is supported, it will execute the full op here and we return
+-    if (ggml_compute_forward_mul_mat_tiled(params, dst)) {
++    // NodeLLM batch invariance: the tiled K-quant kernels (x86, >= 8 rows) round differently from vec_dot.
++    if (dst->src[1]->ne[1] > GGML_CPU_INVARIANT_ROWS && ggml_compute_forward_mul_mat_tiled(params, dst)) {
+         return;
+     }
+ 
+@@ -1305,7 +1306,10 @@
+ 
+     const bool src1_cont = ggml_is_contiguous(src1);
+ 
+-    if (!params->use_ref && src1_cont) {
++    // NodeLLM batch invariance: tinyBLAS takes over only above a row count (ARM: F32 n >= 4, F16 n >= 8) and
++    // accumulates in another order than vec_dot, so a row of a short batch would differ from the same row alone.
++    // Batches up to GGML_CPU_INVARIANT_ROWS rows (speculative verification, single-token decode) stay on vec_dot.
++    if (!params->use_ref && src1_cont && ne11 > GGML_CPU_INVARIANT_ROWS) {
+         for (int64_t i13 = 0; i13 < ne13; i13++)
+             for (int64_t i12 = 0; i12 < ne12; i12++)
+                 if (!llamafile_sgemm(params,
+@@ -1384,7 +1388,7 @@
+     ggml_barrier(params->threadpool);
+ 
+ #if GGML_USE_LLAMAFILE
+-    if (!params->use_ref && src1->type != vec_dot_type) {
++    if (!params->use_ref && src1->type != vec_dot_type && ne11 > GGML_CPU_INVARIANT_ROWS) {
+         const void* wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
+         const size_t row_size = ggml_row_size(vec_dot_type, ne10);
+ 
+@@ -1676,7 +1680,8 @@
+         }
+ 
+         // tiled takes over if profitable for this expert (see tiled.h)
+-        if (ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {
++        if (src1->ne[2] > GGML_CPU_INVARIANT_ROWS &&  // NodeLLM batch invariance, as in ggml_compute_forward_mul_mat
++            ggml_compute_forward_mul_mat_id_tiled(params, dst, cur_a, cne1, (const int32_t *) &MMID_MATRIX_ROW(cur_a, 0), tiled_scratch)) {
+             continue;
+         }
+ 
+--- a/ggml/src/ggml-cpu/ggml-cpu-impl.h
++++ b/ggml/src/ggml-cpu/ggml-cpu-impl.h
+@@ -1,5 +1,12 @@
+ #pragma once
+ 
++// NodeLLM batch invariance: ops whose result for a row could depend on how many rows share the op (tinyBLAS
++// thresholds, flash attention split-KV / tiling) keep the single-row arithmetic for batches up to this many rows,
++// so a token's logits are bit-identical whether it is decoded alone or inside a speculative verification batch.
++#ifndef GGML_CPU_INVARIANT_ROWS
++#define GGML_CPU_INVARIANT_ROWS 64
++#endif
++
+ // GGML CPU internal header
+ 
+ #include "ggml.h"
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -9486,7 +9486,11 @@
+     const bool use_ref = params->use_ref;
+ 
+     const bool kv_is_f32_or_f16 = (k->type == GGML_TYPE_F32 || k->type == GGML_TYPE_F16);
+-    const bool use_split_kv_path = !use_ref && (neq1 == 1 && neq3 == 1) && kv_is_f32_or_f16 && (k->type == v->type) && q->type == GGML_TYPE_F32 && nek1 >= 512;
++    // NodeLLM batch invariance: a query row must take the same path alone and in a short batch. The split-KV
++    // path (one query, KV chunked per thread, partials merged) and the tiled path (>= Q_TILE_SZ queries) round
++    // differently from the sequential one, so batches up to GGML_CPU_INVARIANT_ROWS queries use only the latter.
++    const bool invariant_rows = neq1 <= GGML_CPU_INVARIANT_ROWS;
++    const bool use_split_kv_path = !use_ref && !invariant_rows && (neq1 == 1 && neq3 == 1) && kv_is_f32_or_f16 && (k->type == v->type) && q->type == GGML_TYPE_F32 && nek1 >= 512;
+ 
+     if (use_split_kv_path) {
+         const int64_t chunk_size = (nek1 + nth - 1) / nth;
+@@ -9543,7 +9547,7 @@
+         const int64_t dr = (nr + nchunk - 1) / nchunk;
+ 
+         static constexpr int64_t Q_TILE_SZ  = ggml_fa_tile_config::Q;
+-        bool use_tiled = !use_ref &&
++        bool use_tiled = !use_ref && !invariant_rows &&
+                                (q->type == GGML_TYPE_F32 &&
+                                 kv_is_f32_or_f16 &&
+                                 k->type == v->type &&

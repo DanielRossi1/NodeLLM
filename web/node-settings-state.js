@@ -22,7 +22,7 @@ export function bind() {
   document.querySelectorAll('[data-node-section]').forEach(button => button.onclick = () => { section = button.dataset.nodeSection; show(); });
   show();
   const cleanupSkills = skills.bind(), cleanupApprovals = approvals.bind(), cleanupMcp = mcp.bind(client);
-  for (const [form, inputs] of [['port-form', ['node-port']], ['model-limit-form', ['node-model-limit']]])
+  for (const [form, inputs] of [['port-form', ['node-port']], ['model-limit-form', ['node-model-limit']], ['parallel-form', ['node-parallel']]])
     inputs.forEach(id => field(id).addEventListener('input', () => dirty.add(form)));
 
   async function send(method, path, body, done) {
@@ -40,6 +40,7 @@ export function bind() {
   };
   submit('port-form', '/api/admin/port', () => ({ port: Number(field('node-port').value) }), 'Port saved. It will be used the next time the service starts.');
   submit('model-limit-form', '/api/admin/model-limit', () => ({ maximumBytes:Number(field('node-model-limit').value) * 2**20 }), 'Limit saved.');
+  submit('parallel-form', '/api/admin/parallel', () => ({ parallelRequests: Number(field('node-parallel').value) }), 'Saved. A loaded model reloads with the new lanes.');
   field('hub-form').onsubmit = async event => { event.preventDefault(); const secret = field('node-hub-key').value.trim(); if (!secret) { status('Paste a token before saving it.'); return; } if (await send('PUT','/api/admin/huggingface-key',{secret},'Token saved.')) field('node-hub-key').value = ''; };
   field('node-battery').onclick = () => send('POST','/api/admin/node/background',{},'Android asks you to confirm. The state updates when you come back.');
   field('node-hub-remove').onclick = () => { if (window.confirm('Remove the Hugging Face token?')) send('PUT','/api/admin/huggingface-key',{secret:''},'Token removed.'); };
@@ -68,6 +69,10 @@ export function bind() {
       : 'Applied the next time the service starts. The node never chooses a random port.';
     if (!dirty.has('port-form')) field('node-port').value = state.port;
     if (!dirty.has('model-limit-form')) field('node-model-limit').value = state.maximumModelBytes / 2**20;
+    if (!dirty.has('parallel-form')) field('node-parallel').value = state.parallelRequests ?? 1;
+    field('node-parallel-note').textContent = state.parallelReason || (state.parallelLanes > 1
+      ? `${state.parallelLanes} client requests are answered together; the phone keeps its own lane and never waits for them to finish.`
+      : 'Client requests answered together. 1 answers one request at a time.');
     field('node-hub-state').textContent = state.huggingFaceConfigured ? 'Token encrypted on the phone. Paste a new token to replace it.' : 'Optional for public models; required for private or gated repositories.';
     field('node-hub-remove').disabled = !state.huggingFaceConfigured;
     field('node-search-state').textContent = state.searchConfigured ? 'Key configured and encrypted on the phone. Paste a new key to replace it.' : 'DuckDuckGo search is available without a key. Add a Brave key to use Brave Search instead.';

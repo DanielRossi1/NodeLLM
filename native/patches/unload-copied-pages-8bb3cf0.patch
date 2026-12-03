@@ -1,0 +1,83 @@
+# Patch: release copied mmap pages (llama.cpp 8bb3cf0). After a tensor is copied out of the file mapping
+# (CPU repack or a device buffer), madvise(MADV_DONTNEED) its file pages so weights are not resident twice.
+# Measured on SM-A528B, Qwen3.5-2B Q4_K_M CPU: the whole 1.24 GB mapping stayed resident next to the repacked copy.
+# Applied after stream-load by tools/llama-source.sh (sorted by name); the pinned .tools/llama.cpp is never edited.
+--- a/src/llama-mmap.cpp
++++ b/src/llama-mmap.cpp
+@@ -540,6 +540,17 @@
+         }
+     }
+ 
++    void release_fragment(size_t first, size_t last) {
++        int page_size = sysconf(_SC_PAGESIZE);
++        align_range(&first, &last, page_size);
++        if (last <= first) {
++            return;
++        }
++        if (madvise((uint8_t *) addr + first, last - first, MADV_DONTNEED)) {
++            LLAMA_LOG_WARN("warning: madvise(MADV_DONTNEED) failed: %s\n", strerror(errno));
++        }
++    }
++
+     void unmap_fragment(size_t first, size_t last) {
+         int page_size = sysconf(_SC_PAGESIZE);
+         align_range(&first, &last, page_size);
+@@ -640,6 +651,11 @@
+         GGML_UNUSED(last);
+     }
+ 
++    void release_fragment(size_t first, size_t last) {
++        GGML_UNUSED(first);
++        GGML_UNUSED(last);
++    }
++
+     ~impl() {
+         if (hMapping) {
+             if (addr) {
+@@ -670,6 +686,11 @@
+ 
+         throw std::runtime_error("mmap not supported");
+     }
++
++    void release_fragment(size_t first, size_t last) {
++        GGML_UNUSED(first);
++        GGML_UNUSED(last);
++    }
+ #endif
+ 
+     void * addr;
+@@ -684,6 +705,7 @@
+ void * llama_mmap::addr() const { return pimpl->addr; }
+ 
+ void llama_mmap::unmap_fragment(size_t first, size_t last) { pimpl->unmap_fragment(first, last); }
++void llama_mmap::release_fragment(size_t first, size_t last) { pimpl->release_fragment(first, last); }
+ 
+ #if defined(_POSIX_MEMLOCK_RANGE) || defined(_WIN32)
+ const bool llama_mmap::SUPPORTED  = true;
+--- a/src/llama-mmap.h
++++ b/src/llama-mmap.h
+@@ -57,6 +57,9 @@
+     void * addr() const;
+ 
+     void unmap_fragment(size_t first, size_t last);
++    // Drops this process's resident pages of [first, last) (page-aligned interior) without unmapping them;
++    // later reads fault the data back from the file. Used after a tensor was copied out of the mapping.
++    void release_fragment(size_t first, size_t last);
+ 
+     static const bool SUPPORTED;
+ 
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1683,6 +1683,12 @@
+                 mmap_used.second = std::max(mmap_used.second, weight->offs + n_size);
+             } else {
+                 ggml_backend_tensor_set(cur, data, 0, n_size);
++                // The tensor now lives in its own buffer (e.g. CPU repack or a device): its file pages are
++                // no longer needed, but tensors still read from the mapping keep the whole range mapped.
++                // Drop them so the copy is not resident twice. Locked mappings are left alone.
++                if (!lmlocks) {
++                    mapping->release_fragment(weight->offs, weight->offs + n_size);
++                }
+             }
+         } else {
+             const auto & file = files.at(weight->idx);

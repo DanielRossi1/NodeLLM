@@ -1,0 +1,53 @@
+package nodellm.android
+
+import nodellm.core.*
+
+/**
+ * One generation: prompt, rolling window and the native call. [lane] null runs the single-sequence path (the caller
+ * holds the backend lock); true or false runs the master or a client lane of the parallel context, concurrently with
+ * the other lanes (docs/continuous-batching.md). A client lane holds the plan's slot context, the master lane the whole context.
+ */
+internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
+                                         cancelled: () -> Boolean, onText: (String) -> Unit, lane: Boolean?): GenerationOutcome {
+    val loaded = checkNotNull(loadedModel?.takeIf { handle != 0L && it.id == model }) { "Model unavailable" }
+    check(parameters.tools.isEmpty() || loaded.tools) { "Tool template is not supported" }
+    val prompt = NativePrompt(systemPrompt,parameters,loaded.fixedSystemPrompt,loaded.toolProtocol, turnMessages = messages)
+    val limit = if (lane == false) parallel.slotContext else loaded.contextSize!!
+    val tail = if (parameters.rollingContext) ContextTransport.tail(messages,maximumCharacters=maxOf(1,32000-parameters.clientInstructions.length)) else ContextTail(messages,0,0)
+    val selection = try {
+        if (parameters.rollingContext) RollingContext.fit(tail.messages,limit,parameters.maximumTokens,cancelled) { input ->
+            val encoded = prompt.encode(input)
+            promptTokenIds(encoded.first,encoded.second,prompt.tools,prompt.thinking).size
+        } else null
+    } catch (error: IllegalStateException) {
+        if (cancelled()) return GenerationOutcome(FinishReason.CANCELLED,0,0)
+        throw error
+    }
+    val encoded = prompt.encode(selection?.messages ?: messages)
+    val raw = RawOutputRecord(); val started = System.nanoTime(); val sink = TokenSink(cancelled,raw.tee(onText)) { captureMemory() }; android.util.Log.i("NodeLLM", "Generation ${prompt.diagnostic}")
+    listOfNotNull(prompt.toolCallOpening?.let { "Tool calls disabled: ${prompt.callBanReason}" }, StructuredGrammarKind.describe(parameters)).forEach { android.util.Log.i("NodeLLM", it) }
+    val request = NativeGenerateRequest.of(parameters, prompt.tools, prompt.thinking,
+        ReasoningBudget.tokens(parameters.thinkingEffort,parameters.maximumTokens,prompt.weight,parameters.reasoningReserve,parameters.reasoningStage), prompt.toolCallOpening)
+    val stats = try { if (lane == null) generateNative(encoded.first,encoded.second,sink,request) else NativeBatchJni.nativeGenerateSlot(handle,encoded.first,encoded.second,sink,request,lane)
+    } catch (error: IllegalStateException) { android.util.Log.e("NodeLLM", "Native generation failed: ${error.message}", error); throw nativeGenerationFailure(error, parameters) }
+    sink.finish(); captureMemory()
+    check(stats.size == NATIVE_GENERATION_FIELDS)
+    if (stats[3] > 0) android.util.Log.i("NodeLLM", "Prompt cache reused ${stats[3]} of ${stats[0]} prompt tokens")
+    if (stats[4] == 1) android.util.Log.w("NodeLLM", "Prompt used the marker fallback")
+    if (selection != null && stats[2] != FinishReason.CANCELLED.ordinal) check(stats[0] == selection.window.promptTokensAfter)
+    return GenerationStepLog.report(prompt.weight, raw, started, GenerationOutcome(FinishReason.entries[stats[2]],stats[0],stats[1],selection?.window?.copy(transportRemovedMessages=tail.removedMessages,
+        transportRemovedTurns=tail.removedTurns), stats[4] == 1, GenerationTimings(stats[5], stats[6], stats[7], stats[3], stats[8], stats[9], stats[10], stats[11], stats[12])))
+}
+
+/**
+ * Turns on parallel lanes for the loaded model when [requested] > 1 and the plan fits the RAM [available] now (after the
+ * weights loaded). A refused plan or a failed native setup leaves the single-sequence engine and records the reason.
+ */
+internal fun NativeBackend.planParallel(requested: Int, available: Long?): ParallelPlan {
+    val loaded = loadedModel ?: return ParallelPlan(1, 0, 0)
+    val descriptor = loaded.descriptor
+    val plan = ParallelSlots.plan(requested, loaded.contextSize ?: 0, loadedStreaming, available) { tokens -> descriptor?.kvBytes(tokens, loadedKvCache) }
+    if (!plan.enabled) return plan
+    return try { NativeBatchJni.nativeConfigureParallel(handle, plan.clients, plan.slotContext); plan }
+    catch (error: IllegalStateException) { android.util.Log.w("NodeLLM", "Parallel lanes refused: ${error.message}"); ParallelPlan(1, 0, 0, error.message) }
+}

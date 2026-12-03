@@ -42,6 +42,8 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
             "fingerprint" to field("fingerprint") { node.server?.certificateFingerprint },
             "searchConfigured" to field("searchConfigured") { node.searchSecret.configured() }, "huggingFaceConfigured" to field("huggingFaceConfigured") { node.huggingFaceSecret.configured() },
             "maximumModelBytes" to field("maximumModelBytes") { node.maximumModelBytes() },
+            "parallelRequests" to field("parallelRequests") { ParallelRequestsSetting.read(node.preferences) },
+            "parallelLanes" to field("parallelLanes") { node.backend.parallel.clients }, "parallelReason" to field("parallelReason") { node.backend.parallel.reason },
             "readErrors" to failures)
     }
 
@@ -49,6 +51,13 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
         node.operations.requireIdle()
         node.modelStorage.activeId()?.let { id -> val preset = node.modelStorage.preset(id); node.modelStorage.savePreset(id,preset.copy(contextSize=contextSize,threads=threads,automatic=false,automaticThreads=false,generation=preset.generation.copy(maximumTokens=minOf(preset.generation.maximumTokens,contextSize-1)))); return }
         check(node.preferences.edit().putInt("context-size", contextSize).putInt("threads", threads).commit()) { "Could not save." }
+    }
+
+    /** Saved for every load; a loaded model is reloaded so the lanes (and their KV) change now. */
+    override fun setParallelRequests(value: Int) {
+        node.operations.requireIdle()
+        ParallelRequestsSetting.save(node.preferences, value)
+        if (node.backend.models.isNotEmpty() && node.backend.parallel.clients != value) models.reload()
     }
 
     override fun retuneThreads(): Map<String, Any?> = node.tuning.retune(node.modelStorage.activeId() ?: throw NodeBusy("Load a model before tuning its threads."))

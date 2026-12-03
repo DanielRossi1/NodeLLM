@@ -22,6 +22,7 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
     /** True while a model switch runs. The engine lock is NOT held then (backend calls never run under it), but no queued job is picked. */
     internal var switching = false; private set
     private val worker = Thread({ loop() }, "nodellm-inference").apply { isDaemon = true; start() }
+    private val runners = JobRunners()
     private val deadlines = JobDeadlineMonitor(::expire)
     val models: List<ModelCapabilities> get() = backend?.models ?: emptyList()
     fun submit(identity: Identity, request: GenerationRequest, endpoint: String = Endpoints.CHAT,
@@ -65,7 +66,7 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
         }
         try { action() } finally { synchronized(lock) { switching = false; lock.notifyAll() } }
     }
-    private fun nextPicked(): Picked? = if (switching) null else scheduler.next { !parked(it) }?.let(::pick)
+    private fun nextPicked(): Picked? = if (switching) null else nextJob()?.let(::pick)
     private fun loop() {
         while (!closed.get()) {
             val picked = synchronized(lock) {
@@ -79,7 +80,7 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
             } ?: return
             when (picked) {
                 is Picked.Control -> runControl(picked.job, picked.control)
-                is Picked.Generation -> generate(picked.job, picked.data)
+                is Picked.Generation -> if (scheduler.clientSlots > 1) runners.start { generate(picked.job, picked.data) } else generate(picked.job, picked.data)
             }
         }
     }
@@ -93,7 +94,7 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
             val model = data.request.model ?: models.first().id
             data.measurement.start(model, job.endpoint == Endpoints.CHAT_COMPLETIONS); generationStarted = true
             // The KV prefix may be kept only for this same user's next request (tool-loop steps reuse it).
-            val outcome = backend!!.generate(model, data.request.messages, data.request.parameters.copy(cacheOwner = PromptCacheOwner.of(data.identity)),
+            val outcome = backend!!.generateInLane(job.master, model, data.request.messages, data.request.parameters.copy(cacheOwner = PromptCacheOwner.of(data.identity)),
                 { closed.get() || !authorized(data.identity) || !scheduler.live(job.id) }) { text ->
                 synchronized(lock) {
                     if (!scheduler.live(job.id)) return@synchronized
@@ -136,14 +137,14 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
     /** Queued work without engine state can only come from outside [submit]: it is failed here, so the worker keeps running. */
     private fun pick(job: Job): Picked? = controls.remove(job.id)?.let { Picked.Control(job, it) }
         ?: work[job.id]?.let { Picked.Generation(job, it) }
-        ?: run { scheduler.finish(job.id, false); scheduler.next { !parked(it) }?.let(::pick) }
+        ?: run { scheduler.finish(job.id, false); nextJob()?.let(::pick) }
 
     private fun prune() { work.keys.filter { !scheduler.retains(it) }.forEach { work.remove(it) } }
     @Synchronized override fun close() {
         synchronized(lock) { closed.set(true); work.forEach { (id, data) -> data.interrupt(scheduler, id) }; controls.values.forEach { it.cancel() }; controls.clear(); lock.notifyAll() }
         deadlines.close()
         worker.interrupt(); worker.join(5000)
-        check(!worker.isAlive) { "Inference worker did not stop; backend remains owned" }
+        check(!worker.isAlive && runners.joinAll(5000)) { "Inference worker did not stop; backend remains owned" }
         if (!backendReleased) { backend?.close(); backendReleased = true }
     }
 }

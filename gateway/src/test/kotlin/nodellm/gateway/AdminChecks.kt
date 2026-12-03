@@ -13,6 +13,7 @@ internal class FakeControl : NodeControl {
     override fun setSearchKey(secret: String) { calls += "search:$secret" }
     override fun pickModel() { calls += "pick" }
     override fun reloadModel() { calls += "reload" }
+    override fun setParallelRequests(value: Int) { if (busy) throw NodeBusy("Wait for running requests."); calls += "parallel:$value" }
 }
 
 /** Administration exists only on the native channel; HTTP keys never reach NodeControl. */
@@ -36,7 +37,7 @@ fun main() {
         val secret = json(created).get("secret").asString
         val id = json(created).get("id").asString
         check(keys.priority(id) == PriorityLevel.HIGH)
-        for (path in listOf("/api/admin/node", "/api/admin/clients", "/api/admin/queue", "/api/admin/engine", "/api/admin/model/pick")) {
+        for (path in listOf("/api/admin/node", "/api/admin/clients", "/api/admin/queue", "/api/admin/engine", "/api/admin/model/pick", "/api/admin/parallel")) {
             for (method in listOf("GET", "POST", "PUT")) {
                 val reply = gateway.dispatch(method, path, "Bearer $secret", "application/json", "{}".toByteArray())
                 check(reply.status == 403) { "$method $path leaked admin: ${reply.status}" }
@@ -70,8 +71,12 @@ fun main() {
         check(native("PUT", "/api/admin/engine", """{"contextSize":4096,"threads":4}""").status == 200)
         check(native("PUT", "/api/admin/engine", """{"contextSize":99999,"threads":4}""").status == 400)
         check(native("PUT", "/api/admin/engine", """{"contextSize":4096,"threads":4,"extra":1}""").status == 400)
+        check(native("PUT", "/api/admin/parallel", """{"parallelRequests":3}""").status == 200 && "parallel:3" in control.calls)
+        for (bad in listOf("""{"parallelRequests":0}""", """{"parallelRequests":5}""", """{"parallelRequests":"2"}""", "{}"))
+            check(native("PUT", "/api/admin/parallel", bad).status == 400) { bad }
         control.busy = true
         check(native("PUT", "/api/admin/engine", """{"contextSize":2048,"threads":2}""").status == 409)
+        check(native("PUT", "/api/admin/parallel", """{"parallelRequests":2}""").status == 409)
         check(native("PUT", "/api/admin/port", """{"port":80}""").status == 400)
         check(native("PUT", "/api/admin/port", """{"port":8444}""").status == 200)
         check(native("PUT", "/api/admin/search-key", """{"secret":"  provider-token  "}""").status == 200)
@@ -80,7 +85,7 @@ fun main() {
         check(node.status == 200 && !node.body.contains("provider-token")) { node.body }
         check(json(node).getAsJsonObject("toolRules").get("code.run").asString == "ALLOW")
         check(json(node).getAsJsonObject("endpoints").get("chat").asString == "NORMAL")
-        check(control.calls == listOf("engine:4096:4", "port:8444", "search:provider-token", "pick")) { control.calls.toString() }
+        check(control.calls == listOf("engine:4096:4", "parallel:3", "port:8444", "search:provider-token", "pick")) { control.calls.toString() }
         check(json(native("GET", "/api/admin/clients")).getAsJsonArray("clients").single().asJsonObject.get("level").asString == "LOW")
         check(native("DELETE", "/api/admin/clients/$id").status == 200 && keys.authenticate(secret) == null)
         check(json(native("GET", "/api/admin/clients")).getAsJsonArray("clients").single().asJsonObject["status"].asString == "REVOKED")

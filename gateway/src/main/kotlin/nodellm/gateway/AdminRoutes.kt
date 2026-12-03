@@ -40,6 +40,11 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
             require(context in 128..8192 && threads in 1..32)
             control.configureEngine(context, threads); saved()
         }
+        path == "/api/admin/parallel" && method == "PUT" -> {
+            val value = JsonFields(body, setOf("parallelRequests")).int("parallelRequests")
+            require(value in 1..ParallelSlots.MAXIMUM)
+            control.setParallelRequests(value); saved()
+        }
         path == "/api/admin/system-prompt" && method == "PUT" -> {
             control.setSystemPrompt(JsonFields(body, setOf("systemPrompt")).string("systemPrompt", 8000)); saved()
         }

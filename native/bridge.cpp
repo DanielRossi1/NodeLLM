@@ -1,3 +1,5 @@
+#include "engine-mtp.hpp"
+#include "output-head-policy.hpp"
 #include "engine.hpp"
 #include "kv-cache-types.hpp"
 #include "streaming-setup.hpp"
@@ -61,6 +63,10 @@ Java_nodellm_android_NativeBackend_nativeLoad(JNIEnv *env, jobject, jbyteArray p
                 params.tensor_preset_user_data = streamed.get();
             }
         }
+        apply_output_head_policy(streaming);
+        // The MTP block (Qwen3.5 NextN) feeds speculative drafts; resident loads only, files without it are unchanged.
+        // MTP drafts are off by default: on the SM-A528B they win on repetitive text (x1.26-1.35) but lose on free text (x0.8).
+        params.load_mtp = engine->mtp_head = kMtpDraftsEnabled && !streaming && gguf_has_mtp_head(model_path);
         record_native_log(load_request_line(engine->load_mode, !anonymous_weights, params.mmap_prefetch));
         engine->model.reset(llama_model_load_from_file(model_path.c_str(), params));
         if (!engine->model) throw std::runtime_error("Unable to load GGUF model");

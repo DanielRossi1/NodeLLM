@@ -23,6 +23,11 @@ int main() {
     expect(count_major_faults(phases, PageFaults{0, 5}).total == 0, "backwards counter clamps to zero");
     const std::string line = fault_phase_line(counts, ResidentMemory{1572864ull, 2097152ull});
     expect(line == "faults major total=26 prefill=16 decode=6 rssFile=2MiB rssAnon=2MiB", line.c_str());
+    const std::string prefill = prefill_line(512, 1173, 8000);
+    expect(prefill == "prefill tokens=512 reused=1173 ms=8000 rate=64.0 t/s", prefill.c_str());
+    expect(prefill_line(0, 900, 0) == "prefill tokens=0 reused=900 ms=0 rate=0.0 t/s", "fully reused prompt has no rate");
+    expect(decode_line(115, 10000) == "decode tokens=115 ms=10000 rate=11.5 t/s", "decode line");
+    expect(decode_line(0, 0) == "decode tokens=0 ms=0 rate=0.0 t/s", "empty answer has no rate");
     std::puts("generation telemetry tests passed");
     return 0;
 }

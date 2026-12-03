@@ -18,11 +18,14 @@ object HttpsSmoke {
         val tls = SSLContext.getInstance("TLS").apply { init(null, manager.trustManagers, null) }
         val key = node.keys.issue(node.master, nodellm.core.Channel.NATIVE, "https-smoke", nodellm.core.Scopes.user)
         val port = node.server!!.listeningPort
+        var lastBody = ""
         fun request(path: String, authorized: Boolean = true, method: String = "GET", body: String? = null): Int {
             val connection = URL("https://127.0.0.1:$port$path").openConnection() as HttpsURLConnection
             connection.sslSocketFactory = tls.socketFactory
             connection.connectTimeout = 5000; connection.readTimeout = 5000
             connection.requestMethod = method
+            // One socket per request: the listener caps open sockets per address (ConnectionLimits) and keeps idle ones alive.
+            connection.setRequestProperty("Connection", "close")
             if (authorized) connection.setRequestProperty("Authorization", "Bearer ${key.secret}")
             try {
                 if (body != null) {
@@ -30,7 +33,9 @@ object HttpsSmoke {
                     connection.setRequestProperty("Content-Type", "application/json")
                     connection.outputStream.use { it.write(body.toByteArray()) }
                 }
-                return connection.responseCode
+                val code = connection.responseCode
+                lastBody = runCatching { (if (code >= 400) connection.errorStream else connection.inputStream)?.bufferedReader()?.readText() }.getOrNull() ?: ""
+                return code
             } finally { connection.disconnect() }
         }
         try {
@@ -43,8 +48,12 @@ object HttpsSmoke {
         check(request("/api/admin/queue") == 403)
         check(request("/api/admin") == 403)
         check(request("/api/jobs", method = "POST", body = "{}") == 400)
-        if (node.engine.models.isEmpty())
-            check(request("/api/jobs", method = "POST", body = "{\"prompt\":\"Test\"}") == 503)
+        if (node.engine.models.isEmpty()) {
+            // The Android node parks requests until a model is loaded (NodeRuntime queuesWithoutModel): cancel the parked job.
+            check(request("/api/jobs", method = "POST", body = "{\"prompt\":\"Test\"}") == 202) { "Unloaded node must queue: $lastBody" }
+            val id = Regex("\"id\"\\s*:\\s*\"([^\"]+)\"").find(lastBody)?.groupValues?.get(1) ?: error("No job id in $lastBody")
+            check(request("/api/jobs/$id", method = "DELETE") == 200) { "Parked job was not cancelled: $lastBody" }
+        }
         return mapOf("port" to port, "certificateVerified" to true,
             "userAuthentication" to true, "adminRejected" to true, "status" to node.status, "clientStatusDenied" to true, "clientManagementDenied" to true)
         } finally {

@@ -96,9 +96,9 @@
       "reason": "Deliberate SSRF test list of private and special-use addresses that web tools must refuse."
     },
     {
-      "path": "native/generation.cpp",
+      "path": "native/draft-bench-llama.cpp",
       "rule": "secret-assignment",
-      "reason": "C++ variable named token that holds a sampled token id, not a credential."
+      "reason": "Variable named token holds a sampled vocabulary id in a benchmark, not a credential."
     },
     {
       "path": "native/python-host-test.c",

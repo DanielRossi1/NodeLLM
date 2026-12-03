@@ -1,10 +1,12 @@
 #include "prompt-prefill.hpp"
 #include "decode-meter.hpp"
+#include "engine-mtp.hpp"
 #include "step-checkpoint-engine.hpp"
 #include <stdexcept>
 
 PrefillPass prefill_prompt(Engine &engine, llama_context *context, const std::vector<llama_token> &tokens, size_t reused, size_t end,
                            size_t chunk, const PrefixPlan &prefix, const StepRequest &step, const std::function<bool()> &cancelled) {
+    ensure_mtp_draft(engine, context); // before any prompt decode, so the MTP head sees the whole history
     auto decode = [&](size_t offset, size_t count) {
         if (decode_metered(context, engine.streamed.get(), llama_batch_get_one(const_cast<llama_token *>(tokens.data() + offset), static_cast<int32_t>(count))))
             throw std::runtime_error("Prompt decode failed");

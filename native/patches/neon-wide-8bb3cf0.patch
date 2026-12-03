@@ -1,0 +1,734 @@
+# Patch: wide NEON K-quant GEMM for small batches (llama.cpp 8bb3cf0, NodeLLM).
+# (1) Q4_K/Q5_K/Q6_K 8x4 repacked weights are expanded once per 8-column super-block into an int8 panel and multiplied
+# against 8 (or 4) rows of Q8_K activations with indexed SDOT, so a verification batch of 8..64 rows reads and unpacks
+# the weights once. The integer sums are exact and the float steps replicate the upstream gemv exactly (Q4_K/Q5_K: one
+# fma per 64 elements and one fms per super-block; Q6_K: multiply then add): a row is bit-identical alone and in a batch.
+# Batches of 1..7 rows keep the upstream kernels. Opt-out for A/B runs: NODELLM_WIDE_GEMM=0.
+# (2) 2..16 column Q2_K matmuls (coarse two-pass head) and plain-layout Q6_K matmuls (tied output head / embedding,
+# which cannot be repacked) go to multi-column kernels that unpack each weight block once; bit-identical to
+# ggml_vec_dot_q2_K_q8_K / ggml_vec_dot_q6_K_q8_K for every output. Applies after batch-invariant-8bb3cf0.patch.
+--- a/ggml/src/ggml-cpu/arch/arm/repack.cpp
++++ b/ggml/src/ggml-cpu/arch/arm/repack.cpp
+@@ -17,6 +17,7 @@
+ 
+ #define GGML_CPU_CLANG_WORKAROUND
+ #include "../../repack.h"
++#include "repack-wide.h"
+ 
+ #if defined(__GNUC__)
+ #pragma GCC diagnostic ignored "-Woverlength-strings"
+@@ -3480,6 +3481,9 @@
+     UNUSED(blocklen);
+ 
+ #if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
++    if (ggml_wide_gemm_q4_K(n, s, bs, vx, vy, nr, nc)) {  // NodeLLM: see repack-wide.h
++        return;
++    }
+     constexpr int    q8_k_blocklen = 4;
+     constexpr int    acc_size  = 2 * 4;  // 2 row pairs × 4 col pairs
+     const uint8x16_t m4b       = vdupq_n_u8(0x0f);
+@@ -3686,6 +3690,9 @@
+     UNUSED(blocklen);
+ 
+ #if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
++    if (ggml_wide_gemm_q5_K(n, s, bs, vx, vy, nr, nc)) {  // NodeLLM: see repack-wide.h
++        return;
++    }
+     constexpr int    q8_k_blocklen = 4;
+     constexpr int    acc_size      = 2 * 4;  // 2 row pairs, 4 col pairs
+     constexpr int    col_groups    = ncols_interleaved / 4;
+@@ -4682,6 +4689,9 @@
+     UNUSED(blocklen);
+ 
+ #if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
++    if (ggml_wide_gemm_q6_K(n, s, bs, vx, vy, nr, nc)) {  // NodeLLM: see repack-wide.h
++        return;
++    }
+     constexpr int    q8_k_blocklen = 4;
+     constexpr int    col_groups    = ncols_interleaved / 4;
+     constexpr int    acc_size      = q8_k_blocklen * col_groups;  // 4 rows, 2 column groups
+--- a/ggml/src/ggml-cpu/arch/arm/repack-wide.cpp
++++ b/ggml/src/ggml-cpu/arch/arm/repack-wide.cpp
+@@ -0,0 +1,92 @@
++// NodeLLM: wide K-quant GEMM driver (see repack-wide.h, micro-kernels in repack-wide-tile.h). Per 8-column group
++// and super-block the weights are expanded once; each tile then runs NR rows x NC columns (8x4 or 4x8) with
++// indexed SDOT. Sub-block scales are applied in int32 with running sums R (see wide_scale_diffs).
++#define GGML_COMMON_IMPL_CPP
++#define GGML_COMMON_DECL_CPP
++#include "ggml-common.h"
++#include "ggml-cpu-impl.h"
++
++#include <cstdlib>
++
++#define GGML_CPU_CLANG_WORKAROUND
++#include "../../repack.h"
++#include "repack-wide.h"
++#if defined(GGML_REPACK_WIDE)
++
++#include "repack-wide-tile.h"
++
++// Q8_K sums per 32-element sub-block j for 4 rows, split as 64*hi + lo (hi in -64..63, lo in 0..63) and laid
++// out for indexed SDOT: out[0..1] = hi of sub-blocks 0-3 / 4-7, out[2..3] = lo; byte 4r + i = row r, sub-block 4g+i.
++static inline void wide_bsums(const block_q8_Kx4 * q, int8x16_t * out) {
++    int16x8_t t[4];  // t[sb] lane 2r + h = sum of sub-block 2sb + h of row r
++    for (int sb = 0; sb < 4; sb++) {
++        t[sb] = vpaddq_s16(vld1q_s16(q->bsums + 16 * sb), vld1q_s16(q->bsums + 16 * sb + 8));
++    }
++    const int16x8_t m63 = vdupq_n_s16(63);
++    for (int g = 0; g < 2; g++) {
++        const uint32x4_t a  = vreinterpretq_u32_s16(t[2 * g]), b = vreinterpretq_u32_s16(t[2 * g + 1]);
++        const int16x8_t  r01 = vreinterpretq_s16_u32(vzip1q_u32(a, b)), r23 = vreinterpretq_s16_u32(vzip2q_u32(a, b));
++        out[g]     = vcombine_s8(vmovn_s16(vshrq_n_s16(r01, 6)), vmovn_s16(vshrq_n_s16(r23, 6)));
++        out[2 + g] = vcombine_s8(vmovn_s16(vandq_s16(r01, m63)), vmovn_s16(vandq_s16(r23, m63)));
++    }
++}
++
++// NODELLM_WIDE_GEMM=0 falls back to the upstream kernels (A/B measurements); read once at load time.
++static const bool wide_enabled = [] { const char * e = getenv("NODELLM_WIDE_GEMM"); return !e || atoi(e) != 0; }();
++constexpr int     wide_rows    = 64;  // rows per pass over the weights, so the activations stay in L2
++
++template <bool MIN>
++static bool wide_gemm(int n, float * s, size_t bs, const void * vx, size_t bsz, const void * vy, int nr, int nc,
++                      void (*expand)(const void *, ggml_wide_panel *)) {
++    // 4-row inputs stay on the upstream kernel (it unpacks in registers; the panel would not be reused)
++    if (!wide_enabled || nr < 8 || nr % 4 != 0 || nc % 8 != 0) {
++        return false;
++    }
++    const int            nb = n / QK_K;
++    const block_q8_Kx4 * q8 = (const block_q8_Kx4 *) vy;
++    ggml_wide_panel      p;
++    int8x16_t            bsq[8];
++    for (int y0 = 0, y1; y0 < nr; y0 = y1) {
++        y1 = nr - y0 < wide_rows + 8 ? nr : y0 + wide_rows;  // never a lone 4-row pass
++        for (int x = 0; x < nc / 8; x++) {
++            for (int b = 0; b < nb; b++) {
++                expand((const char *) vx + (size_t) (x * nb + b) * bsz, &p);
++                for (int y = y0; y < y1; y += 8) {
++                    const block_q8_Kx4 * qa   = q8 + (size_t) (y / 4) * nb + b;
++                    const bool           full = y + 8 <= y1;
++                    float *              sy   = s + y * bs + 8 * x;
++                    if (MIN) {
++                        wide_bsums(qa, bsq);
++                        if (full) {
++                            wide_bsums(qa + nb, bsq + 4);
++                        }
++                    }
++                    if (full) {
++                        for (int c0 = 0; c0 < 8 && !MIN; c0 += 4) {
++                            wide_tile_6<8>(p, qa, qa + nb, c0, sy, bs, b == 0);
++                        }
++                        if (MIN) {
++                            wide_tile_k<8>(p, qa, qa + nb, bsq, sy, bs, b == 0);
++                        }
++                    } else if (MIN) {
++                        wide_tile_k<4>(p, qa, nullptr, bsq, sy, bs, b == 0);
++                    } else {
++                        wide_tile_6<4>(p, qa, nullptr, 0, sy, bs, b == 0);
++                    }
++                }
++            }
++        }
++    }
++    return true;
++}
++
++bool ggml_wide_gemm_q4_K(int n, float * s, size_t bs, const void * vx, const void * vy, int nr, int nc) {
++    return wide_gemm<true>(n, s, bs, vx, sizeof(block_q4_Kx8), vy, nr, nc, ggml_wide_expand_q4_K);
++}
++bool ggml_wide_gemm_q5_K(int n, float * s, size_t bs, const void * vx, const void * vy, int nr, int nc) {
++    return wide_gemm<true>(n, s, bs, vx, sizeof(block_q5_Kx8), vy, nr, nc, ggml_wide_expand_q5_K);
++}
++bool ggml_wide_gemm_q6_K(int n, float * s, size_t bs, const void * vx, const void * vy, int nr, int nc) {
++    return wide_gemm<false>(n, s, bs, vx, sizeof(block_q6_Kx8), vy, nr, nc, ggml_wide_expand_q6_K);
++}
++#endif
+--- a/ggml/src/ggml-cpu/arch/arm/repack-wide-expand.cpp
++++ b/ggml/src/ggml-cpu/arch/arm/repack-wide-expand.cpp
+@@ -0,0 +1,145 @@
++// NodeLLM: panel expansion for the wide K-quant GEMM (see repack-wide.h). Each function turns one repacked
++// super-block of 8 columns (block_q4_Kx8 / block_q5_Kx8 / block_q6_Kx8) into int8 values in element order,
++// 4-element groups x 8 columns, plus int32 scale differences, mins and float super-block scales.
++#define GGML_COMMON_IMPL_CPP
++#define GGML_COMMON_DECL_CPP
++#include "ggml-common.h"
++#include "ggml-cpu-impl.h"
++
++#include <cstring>
++
++#define GGML_CPU_CLANG_WORKAROUND
++#include "../../repack.h"
++#include "repack-wide.h"
++
++#if defined(GGML_REPACK_WIDE)
++#include <arm_neon.h>
++
++// 12 bytes of interleaved 6-bit scales/mins (one sub-block, 8 columns) -> 8 scales and 8 mins.
++static inline void wide_decode_6bit(const uint8_t * in, int8x8_t * scales, uint8x8_t * mins) {
++    uint32_t sm[3];
++    memcpy(sm, in, 12);
++    const uint32_t mn[2] = { sm[1] & 0x3f3f3f3f, ((sm[2] >> 4) & 0x0f0f0f0f) | (((sm[1] >> 6) & 0x03030303) << 4) };
++    const uint32_t sc[2] = { sm[0] & 0x3f3f3f3f, (sm[2] & 0x0f0f0f0f) | (((sm[0] >> 6) & 0x03030303) << 4) };
++    *mins   = vreinterpret_u8_u32(vld1_u32(mn));
++    *scales = vreinterpret_s8_u32(vld1_u32(sc));
++}
++
++// Scale factors (int32) from n rows of int8 scales [sub-block][column]. PAIRS = true (Q4_K/Q5_K): sub-blocks are
++// summed in pairs like the upstream kernels (one float step per 64 elements): even j holds s_j - s_(j+1) and
++// odd j holds s_j, so sum = dsc[j] * R_j + dsc[j+1] * R_(j+1) with running sums R. PAIRS = false (Q6_K):
++// dsc[j] = s_j - s_(j+1) over the whole super-block.
++template <bool PAIRS>
++static inline void wide_scale_diffs(const int8x8_t * sc, int n, ggml_wide_panel * p) {
++    for (int j = 0; j < n; j++) {
++        const int16x8_t d = PAIRS && (j & 1) ? vmovl_s8(sc[j]) : vsubl_s8(sc[j], j + 1 < n ? sc[j + 1] : vdup_n_s8(0));
++        vst1q_s32(p->dsc[j], vmovl_s16(vget_low_s16(d)));
++        vst1q_s32(p->dsc[j] + 4, vmovl_s16(vget_high_s16(d)));
++    }
++}
++
++static inline void wide_scales_k(const uint8_t * scales, const ggml_half * d, const ggml_half * dmin, ggml_wide_panel * p) {
++    int8x8_t  sc[8];
++    uint8x8_t mn[8];
++    for (int j = 0; j < 8; j++) {
++        wide_decode_6bit(scales + (j / 2) * 24 + (j % 2) * 12, &sc[j], &mn[j]);
++    }
++    wide_scale_diffs<true>(sc, 8, p);
++    // transpose mins [sub-block][column] -> [column][sub-block], then [column][4 sub-blocks] per group
++    const uint8x8x2_t t01 = vtrn_u8(mn[0], mn[1]), t23 = vtrn_u8(mn[2], mn[3]);
++    const uint8x8x2_t t45 = vtrn_u8(mn[4], mn[5]), t67 = vtrn_u8(mn[6], mn[7]);
++    const uint16x4x2_t u0 = vtrn_u16(vreinterpret_u16_u8(t01.val[0]), vreinterpret_u16_u8(t23.val[0]));
++    const uint16x4x2_t u1 = vtrn_u16(vreinterpret_u16_u8(t01.val[1]), vreinterpret_u16_u8(t23.val[1]));
++    const uint16x4x2_t u2 = vtrn_u16(vreinterpret_u16_u8(t45.val[0]), vreinterpret_u16_u8(t67.val[0]));
++    const uint16x4x2_t u3 = vtrn_u16(vreinterpret_u16_u8(t45.val[1]), vreinterpret_u16_u8(t67.val[1]));
++    // u0.val[0] lanes(16-bit): columns 0,4 sub-blocks (0,1),(2,3) ... gather columns via 32-bit zips
++    const uint32x2x2_t c04 = vtrn_u32(vreinterpret_u32_u16(u0.val[0]), vreinterpret_u32_u16(u2.val[0]));
++    const uint32x2x2_t c15 = vtrn_u32(vreinterpret_u32_u16(u1.val[0]), vreinterpret_u32_u16(u3.val[0]));
++    const uint32x2x2_t c26 = vtrn_u32(vreinterpret_u32_u16(u0.val[1]), vreinterpret_u32_u16(u2.val[1]));
++    const uint32x2x2_t c37 = vtrn_u32(vreinterpret_u32_u16(u1.val[1]), vreinterpret_u32_u16(u3.val[1]));
++    // cXY.val[0] = column X (sub-blocks 0..7), cXY.val[1] = column Y
++    const uint32x2_t col[8] = { c04.val[0], c15.val[0], c26.val[0], c37.val[0], c04.val[1], c15.val[1], c26.val[1], c37.val[1] };
++    uint32_t * mq = (uint32_t *) p->mq;
++    for (int c = 0; c < 8; c++) {
++        mq[c]     = vget_lane_u32(col[c], 0);
++        mq[8 + c] = vget_lane_u32(col[c], 1);
++    }
++    vst1q_f32(p->d, vcvt_f32_f16(vld1_f16((const __fp16 *) d)));
++    vst1q_f32(p->d + 4, vcvt_f32_f16(vld1_f16((const __fp16 *) d + 4)));
++    vst1q_f32(p->dmin, vcvt_f32_f16(vld1_f16((const __fp16 *) dmin)));
++    vst1q_f32(p->dmin + 4, vcvt_f32_f16(vld1_f16((const __fp16 *) dmin + 4)));
++}
++
++// Q4_K 8x4: qs[sb*256 + 32k + 16h] holds columns 4h..4h+3, 4 bytes each; the low nibble is element
++// 64sb + 4k + i (sub-block 2sb), the high nibble element 64sb + 32 + 4k + i (sub-block 2sb + 1).
++void ggml_wide_expand_q4_K(const void * block, ggml_wide_panel * p) {
++    const block_q4_Kx8 * q   = (const block_q4_Kx8 *) block;
++    const uint8x16_t     m4b = vdupq_n_u8(0x0f);
++    for (int sb = 0; sb < 4; sb++) {
++        for (int k = 0; k < 8; k++) {
++            for (int h = 0; h < 2; h++) {
++                const uint8x16_t v = vld1q_u8(q->qs + sb * 256 + 32 * k + 16 * h);
++                vst1q_u8((uint8_t *) p->q[16 * sb + k] + 16 * h, vandq_u8(v, m4b));
++                vst1q_u8((uint8_t *) p->q[16 * sb + 8 + k] + 16 * h, vshrq_n_u8(v, 4));
++            }
++        }
++    }
++    wide_scales_k(q->scales, q->d, q->dmin, p);
++}
++
++// Q5_K 8x4: as Q4_K, plus qh[32k + 16h]: bit j of each byte is the fifth bit of the element in sub-block j.
++void ggml_wide_expand_q5_K(const void * block, ggml_wide_panel * p) {
++    const block_q5_Kx8 * q   = (const block_q5_Kx8 *) block;
++    const uint8x16_t     m4b = vdupq_n_u8(0x0f);
++    const uint8x16_t     b4  = vdupq_n_u8(0x10);
++    for (int k = 0; k < 8; k++) {
++        for (int h = 0; h < 2; h++) {
++            uint8x16_t qh = vld1q_u8(q->qh + 32 * k + 16 * h);
++            for (int sb = 0; sb < 4; sb++) {
++                const uint8x16_t v  = vld1q_u8(q->qs + sb * 256 + 32 * k + 16 * h);
++                const uint8x16_t lo = vorrq_u8(vandq_u8(v, m4b), vandq_u8(vshlq_n_u8(qh, 4), b4));
++                const uint8x16_t hi = vorrq_u8(vshrq_n_u8(v, 4), vandq_u8(vshlq_n_u8(qh, 3), b4));
++                vst1q_u8((uint8_t *) p->q[16 * sb + k] + 16 * h, lo);
++                vst1q_u8((uint8_t *) p->q[16 * sb + 8 + k] + 16 * h, hi);
++                qh = vshrq_n_u8(qh, 2);
++            }
++        }
++    }
++    wide_scales_k(q->scales, q->d, q->dmin, p);
++}
++
++// Q6_K 8x4: for half t, quarter sb, step k: ql[512t + 128sb + 32k + 16h] and qh[256t + 128(sb&1) + 32k + 16h]
++// (high bits shifted right by 2 when sb > 1). Low nibble + qh bits 0-1: element 128t + 16sb + 4k + i;
++// high nibble + qh bits 4-5: the element 64 later. Values are stored minus 32 (int8 -32..31).
++void ggml_wide_expand_q6_K(const void * block, ggml_wide_panel * p) {
++    const block_q6_Kx8 * q   = (const block_q6_Kx8 *) block;
++    const uint8x16_t     m4b = vdupq_n_u8(0x0f);
++    const uint8x16_t     m3  = vdupq_n_u8(0x03);
++    const uint8x16_t     m30 = vdupq_n_u8(0x30);
++    const int8x16_t      m32 = vdupq_n_s8(32);
++    for (int t = 0; t < 2; t++) {
++        for (int sb = 0; sb < 4; sb++) {
++            for (int k = 0; k < 4; k++) {
++                for (int h = 0; h < 2; h++) {
++                    const uint8x16_t l  = vld1q_u8(q->ql + 512 * t + 128 * sb + 32 * k + 16 * h);
++                    uint8x16_t       qh = vld1q_u8(q->qh + 256 * t + 128 * (sb & 1) + 32 * k + 16 * h);
++                    if (sb > 1) {
++                        qh = vshrq_n_u8(qh, 2);
++                    }
++                    const uint8x16_t lo = vorrq_u8(vandq_u8(l, m4b), vshlq_n_u8(vandq_u8(qh, m3), 4));
++                    const uint8x16_t hi = vorrq_u8(vshrq_n_u8(l, 4), vandq_u8(qh, m30));
++                    vst1q_s8(p->q[32 * t + 4 * sb + k] + 16 * h, vsubq_s8(vreinterpretq_s8_u8(lo), m32));
++                    vst1q_s8(p->q[32 * t + 16 + 4 * sb + k] + 16 * h, vsubq_s8(vreinterpretq_s8_u8(hi), m32));
++                }
++            }
++        }
++    }
++    int8x8_t sc[16];
++    for (int j = 0; j < 16; j++) {
++        sc[j] = vld1_s8(q->scales + 8 * j);
++    }
++    wide_scale_diffs<false>(sc, 16, p);
++    vst1q_f32(p->d, vcvt_f32_f16(vld1_f16((const __fp16 *) q->d)));
++    vst1q_f32(p->d + 4, vcvt_f32_f16(vld1_f16((const __fp16 *) q->d + 4)));
++}
++#endif
+--- a/ggml/src/ggml-cpu/arch/arm/repack-wide.h
++++ b/ggml/src/ggml-cpu/arch/arm/repack-wide.h
+@@ -0,0 +1,37 @@
++// NodeLLM: wide K-quant GEMM for AArch64 dotprod CPUs (Q4_K / Q5_K / Q6_K, 8x4 repack layouts).
++// One super-block of 8 interleaved weight columns is expanded once into int8 values plus decoded scales
++// (a "panel"); the panel is then multiplied with every 4- or 8-row block of Q8_K activations, so the
++// 4/5/6-bit unpacking and the 6-bit scale decoding are paid once per panel instead of once per row block.
++// Integer sums cover a whole super-block (sub-block scales applied in int32), one float update per block.
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++
++#if defined(__aarch64__) && defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD)
++#define GGML_REPACK_WIDE 1
++
++struct ggml_wide_panel {
++    int8_t  q[64][32];     // [4-element group of the super-block][column 0..7][4 values]
++    int32_t dsc[16][8];    // sub-block scale differences s_j - s_(j+1) (s_last+1 = 0)
++    int8_t  mq[2][32];     // Q4_K/Q5_K sub-block mins for SDOT: [sub-blocks 4g..4g+3][column][4 mins]
++    float   d[8];          // super-block scales
++    float   dmin[8];       // super-block min scales (Q4_K/Q5_K)
++};
++
++void ggml_wide_expand_q4_K(const void * block, ggml_wide_panel * p);
++void ggml_wide_expand_q5_K(const void * block, ggml_wide_panel * p);
++void ggml_wide_expand_q6_K(const void * block, ggml_wide_panel * p);
++
++// Return false when the shape is not handled (the caller then runs its own kernel).
++bool ggml_wide_gemm_q4_K(int n, float * s, size_t bs, const void * vx, const void * vy, int nr, int nc);
++bool ggml_wide_gemm_q5_K(int n, float * s, size_t bs, const void * vx, const void * vy, int nr, int nc);
++bool ggml_wide_gemm_q6_K(int n, float * s, size_t bs, const void * vx, const void * vy, int nr, int nc);
++
++// Multi-column Q2_K dot (2..16 Q8_K columns, `ystride` bytes apart) for `nrows` consecutive weight rows `nbx` bytes
++// apart; writes dst[c * ldo + r]. Bit-identical to ggml_vec_dot_q2_K_q8_K per output. False when not handled.
++extern "C" bool ggml_wide_q2_K_cols(int n, float * dst, size_t ldo, const void * vx, size_t nbx, int nrows, const void * vy,
++                         size_t ystride, int ncols);
++extern "C" bool ggml_wide_q6_K_cols(int n, float * dst, size_t ldo, const void * vx, size_t nbx, int nrows, const void * vy,
++                                    size_t ystride, int ncols);  // same contract, plain-layout Q6_K weights
++#endif
+--- a/ggml/src/ggml-cpu/arch/arm/repack-wide-q2k.cpp
++++ b/ggml/src/ggml-cpu/arch/arm/repack-wide-q2k.cpp
+@@ -0,0 +1,108 @@
++// NodeLLM: multi-column Q2_K x Q8_K kernel for the coarse two-pass head (see repack-wide.h). Each weight block is
++// unpacked once into int8 values already multiplied by their 4-bit sub-block scale (0..3 * 0..15 <= 45), so one SDOT
++// per 16 values replaces the per-group SDOT, horizontal add and scale multiply of ggml_vec_dot_q2_K_q8_K. Integer sums
++// are exact and the two float updates per block are written in the same form as the single-row dot, so every output
++// is bit-identical to the vec_dot result (checked by tools in build/x10/kernels, not assumed).
++#define GGML_COMMON_IMPL_CPP
++#define GGML_COMMON_DECL_CPP
++#include "ggml-common.h"
++#include "ggml-cpu-impl.h"
++#include "../../simd-mappings.h"
++
++#include "repack-wide.h"
++
++#if defined(GGML_REPACK_WIDE)
++#include <arm_neon.h>
++
++constexpr int wide_q2k_max_cols = 16;
++
++// NC columns (1..4) of one weight block: per column 16 SDOT against the scaled weights w and the min term, the
++// horizontal sums of the NC columns are folded together, and the float updates run on a 4-lane vector.
++template <int NC>
++static inline void wide_q2k_group(const int8x16_t * w, const int16x8_t mn0, const int16x8_t mn1, float xd, float xm,
++                                  const char * vy, size_t ystride, int b, int c0, float32x4_t & sum) {
++    const block_q8_K * y[4];
++    float              yd[4];
++    int32x4_t          acc[4], acc2[4], ms[4];
++    for (int c = 0; c < 4; c++) {
++        y[c]  = (const block_q8_K *) (vy + (size_t) (c0 + (c < NC ? c : 0)) * ystride) + b;
++        yd[c] = y[c]->d;
++        acc[c] = acc2[c] = vdupq_n_s32(0);  // two chains per column hide the SDOT latency
++    }
++    for (int g = 0; g < 16; g += 2) {  // y order: 16g + i matches group g
++        for (int c = 0; c < NC; c++) {
++            acc[c]  = vdotq_s32(acc[c], w[g], vld1q_s8(y[c]->qs + 16 * g));
++            acc2[c] = vdotq_s32(acc2[c], w[g + 1], vld1q_s8(y[c]->qs + 16 * g + 16));
++        }
++    }
++    for (int c = 0; c < 4; c++) {
++        acc[c] = vaddq_s32(acc[c], acc2[c]);
++    }
++    for (int c = 0; c < 4; c++) {
++        const int16x8_t b0 = vld1q_s16(y[c]->bsums), b1 = vld1q_s16(y[c]->bsums + 8);
++        int32x4_t       m  = vmull_s16(vget_low_s16(mn0), vget_low_s16(b0));
++        m = vmlal_s16(m, vget_high_s16(mn0), vget_high_s16(b0));
++        m = vmlal_s16(m, vget_low_s16(mn1), vget_low_s16(b1));
++        ms[c] = vmlal_s16(m, vget_high_s16(mn1), vget_high_s16(b1));
++    }
++    const int32x4_t  is4 = vpaddq_s32(vpaddq_s32(acc[0], acc[1]), vpaddq_s32(acc[2], acc[3]));
++    const int32x4_t  ms4 = vpaddq_s32(vpaddq_s32(ms[0], ms[1]), vpaddq_s32(ms[2], ms[3]));
++    const float32x4_t yd4 = vld1q_f32(yd);
++    sum = vfmaq_f32(sum, vmulq_n_f32(vnegq_f32(yd4), xm), vcvtq_f32_s32(ms4));
++    sum = vfmaq_f32(sum, vmulq_n_f32(yd4, xd), vcvtq_f32_s32(is4));
++}
++
++extern "C" bool ggml_wide_q2_K_cols(int n, float * dst, size_t ldo, const void * vx, size_t nbx, int nrows, const void * vy,
++                                    size_t ystride, int ncols) {
++    if (n % QK_K != 0 || ncols < 2 || ncols > wide_q2k_max_cols) {
++        return false;
++    }
++    const int        nb = n / QK_K, ng = (ncols + 3) / 4;
++    const uint8x16_t m3 = vdupq_n_u8(3), m4 = vdupq_n_u8(0xF);
++    for (int r = 0; r < nrows; r++) {
++        const block_q2_K * x = (const block_q2_K *) ((const char *) vx + r * nbx);
++        float32x4_t        sum[wide_q2k_max_cols / 4];
++        for (int gq = 0; gq < ng; gq++) {
++            sum[gq] = vdupq_n_f32(0);
++        }
++        for (int b = 0; b < nb; b++) {
++            const uint8x16_t ms = vld1q_u8(x[b].scales);
++            uint8_t          aux[16];
++            vst1q_u8(aux, vandq_u8(ms, m4));
++            const uint8x16_t mins = vshrq_n_u8(ms, 4);
++            const int16x8_t  mn0 = vreinterpretq_s16_u16(vmovl_u8(vget_low_u8(mins)));
++            const int16x8_t  mn1 = vreinterpretq_s16_u16(vmovl_u8(vget_high_u8(mins)));
++            int8x16_t        w[16];  // group g = 8j + 2t + h: values (bits >> 2t) & 3 times scale g
++            for (int j = 0; j < 2; j++) {
++                for (int h = 0; h < 2; h++) {
++                    const uint8x16_t bits = vld1q_u8(x[b].qs + 32 * j + 16 * h);
++                    for (int t = 0; t < 4; t++) {
++                        const int g = 8 * j + 2 * t + h;
++                        w[8 * j + 2 * t + h] = vreinterpretq_s8_u8(vmulq_u8(
++                            vandq_u8(t == 0 ? bits : t == 1 ? vshrq_n_u8(bits, 2) : t == 2 ? vshrq_n_u8(bits, 4) : vshrq_n_u8(bits, 6), m3),
++                            vdupq_n_u8(aux[g])));
++                    }
++                }
++            }
++            const float xd = GGML_CPU_FP16_TO_FP32(((const ggml_half *) (x[b].qs + 64))[0]);  // d, dmin follow qs
++            const float xm = GGML_CPU_FP16_TO_FP32(((const ggml_half *) (x[b].qs + 64))[1]);
++            for (int gq = 0; gq < ng; gq++) {
++                const int left = ncols - 4 * gq;
++                if (left >= 4) {
++                    wide_q2k_group<4>(w, mn0, mn1, xd, xm, (const char *) vy, ystride, b, 4 * gq, sum[gq]);
++                } else if (left == 3) {
++                    wide_q2k_group<3>(w, mn0, mn1, xd, xm, (const char *) vy, ystride, b, 4 * gq, sum[gq]);
++                } else if (left == 2) {
++                    wide_q2k_group<2>(w, mn0, mn1, xd, xm, (const char *) vy, ystride, b, 4 * gq, sum[gq]);
++                } else {
++                    wide_q2k_group<1>(w, mn0, mn1, xd, xm, (const char *) vy, ystride, b, 4 * gq, sum[gq]);
++                }
++            }
++        }
++        for (int c = 0; c < ncols; c++) {
++            dst[c * ldo + r] = sum[c / 4][c % 4];
++        }
++    }
++    return true;
++}
++#endif
+--- a/ggml/src/ggml-cpu/arch/arm/repack-wide-q6p.cpp
++++ b/ggml/src/ggml-cpu/arch/arm/repack-wide-q6p.cpp
+@@ -0,0 +1,107 @@
++// NodeLLM: multi-column Q6_K x Q8_K kernel for plain-layout Q6_K matrices (tied output head / token embedding, which
++// cannot be repacked): each weight block is unpacked once and applied to 2..16 activation columns. The integer sums
++// are exact (sum_g scale_g * dot_g - 32 * sum_g scale_g * bsum_g) and the float update has the same form as the
++// single-row ggml_vec_dot_q6_K_q8_K, so every output is bit-identical to the vec_dot result.
++#define GGML_COMMON_IMPL_CPP
++#define GGML_COMMON_DECL_CPP
++#include "ggml-common.h"
++#include "ggml-cpu-impl.h"
++#include "../../simd-mappings.h"
++
++#include "repack-wide.h"
++
++#if defined(GGML_REPACK_WIDE)
++#include <arm_neon.h>
++
++constexpr int wide_q6p_max_cols = 16;
++
++template <int NC>
++static inline void wide_q6p_group(const int8x16_t * w, const int32x4_t * sc, const int16x8_t s0, const int16x8_t s1,
++                                  float d_all, const char * vy, size_t ystride, int b, int c0, float32x4_t & sum) {
++    const block_q8_K * y[4];
++    float              yd[4];
++    int32x4_t          acc[4], ms[4];
++    for (int c = 0; c < 4; c++) {
++        y[c]   = (const block_q8_K *) (vy + (size_t) (c0 + (c < NC ? c : 0)) * ystride) + b;
++        yd[c]  = y[c]->d;
++        acc[c] = vdupq_n_s32(0);
++    }
++    for (int g = 0; g < 16; g += 2) {  // two independent chains per column hide the SDOT/MLA latency
++        for (int c = 0; c < NC; c++) {
++            int32x4_t t0 = vdotq_s32(vdupq_n_s32(0), w[g], vld1q_s8(y[c]->qs + 16 * g));
++            int32x4_t t1 = vdotq_s32(vdupq_n_s32(0), w[g + 1], vld1q_s8(y[c]->qs + 16 * g + 16));
++            acc[c] = vmlaq_s32(acc[c], t0, sc[g]);
++            acc[c] = vmlaq_s32(acc[c], t1, sc[g + 1]);
++        }
++    }
++    for (int c = 0; c < 4; c++) {
++        const int16x8_t b0 = vld1q_s16(y[c]->bsums), b1 = vld1q_s16(y[c]->bsums + 8);
++        int32x4_t       m  = vmull_s16(vget_low_s16(b0), vget_low_s16(s0));
++        m = vmlal_s16(m, vget_high_s16(b0), vget_high_s16(s0));
++        m = vmlal_s16(m, vget_low_s16(b1), vget_low_s16(s1));
++        ms[c] = vmlal_s16(m, vget_high_s16(b1), vget_high_s16(s1));
++    }
++    const int32x4_t is4 = vpaddq_s32(vpaddq_s32(acc[0], acc[1]), vpaddq_s32(acc[2], acc[3]));
++    const int32x4_t ms4 = vpaddq_s32(vpaddq_s32(ms[0], ms[1]), vpaddq_s32(ms[2], ms[3]));
++    const int32x4_t v   = vsubq_s32(is4, vshlq_n_s32(ms4, 5));
++    sum = vfmaq_f32(sum, vmulq_n_f32(vld1q_f32(yd), d_all), vcvtq_f32_s32(v));
++}
++
++// Unpacked (unsigned 0..63) values of group g = 8j + 4s + k (j half, s step, k quarter), 16 per group.
++static inline void wide_q6p_unpack(const block_q6_K & x, int8x16_t * w) {
++    const uint8x16_t m4b = vdupq_n_u8(0xF), m3 = vdupq_n_u8(3);
++    for (int j = 0; j < 2; j++) {
++        const uint8x16_t qh0 = vld1q_u8(x.qh + 32 * j), qh1 = vld1q_u8(x.qh + 32 * j + 16);
++        for (int k = 0; k < 4; k++) {
++            const uint8x16_t l  = vld1q_u8(x.ql + 64 * j + 16 * k);
++            const uint8x16_t qh = (k & 1) ? qh1 : qh0;
++            const uint8x16_t h1 = vshlq_n_u8(vandq_u8(m3, k < 2 ? qh : vshrq_n_u8(qh, 2)), 4);
++            const uint8x16_t h2 = vshlq_n_u8(vandq_u8(m3, k < 2 ? vshrq_n_u8(qh, 4) : vshrq_n_u8(qh, 6)), 4);
++            w[8 * j + k]     = vreinterpretq_s8_u8(vorrq_u8(vandq_u8(l, m4b), h1));
++            w[8 * j + 4 + k] = vreinterpretq_s8_u8(vorrq_u8(vshrq_n_u8(l, 4), h2));
++        }
++    }
++}
++
++extern "C" bool ggml_wide_q6_K_cols(int n, float * dst, size_t ldo, const void * vx, size_t nbx, int nrows, const void * vy,
++                                    size_t ystride, int ncols) {
++    if (n % QK_K != 0 || ncols < 2 || ncols > wide_q6p_max_cols) {
++        return false;
++    }
++    const int nb = n / QK_K, ng = (ncols + 3) / 4;
++    for (int r = 0; r < nrows; r++) {
++        const block_q6_K * x = (const block_q6_K *) ((const char *) vx + r * nbx);
++        float32x4_t        sum[wide_q6p_max_cols / 4];
++        for (int gq = 0; gq < ng; gq++) {
++            sum[gq] = vdupq_n_f32(0);
++        }
++        for (int b = 0; b < nb; b++) {
++            int8x16_t w[16];
++            wide_q6p_unpack(x[b], w);
++            const int8x16_t sc  = vld1q_s8(x[b].scales);
++            const int16x8_t s0  = vmovl_s8(vget_low_s8(sc)), s1 = vmovl_s8(vget_high_s8(sc));
++            int32x4_t sc4[16];  // scale of group g in every lane
++            for (int g = 0; g < 16; g++) {
++                sc4[g] = vdupq_n_s32(x[b].scales[g]);
++            }
++            const float d_all = GGML_CPU_FP16_TO_FP32(x[b].d);
++            for (int gq = 0; gq < ng; gq++) {
++                const int left = ncols - 4 * gq;
++                if (left >= 4) {
++                    wide_q6p_group<4>(w, sc4, s0, s1, d_all, (const char *) vy, ystride, b, 4 * gq, sum[gq]);
++                } else if (left == 3) {
++                    wide_q6p_group<3>(w, sc4, s0, s1, d_all, (const char *) vy, ystride, b, 4 * gq, sum[gq]);
++                } else if (left == 2) {
++                    wide_q6p_group<2>(w, sc4, s0, s1, d_all, (const char *) vy, ystride, b, 4 * gq, sum[gq]);
++                } else {
++                    wide_q6p_group<1>(w, sc4, s0, s1, d_all, (const char *) vy, ystride, b, 4 * gq, sum[gq]);
++                }
++            }
++        }
++        for (int c = 0; c < ncols; c++) {
++            dst[c * ldo + r] = sum[c / 4][c % 4];
++        }
++    }
++    return true;
++}
++#endif
+--- a/ggml/src/ggml-cpu/arch/arm/repack-wide-tile.h
++++ b/ggml/src/ggml-cpu/arch/arm/repack-wide-tile.h
+@@ -0,0 +1,130 @@
++// NodeLLM: micro-kernels of the wide K-quant GEMM (see repack-wide.h). Included only by repack-wide.cpp.
++// Row invariance: the integer sums are exact, and the float steps below replicate the upstream kernels
++// (Q4_K/Q5_K: one fma per 64 elements and one fms per super-block; Q6_K: one fma per super-block), so every
++// output row is bit-identical to the upstream gemv/gemm result whatever the batch size N.
++#pragma once
++#include "repack-wide.h"
++#include <arm_neon.h>
++
++#define WIDE_DOT4(R, w, a)                         \
++    R[0] = vdotq_laneq_s32(R[0], w, a, 0);         \
++    R[1] = vdotq_laneq_s32(R[1], w, a, 1);         \
++    R[2] = vdotq_laneq_s32(R[2], w, a, 2);         \
++    R[3] = vdotq_laneq_s32(R[3], w, a, 3)
++
++// Q4_K / Q5_K tile: NR rows (4 or 8) x all 8 columns of the panel. Sub-blocks are summed in pairs with running
++// sums R: s_a*dot_a + s_b*dot_b = (s_a - s_b)*R_a + s_b*R_ab (see wide_scale_diffs). The float accumulators live
++// in the output rows (L1) so that all integer accumulators stay in registers.
++template <int NR>
++static inline void wide_tile_k(const ggml_wide_panel & p, const block_q8_Kx4 * qa, const block_q8_Kx4 * qb,
++                               const int8x16_t * bsq, float * s, size_t bs, bool first) {
++    constexpr int NH = 2;  // 4-column halves
++    float d8[8];           // activation scales of the NR rows
++    for (int r = 0; r < NR; r++) {
++        d8[r] = (r < 4 ? qa : qb)->d[r % 4];
++    }
++    for (int q = 0; q < 4; q++) {
++        int32x4_t R[NH][NR], Ia[NH][NR];
++        for (int h = 0; h < NH; h++) {
++            for (int r = 0; r < NR; r++) {
++                R[h][r] = vdupq_n_s32(0);
++            }
++        }
++        for (int j = 2 * q; j < 2 * q + 2; j++) {
++            for (int t = 0; t < 8; t++) {
++                const int       g  = j * 8 + t;
++                const int8x16_t a0 = vld1q_s8(qa->qs + 16 * g);
++                const int8x16_t a1 = NR == 8 ? vld1q_s8(qb->qs + 16 * g) : a0;
++                for (int h = 0; h < NH; h++) {
++                    const int8x16_t w = vld1q_s8(p.q[g] + 16 * h);
++                    WIDE_DOT4(R[h], w, a0);
++                    if (NR == 8) {
++                        WIDE_DOT4((R[h] + 4), w, a1);
++                    }
++                }
++            }
++            for (int h = 0; h < NH; h++) {
++                const int32x4_t dsv = vld1q_s32(p.dsc[j] + 4 * h);
++                for (int r = 0; r < NR; r++) {
++                    Ia[h][r] = (j & 1) ? vmlaq_s32(Ia[h][r], R[h][r], dsv) : vmulq_s32(R[h][r], dsv);
++                }
++            }
++        }
++        for (int h = 0; h < NH; h++) {
++            const float32x4_t dv = vld1q_f32(p.d + 4 * h);
++            for (int r = 0; r < NR; r++) {
++                float *           o   = s + r * bs + 4 * h;
++                const float32x4_t acc = first && q == 0 ? vdupq_n_f32(0) : vld1q_f32(o);
++                vst1q_f32(o, vfmaq_f32(acc, vmulq_n_f32(dv, d8[r]), vcvtq_f32_s32(Ia[h][r])));
++            }
++        }
++    }
++    for (int h = 0; h < NH; h++) {  // sum_j min_j * bsum_j with bsum = 64*hi + lo split into int8 (see wide_bsums)
++        const int8x16_t   m0 = vld1q_s8(p.mq[0] + 16 * h);
++        const int8x16_t   m1 = vld1q_s8(p.mq[1] + 16 * h);
++        const float32x4_t dm = vld1q_f32(p.dmin + 4 * h);
++        for (int q = 0; q < NR / 4; q++) {
++            int32x4_t         B[4];
++            const int8x16_t * v = bsq + 4 * q;
++            for (int r = 0; r < 4; r++) {
++                B[r] = vdupq_n_s32(0);
++            }
++            WIDE_DOT4(B, m0, v[0]);
++            WIDE_DOT4(B, m1, v[1]);
++            for (int r = 0; r < 4; r++) {
++                B[r] = vshlq_n_s32(B[r], 6);
++            }
++            WIDE_DOT4(B, m0, v[2]);
++            WIDE_DOT4(B, m1, v[3]);
++            for (int r = 0; r < 4; r++) {
++                float * o = s + (4 * q + r) * bs + 4 * h;
++                vst1q_f32(o, vmlsq_f32(vld1q_f32(o), vcvtq_f32_s32(B[r]), vmulq_n_f32(dm, d8[4 * q + r])));
++            }
++        }
++    }
++}
++
++// Q6_K tile: whole-super-block integer sum (running sums over 16 sub-blocks), one float step per row.
++template <int NR>
++static inline void wide_tile_6(const ggml_wide_panel & p, const block_q8_Kx4 * qa, const block_q8_Kx4 * qb,
++                               int c0, float * s, size_t bs, bool first) {
++    constexpr int NH = 8 / NR;
++    int32x4_t     R[NH][8], I[NH][8];
++    for (int h = 0; h < NH; h++) {
++        for (int r = 0; r < 8; r++) {
++            R[h][r] = vdupq_n_s32(0);
++            I[h][r] = vdupq_n_s32(0);
++        }
++    }
++    for (int j = 0; j < 16; j++) {
++        for (int t = 0; t < 4; t++) {
++            const int       g  = j * 4 + t;
++            const int8x16_t a0 = vld1q_s8(qa->qs + 16 * g);
++            const int8x16_t a1 = NR == 8 ? vld1q_s8(qb->qs + 16 * g) : a0;
++            for (int h = 0; h < NH; h++) {
++                const int8x16_t w = vld1q_s8(p.q[g] + 4 * c0 + 16 * h);
++                WIDE_DOT4(R[h], w, a0);
++                if (NR == 8) {
++                    WIDE_DOT4((R[h] + 4), w, a1);
++                }
++            }
++        }
++        for (int h = 0; h < NH; h++) {
++            const int32x4_t dsv = vld1q_s32(p.dsc[j] + c0 + 4 * h);
++            for (int r = 0; r < NR; r++) {
++                I[h][r] = vmlaq_s32(I[h][r], R[h][r], dsv);
++            }
++        }
++    }
++    for (int h = 0; h < NH; h++) {
++        const int         c  = c0 + 4 * h;
++        const float32x4_t dv = vld1q_f32(p.d + c);
++        for (int r = 0; r < NR; r++) {
++            const float d8  = (r < 4 ? qa : qb)->d[r % 4];
++            float32x4_t acc = first ? vdupq_n_f32(0) : vld1q_f32(s + r * bs + c);
++            const float32x4_t w = vmulq_f32(vcvtq_f32_s32(I[h][r]), vmulq_n_f32(dv, d8));  // mul, then add, as the gemv
++            acc = vaddq_f32(acc, w);
++            vst1q_f32(s + r * bs + c, acc);
++        }
++    }
++}
+--- a/ggml/src/ggml-cpu/CMakeLists.txt
++++ b/ggml/src/ggml-cpu/CMakeLists.txt
+@@ -104,6 +104,10 @@
+         list(APPEND GGML_CPU_SOURCES
+             ggml-cpu/arch/arm/quants.c
+             ggml-cpu/arch/arm/repack.cpp
++            ggml-cpu/arch/arm/repack-wide.cpp
++            ggml-cpu/arch/arm/repack-wide-expand.cpp
++            ggml-cpu/arch/arm/repack-wide-q2k.cpp
++            ggml-cpu/arch/arm/repack-wide-q6p.cpp
+             )
+ 
+         # MSVC proper (not clang-cl) has no -mcpu/-march for ARM: features can only be
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -1162,6 +1162,14 @@
+ 
+ // ggml_compute_forward_mul_mat
+ 
++#if defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
++// NodeLLM: multi-column Q2_K kernel for the coarse two-pass head, bit-identical to ggml_vec_dot_q2_K_q8_K.
++bool ggml_wide_q2_K_cols(int n, float * dst, size_t ldo, const void * vx, size_t nbx, int nrows, const void * vy,
++                         size_t ystride, int ncols);
++bool ggml_wide_q6_K_cols(int n, float * dst, size_t ldo, const void * vx, size_t nbx, int nrows, const void * vy,
++                         size_t ystride, int ncols);
++#endif
++
+ static void ggml_compute_forward_mul_mat_one_chunk(
+     const struct ggml_compute_params * params,
+     struct ggml_tensor * dst,
+@@ -1211,6 +1219,17 @@
+ 
+     for (int64_t iir1 = ir1_start; iir1 < ir1_end; iir1 += blck_1) {
+         for (int64_t iir0 = ir0_start; iir0 < ir0_end; iir0 += blck_0) {
++#if defined(__aarch64__) && defined(__ARM_FEATURE_DOTPROD)
++            // NodeLLM: 2-16 columns of a 2D Q2_K / plain Q6_K matmul share one unpacking of every weight block.
++            if ((type == GGML_TYPE_Q2_K || type == GGML_TYPE_Q6_K) && src1->type != vec_dot_type && num_rows_per_vec_dot == 1 &&
++                ne12 == 1 && ne13 == 1 && ne02 == 1 && ne03 == 1 &&
++                (type == GGML_TYPE_Q2_K ? ggml_wide_q2_K_cols : ggml_wide_q6_K_cols)(
++                    ne00, (float *) ((char *) dst->data + iir1 * nb1) + iir0, nb1 / nb0,
++                    (const char *) src0->data + iir0 * nb01, nb01, (int) (MIN(iir0 + blck_0, ir0_end) - iir0),
++                    (const char *) wdata + iir1 * row_size, src1_col_stride, (int) MIN(blck_1, ir1_end - iir1))) {
++                continue;
++            }
++#endif
+             for (int64_t ir1 = iir1; ir1 < iir1 + blck_1 && ir1 < ir1_end; ir1 += num_rows_per_vec_dot) {
+                 const int64_t i13 = (ir1 / (ne12 * ne1));
+                 const int64_t i12 = (ir1 - i13 * ne12 * ne1) / ne1;

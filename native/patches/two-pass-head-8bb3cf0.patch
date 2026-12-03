@@ -1,0 +1,431 @@
+# Patch: two-pass output layer (llama.cpp 8bb3cf0, NodeLLM). A low-bit coarse copy of the output matrix
+# (LLAMA_TWO_PASS_HEAD=<ggml type>, e.g. q2_K, built with a fast min/max quantizer) scores the vocabulary; the top
+# LLAMA_TWO_PASS_CANDIDATES (default 1024) are rescored exactly from the original rows (tied embedding, or an untied
+# output kept unrepacked in the mapping). Hooked in build_lora_mm through a registry, so every architecture qualifies.
+# SM-A528B Qwen3.5-2B Q4_K_M: decode 9.49 -> 11.23 t/s, load +0.6 s, KL vs exact 6.5e-3. Off unless the variable is set.
+diff --color -ruN a/src/CMakeLists.txt b/src/CMakeLists.txt
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -37,6 +37,9 @@
+     llama-model-loader.cpp
+     llama-model-saver.cpp
+     llama-model.cpp
++    llama-two-pass-head.cpp
++    llama-two-pass-head-ops.cpp
++    llama-two-pass-quant.cpp
+     llama-quant.cpp
+     llama-sampler.cpp
+     llama-vocab.cpp
+diff --color -ruN a/src/llama.cpp b/src/llama.cpp
+--- a/src/llama.cpp
++++ b/src/llama.cpp
+@@ -9,6 +9,7 @@
+ #include "llama-vocab.h"
+ #include "llama-model-loader.h"
+ #include "llama-model-saver.h"
++#include "llama-two-pass-head.h"
+ #include "llama-model.h"
+ 
+ #include "ggml.h"
+@@ -369,6 +370,7 @@
+         if (!model->load_tensors(ml)) {
+             return {-2, nullptr};
+         }
++        model->two_pass_head = llama_two_pass_head_prepare(*model);
+ 
+         return {0, model_ptr.release()};
+     } catch (const std::exception & err) {
+diff --color -ruN a/src/llama-graph.cpp b/src/llama-graph.cpp
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -1,3 +1,4 @@
++#include "llama-two-pass-head.h"
+ #include "llama-graph.h"
+ 
+ #include "llama-impl.h"
+@@ -1616,6 +1617,12 @@
+           ggml_tensor * w,
+           ggml_tensor * cur,
+           ggml_tensor * w_s) const {
++    // NodeLLM: an output matrix with a coarse copy takes the two-pass path (llama-two-pass-head.h).
++    if (!w_s && loras->empty() && build_hadamard_input(w, cur) == cur) {
++        if (ggml_tensor * two_pass = llama_two_pass_head_apply(ctx0, w, cur)) {
++            return two_pass;
++        }
++    }
+     cur = build_hadamard_input(w, cur);
+     ggml_tensor * res = ggml_mul_mat(ctx0, w, cur);
+ 
+diff --color -ruN a/src/llama-model.h b/src/llama-model.h
+--- a/src/llama-model.h
++++ b/src/llama-model.h
+@@ -703,6 +703,7 @@
+     struct ggml_tensor * output_res_score = nullptr; // kimi-k3: final cross-layer residual mix
+     struct ggml_tensor * output_norm_b   = nullptr;
+     struct ggml_tensor * output          = nullptr;
++    std::shared_ptr<struct llama_two_pass_head> two_pass_head; // NodeLLM: coarse copy of a tied output matrix
+     struct ggml_tensor * output_b        = nullptr;
+     struct ggml_tensor * output_norm_enc = nullptr;
+ 
+diff --color -ruN a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
+--- a/src/llama-model-loader.cpp
++++ b/src/llama-model-loader.cpp
+@@ -1,3 +1,4 @@
++#include "llama-two-pass-head.h"
+ #include "llama-model-loader.h"
+ 
+ #include "ggml-alloc.h"
+@@ -1266,6 +1267,15 @@
+             }
+         }
+ 
++        // NodeLLM two-pass head (llama-two-pass-head.h): an untied output matrix that lands on the CPU stays in the
++        // plain CPU buffer (mapped, standard layout) so its rows can be rescored; the coarse copy does the full pass.
++        if (tn.str() == "output.weight" && llama_two_pass_head_requested()) {
++            auto * dev = ggml_backend_buft_get_device(buft);
++            if (dev && ggml_backend_dev_type(dev) == GGML_BACKEND_DEVICE_TYPE_CPU) {
++                buft = ggml_backend_dev_buffer_type(dev);
++            }
++        }
++
+         // avoid using a host buffer when using mmap
+         auto * buft_dev = ggml_backend_buft_get_device(buft);
+         if (use_mmap && buft_dev && buft == ggml_backend_dev_host_buffer_type(buft_dev)) {
+diff --color -ruN a/src/llama-two-pass-head.cpp b/src/llama-two-pass-head.cpp
+--- a/src/llama-two-pass-head.cpp
++++ b/src/llama-two-pass-head.cpp
+@@ -0,0 +1,118 @@
++#include "llama-two-pass-head-impl.h"
++
++#include "llama-impl.h"
++#include "llama-model.h"
++
++#include "ggml-backend.h"
++
++#include <algorithm>
++#include <cstdlib>
++#include <cstring>
++#include <thread>
++#include <vector>
++
++
++static ggml_type parse_type(const char * name) {
++    for (int t = 0; t < GGML_TYPE_COUNT; ++t) {
++        const char * tn = ggml_type_name((ggml_type) t);
++        if (tn && strcmp(tn, name) == 0) {
++            return (ggml_type) t;
++        }
++    }
++    return GGML_TYPE_COUNT;
++}
++
++// CPU buffer type for the coarse copy: the repacking type for the formats it repacks, else plain CPU.
++static ggml_backend_buffer_type_t pick_buft(ggml_type type) {
++    ggml_backend_dev_t cpu = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU);
++    if (!cpu) {
++        return nullptr;
++    }
++    const bool repackable = type == GGML_TYPE_Q4_0 || type == GGML_TYPE_Q4_K || type == GGML_TYPE_IQ4_NL || type == GGML_TYPE_Q8_0;
++    ggml_backend_reg_t reg = ggml_backend_dev_backend_reg(cpu);
++    auto get_extra = (ggml_backend_dev_get_extra_bufts_t) ggml_backend_reg_get_proc_address(reg, "ggml_backend_dev_get_extra_bufts");
++    if (repackable && get_extra) {
++        for (ggml_backend_buffer_type_t * b = get_extra(cpu); b && *b; ++b) {
++            if (strstr(ggml_backend_buft_name(*b), "REPACK")) {
++                return *b;
++            }
++        }
++    }
++    return ggml_backend_dev_buffer_type(cpu);
++}
++
++bool llama_two_pass_head_requested() {
++    const char * env = getenv("LLAMA_TWO_PASS_HEAD");
++    return env && *env && strcmp(env, "0") != 0 && parse_type(env) != GGML_TYPE_COUNT;
++}
++
++std::shared_ptr<llama_two_pass_head> llama_two_pass_head_prepare(const llama_model & model) {
++    const char * env = getenv("LLAMA_TWO_PASS_HEAD");
++    const ggml_tensor * out = model.output;
++    const ggml_tensor * emb = model.tok_embd;
++    if (!env || !*env || strcmp(env, "0") == 0 || !out || !emb || model.output_s || model.output_b) {
++        return nullptr;
++    }
++    const ggml_type type = parse_type(env);
++    // Exact rows come from the tied embedding, or from an untied output matrix kept in the file mapping (the app
++    // overrides its buffer type so it is not repacked). Either way the source must be host-readable, standard layout.
++    const bool tied = strcmp(out->name, emb->name) == 0 && out->ne[0] == emb->ne[0] && out->ne[1] == emb->ne[1];
++    const ggml_tensor * src = tied ? emb : out;
++    if (type == GGML_TYPE_COUNT || !src->buffer || !ggml_backend_buffer_is_host(src->buffer) ||
++        strstr(ggml_backend_buffer_name(src->buffer), "REPACK") || ggml_type_size(type) * ggml_blck_size(src->type) >=
++        ggml_type_size(src->type) * ggml_blck_size(type) || src->ne[0] % ggml_blck_size(type) != 0) {
++        LLAMA_LOG_INFO("%s: two-pass head off (type=%s tied=%d source=%s)\n", __func__, env, tied,
++                       src->buffer ? ggml_backend_buffer_name(src->buffer) : "none");
++        return nullptr;
++    }
++    const int64_t n_embd = src->ne[0], n_vocab = src->ne[1];
++    auto st = std::make_shared<llama_two_pass_head>();
++    if (const char * c = getenv("LLAMA_TWO_PASS_CANDIDATES")) {
++        st->n_cand = std::max(1, atoi(c));
++    }
++    if (const char * r = getenv("LLAMA_TWO_PASS_MAX_ROWS")) {
++        st->max_rows = std::max(1, atoi(r));
++    }
++    st->exact = src;
++    ggml_init_params ip = { ggml_tensor_overhead() * 2, nullptr, true };
++    st->ctx.reset(ggml_init(ip));
++    st->coarse = ggml_new_tensor_2d(st->ctx.get(), type, n_embd, n_vocab);
++    ggml_set_name(st->coarse, "output_coarse.weight");
++    ggml_backend_buffer_type_t buft = pick_buft(type);
++    if (!buft) {
++        return nullptr;
++    }
++    st->buf.reset(ggml_backend_alloc_ctx_tensors_from_buft(st->ctx.get(), buft));
++    if (!st->buf) {
++        return nullptr;
++    }
++    // Dequantize the exact rows and requantize them to the coarse type, in parallel row ranges.
++    std::vector<uint8_t> q(ggml_row_size(type, n_embd) * n_vocab);
++    const ggml_to_float_t to_float = ggml_get_type_traits(src->type)->to_float;
++    const int nth = (int) std::max(1u, std::min(8u, std::thread::hardware_concurrency()));
++    std::vector<std::thread> workers;
++    for (int t = 0; t < nth; ++t) {
++        workers.emplace_back([&, t] {
++            std::vector<float> row(n_embd);
++            for (int64_t r = t; r < n_vocab; r += nth) {
++                to_float((const char *) src->data + r * src->nb[1], row.data(), n_embd);
++                void * qrow = q.data() + r * ggml_row_size(type, n_embd);
++                if (type == GGML_TYPE_Q2_K) {
++                    llama_two_pass_quantize_q2_K(row.data(), qrow, n_embd);
++                } else {
++                    ggml_quantize_chunk(type, row.data(), qrow, 0, 1, n_embd, nullptr);
++                }
++            }
++        });
++    }
++    for (auto & w : workers) {
++        w.join();
++    }
++    ggml_backend_tensor_set(st->coarse, q.data(), 0, q.size());
++    // The source rows stay mapped: the exact rescoring reads up to 1024 of them per token, and releasing them
++    // (MADV_DONTNEED) cost 1600-3000 major faults per in-app turn on the SM-A528B.
++    llama_two_pass_head_register(out, st);
++    LLAMA_LOG_INFO("%s: two-pass head %s in %s, %.1f MiB, %d candidates\n", __func__, ggml_type_name(type),
++                   ggml_backend_buft_name(buft), ggml_backend_buffer_get_size(st->buf.get()) / 1048576.0, st->n_cand);
++    return st;
++}
+diff --color -ruN a/src/llama-two-pass-head.h b/src/llama-two-pass-head.h
+--- a/src/llama-two-pass-head.h
++++ b/src/llama-two-pass-head.h
+@@ -0,0 +1,24 @@
++#pragma once
++
++// Two-pass output layer (NodeLLM). A low-bit copy of a tied output matrix scores the whole vocabulary,
++// then the top candidates of every column are rescored exactly from the original rows. Decode reads the
++// coarse copy instead of the full-precision matrix; logits outside the candidates keep the coarse value.
++
++#include "ggml.h"
++
++#include <memory>
++
++struct llama_model;
++struct llama_two_pass_head;
++
++// Builds the coarse copy after the weights are loaded. Enabled by LLAMA_TWO_PASS_HEAD=<ggml type name>
++// (e.g. q3_K, q4_0); LLAMA_TWO_PASS_CANDIDATES sets the exact candidates per column (default 1024).
++// Returns nullptr (feature off) when the model does not qualify; never throws.
++std::shared_ptr<llama_two_pass_head> llama_two_pass_head_prepare(const llama_model & model);
++
++// True when LLAMA_TWO_PASS_HEAD asks for a coarse copy (the loader then keeps an untied output unrepacked).
++bool llama_two_pass_head_requested();
++
++// Logits [n_vocab, n_tokens] when `w` is an output matrix with a coarse copy (registered by prepare), else nullptr.
++// Called from llm_graph_context::build_lora_mm, so every architecture with a tied head is covered.
++ggml_tensor * llama_two_pass_head_apply(ggml_context * ctx, const ggml_tensor * w, ggml_tensor * cur);
+diff --color -ruN a/src/llama-two-pass-head-impl.h b/src/llama-two-pass-head-impl.h
+--- a/src/llama-two-pass-head-impl.h
++++ b/src/llama-two-pass-head-impl.h
+@@ -0,0 +1,23 @@
++#pragma once
++
++// Private state and graph ops of the two-pass output layer (llama-two-pass-head.h).
++
++#include "llama-two-pass-head.h"
++
++#include "ggml-cpp.h"
++
++struct llama_two_pass_head {
++    ggml_context_ptr        ctx;
++    ggml_backend_buffer_ptr buf;
++    ggml_tensor *           coarse = nullptr;  // [n_embd, n_vocab], low-bit
++    const ggml_tensor *     exact  = nullptr;  // tied token embedding, host-readable standard layout
++    int                     n_cand = 1024;
++    int64_t                 max_rows = 2;      // larger batches use the exact matmul (LLAMA_TWO_PASS_MAX_ROWS)
++};
++
++// Makes `w` resolve to `st` in llama_two_pass_head_apply for as long as `st` lives.
++void llama_two_pass_head_register(const ggml_tensor * w, const std::shared_ptr<llama_two_pass_head> & st);
++// Fast q2_K rows (k multiple of 256) in ggml block layout; see llama-two-pass-quant.cpp.
++void llama_two_pass_quantize_q2_K(const float * x, void * dst, int64_t k);
++void llama_two_pass_head_select(ggml_tensor * dst, int ith, int nth, void * userdata);
++void llama_two_pass_head_refine(ggml_tensor * dst, int ith, int nth, void * userdata);
+diff --color -ruN a/src/llama-two-pass-head-ops.cpp b/src/llama-two-pass-head-ops.cpp
+--- a/src/llama-two-pass-head-ops.cpp
++++ b/src/llama-two-pass-head-ops.cpp
+@@ -0,0 +1,94 @@
++#include "llama-two-pass-head-impl.h"
++
++#include <algorithm>
++#include <mutex>
++#include <unordered_map>
++#include <functional>
++#include <numeric>
++#include <vector>
++
++// Picks the top n_cand coarse logits of every column into dst (I32 [n_cand, n_tokens]). A threshold from a
++// strided sample keeps the full sort off the 10^5-entry vocabulary; exact fallback when the sample misjudges.
++void llama_two_pass_head_select(ggml_tensor * dst, int ith, int nth, void * userdata) {
++    GGML_UNUSED(nth);
++    GGML_UNUSED(userdata);
++    const ggml_tensor * coarse = dst->src[0];
++    const int64_t n_vocab = coarse->ne[0], n_cand = dst->ne[0];
++    thread_local std::vector<float> sample;
++    thread_local std::vector<int32_t> pick;
++    for (int64_t j = ith; j < coarse->ne[1]; j += nth) {
++        const float * l = (const float *) ((const char *) coarse->data + j * coarse->nb[1]);
++        int32_t * out = (int32_t *) ((char *) dst->data + j * dst->nb[1]);
++        const int64_t stride = std::max<int64_t>(1, n_vocab / 8192);
++        sample.clear();
++        for (int64_t v = 0; v < n_vocab; v += stride) sample.push_back(l[v]);
++        // Rank of n_cand in the sample, doubled for margin.
++        const int64_t rank = std::min<int64_t>((int64_t) sample.size() - 1, 2 * n_cand / stride + 8);
++        std::nth_element(sample.begin(), sample.begin() + rank, sample.end(), std::greater<float>());
++        float thr = sample[rank];
++        pick.clear();
++        for (int64_t v = 0; v < n_vocab; ++v) if (l[v] >= thr) pick.push_back((int32_t) v);
++        if ((int64_t) pick.size() < n_cand) {
++            pick.resize(n_vocab);
++            std::iota(pick.begin(), pick.end(), 0);
++        }
++        std::nth_element(pick.begin(), pick.begin() + n_cand, pick.end(), [l](int32_t a, int32_t b) { return l[a] > l[b]; });
++        std::copy(pick.begin(), pick.begin() + n_cand, out);
++    }
++}
++
++// Rescores the selected candidates exactly, in place; candidates are split across threads.
++void llama_two_pass_head_refine(ggml_tensor * dst, int ith, int nth, void * userdata) {
++    const auto * st = (const llama_two_pass_head *) userdata;
++    const ggml_tensor * sel = dst->src[1];
++    const ggml_tensor * hid = dst->src[2];
++    const int64_t n_embd = hid->ne[0], n_cand = sel->ne[0];
++    const ggml_to_float_t to_float = ggml_get_type_traits(st->exact->type)->to_float;
++    thread_local std::vector<float> row;
++    row.resize(n_embd);
++    for (int64_t j = 0; j < dst->ne[1]; ++j) {
++        float * logits = (float *) ((char *) dst->data + j * dst->nb[1]);
++        const float * h = (const float *) ((const char *) hid->data + j * hid->nb[1]);
++        const int32_t * cand = (const int32_t *) ((const char *) sel->data + j * sel->nb[1]);
++        for (int64_t c = ith; c < n_cand; c += nth) {
++            const int32_t r = cand[c];
++            to_float((const char *) st->exact->data + r * st->exact->nb[1], row.data(), n_embd);
++            float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
++            for (int64_t k = 0; k + 3 < n_embd; k += 4) {
++                a0 += row[k] * h[k]; a1 += row[k + 1] * h[k + 1]; a2 += row[k + 2] * h[k + 2]; a3 += row[k + 3] * h[k + 3];
++            }
++            logits[r] = (a0 + a1) + (a2 + a3);
++        }
++    }
++}
++
++// Output matrices with a coarse copy; weak references so a freed model never resolves.
++static std::mutex registry_mutex;
++static std::unordered_map<const ggml_tensor *, std::weak_ptr<llama_two_pass_head>> registry;
++
++void llama_two_pass_head_register(const ggml_tensor * w, const std::shared_ptr<llama_two_pass_head> & st) {
++    std::lock_guard<std::mutex> lock(registry_mutex);
++    registry[w] = st;
++}
++
++ggml_tensor * llama_two_pass_head_apply(ggml_context * ctx, const ggml_tensor * w, ggml_tensor * cur) {
++    std::shared_ptr<llama_two_pass_head> st;
++    {
++        std::lock_guard<std::mutex> lock(registry_mutex);
++        auto it = registry.find(w);
++        if (it == registry.end() || !(st = it->second.lock())) {
++            return nullptr;
++        }
++    }
++    // Batches above max_rows (parallel sequences) score faster with the exact matmul than with the q2_K vec_dot.
++    if (cur->type != GGML_TYPE_F32 || cur->ne[0] % 4 != 0 || cur->ne[0] != st->coarse->ne[0] || cur->ne[1] > st->max_rows) {
++        return nullptr;
++    }
++    ggml_tensor * coarse = ggml_mul_mat(ctx, st->coarse, cur);
++    const int64_t n_cand = std::min<int64_t>(st->n_cand, coarse->ne[0]);
++    ggml_tensor * sel_args[] = { coarse };
++    ggml_tensor * sel = ggml_custom_4d(ctx, GGML_TYPE_I32, n_cand, coarse->ne[1], 1, 1, sel_args, 1,
++                                       llama_two_pass_head_select, GGML_N_TASKS_MAX, st.get());
++    ggml_tensor * args[] = { sel, cur };
++    return ggml_custom_inplace(ctx, coarse, args, 2, llama_two_pass_head_refine, GGML_N_TASKS_MAX, st.get());
++}
+diff --color -ruN a/src/llama-two-pass-quant.cpp b/src/llama-two-pass-quant.cpp
+--- a/src/llama-two-pass-quant.cpp
++++ b/src/llama-two-pass-quant.cpp
+@@ -0,0 +1,59 @@
++// Fast q2_K quantization for the two-pass coarse copy (NodeLLM). Same block layout as ggml's quantize_row_q2_K_ref,
++// but every 16-value group takes its scale and offset from min/max in one pass instead of the iterative fit, which
++// made building a 248k-row copy take about 8 s on a Cortex-A78. The coarse copy only ranks candidates; the exact
++// rescoring fixes their values, so the fit quality matters little (measured by the two-pass KL test).
++#include "llama-two-pass-head-impl.h"
++
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++
++namespace {
++constexpr int QK = 256;  // QK_K
++struct block_q2_K_raw {
++    uint8_t     scales[QK / 16];
++    uint8_t     qs[QK / 4];
++    ggml_fp16_t d;
++    ggml_fp16_t dmin;
++};
++static_assert(sizeof(block_q2_K_raw) == 84, "q2_K block layout");
++
++int nearest(float v) { return (int) lrintf(v); }
++}  // namespace
++
++void llama_two_pass_quantize_q2_K(const float * x, void * dst, int64_t k) {
++    auto * y = (block_q2_K_raw *) dst;
++    uint8_t L[QK];
++    float scales[QK / 16], mins[QK / 16];
++    for (int64_t i = 0; i < k / QK; ++i, x += QK) {
++        float max_scale = 0, max_min = 0;
++        for (int j = 0; j < QK / 16; ++j) {
++            const float * g = x + 16 * j;
++            const float lo = std::min(0.0f, *std::min_element(g, g + 16));
++            const float hi = *std::max_element(g, g + 16);
++            scales[j] = (hi - lo) / 3.0f;
++            mins[j] = -lo;
++            max_scale = std::max(max_scale, scales[j]);
++            max_min = std::max(max_min, mins[j]);
++        }
++        const float is = max_scale > 0 ? 15.0f / max_scale : 0.0f, im = max_min > 0 ? 15.0f / max_min : 0.0f;
++        for (int j = 0; j < QK / 16; ++j) {
++            y[i].scales[j] = (uint8_t) (std::min(15, nearest(is * scales[j])) | (std::min(15, nearest(im * mins[j])) << 4));
++        }
++        y[i].d = ggml_fp32_to_fp16(max_scale / 15.0f);
++        y[i].dmin = ggml_fp32_to_fp16(max_min / 15.0f);
++        const float d0 = ggml_fp16_to_fp32(y[i].d), m0 = ggml_fp16_to_fp32(y[i].dmin);
++        for (int j = 0; j < QK / 16; ++j) {
++            const float d = d0 * (y[i].scales[j] & 0xF), dm = m0 * (y[i].scales[j] >> 4);
++            for (int l = 0; l < 16; ++l) {
++                L[16 * j + l] = d > 0 ? (uint8_t) std::max(0, std::min(3, nearest((x[16 * j + l] + dm) / d))) : 0;
++            }
++        }
++        for (int j = 0; j < QK; j += 128) {
++            for (int l = 0; l < 32; ++l) {
++                y[i].qs[j / 4 + l] = L[j + l] | (L[j + l + 32] << 2) | (L[j + l + 64] << 4) | (L[j + l + 96] << 6);
++            }
++        }
++    }
++}

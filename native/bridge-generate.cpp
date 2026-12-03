@@ -10,6 +10,7 @@ Java_nodellm_android_NativeBackend_nativeGenerate(JNIEnv *env, jobject, jlong ha
         if (!handle || !callback) throw std::runtime_error("Model or callback missing");
         auto [role_values, content_values] = read_messages(env, roles, contents);
         auto &engine = *reinterpret_cast<Engine *>(handle);
+        if (engine.batch) throw std::runtime_error("Use the parallel lanes: this model was loaded with parallel requests");
         auto request = read_generate_request(env, request_object);
         prepare_generate_request(request, engine.context_size);
         const auto stats = generate(env, engine, role_values, content_values, request, callback);
@@ -31,6 +32,7 @@ Java_nodellm_android_NativeBackend_nativePromptLogits(JNIEnv *env, jobject, jlon
     try {
         if (!handle || !callback) throw std::runtime_error("Model or callback missing");
         auto [role_values, content_values] = read_messages(env, roles, contents);
+        if (reinterpret_cast<Engine *>(handle)->batch) throw std::runtime_error("Logits probe is unavailable with parallel requests");
         GenerateRequest request;
         request.maximum_tokens = 1;
         request.temperature = 0;

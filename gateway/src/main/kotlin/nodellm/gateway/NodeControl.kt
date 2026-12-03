@@ -15,6 +15,8 @@ interface NodeControl {
     /** Model, engine, network and secret state; secrets are reported only as configured/absent. */
     fun snapshot(): Map<String, Any?>
     fun configureEngine(contextSize: Int, threads: Int)
+    /** Client requests decoded together (docs/continuous-batching.md); 1 = one at a time. Saved, then applied by a reload. */
+    fun setParallelRequests(value: Int) { throw UnsupportedOperationException("Parallel requests are available only on the phone") }
     fun setSystemPrompt(prompt: String)
     fun setPort(port: Int)
     /** Write-only provider credential; blank removes it. */

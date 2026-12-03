@@ -13,6 +13,7 @@ int main() {
     // Load lines used by the buffer summary are kept; generic INFO is not.
     expect(classify(GGML_LOG_LEVEL_INFO, "load_tensors:   CPU_REPACK model buffer size =   450.00 MiB\n").keep, "buffer line kept");
     expect(classify(GGML_LOG_LEVEL_INFO, "load_backend: loaded CPU backend from libggml-cpu-android_armv8.2_2.so\n").keep, "backend line kept");
+    expect(classify(GGML_LOG_LEVEL_INFO, "llama_two_pass_head_prepare: two-pass head q2_K in CPU, 167.0 MiB, 1024 candidates\n").keep, "two-pass head line kept");
     expect(!classify(GGML_LOG_LEVEL_INFO, "llama_context: sampler chain built\n").keep, "generic INFO dropped");
     expect(!classify(GGML_LOG_LEVEL_DEBUG, "n_batch debug detail\n").keep, "DEBUG always dropped");
     expect(!classify(GGML_LOG_LEVEL_CONT, "continuation of n_batch\n").keep, "CONT always dropped");

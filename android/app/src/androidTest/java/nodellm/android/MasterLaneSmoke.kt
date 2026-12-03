@@ -27,6 +27,8 @@ object MasterLaneSmoke {
                     firstText.putIfAbsent(name, System.nanoTime()); onText(text)
                 }
             }
+            override fun generateInLane(master: Boolean, model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
+                                        cancelled: () -> Boolean, onText: (String) -> Unit) = generate(model, messages, parameters, cancelled, onText)
         }
         val keys = KeyRegistry()
         val master = Identity("fixture-master", "fixture-native", Role.MASTER, Scopes.user)

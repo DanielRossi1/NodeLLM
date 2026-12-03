@@ -10,7 +10,7 @@ object ContextNumericalSmoke {
     fun check(file: File): Map<String, Any> {
         val backend = NativeBackend()
         try {
-            backend.load(file, "numerical", 512, 2)
+            backend.load(file, "numerical", 2048, 2) // the default system prompt alone is about 500 tokens
             val messages = listOf(ChatMessage("user", "A short explanation of blue sky."))
             val fresh = backend.promptLogits(messages)
             var chunks = 0

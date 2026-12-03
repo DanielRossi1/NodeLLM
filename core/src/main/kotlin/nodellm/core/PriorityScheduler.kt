@@ -3,8 +3,9 @@ package nodellm.core
 import java.util.UUID
 
 /**
- * Single inference slot. Cancellation retains the slot until its worker exits.
- * Master jobs form a FIFO lane chosen before any client; no running job is preempted.
+ * Inference slots. Cancellation retains a slot until its worker exits. Master jobs form a FIFO lane chosen before any
+ * client; no running job is preempted. With one client slot (the default) a single job runs at a time; with more,
+ * up to [clientSlots] client jobs and one master job run together (SlotAdmission, docs/continuous-batching.md).
  */
 class PriorityScheduler(
     private val policy: QueuePolicy,
@@ -13,11 +14,16 @@ class PriorityScheduler(
 ) {
     private val jobs = linkedMapOf<String, Job>()
     private var sequence = 0L
-    private var active: String? = null
+    private val running = linkedSetOf<String>()
+    private val exclusiveRunning = mutableSetOf<String>()
+    /** Client jobs that may run together; set from the loaded runtime (InferenceBackend.parallelSlots). */
+    var clientSlots: Int = 1
+        @Synchronized get
+        @Synchronized set(value) { require(value in 1..ParallelSlots.MAXIMUM) { "Invalid parallel slots" }; field = value }
 
     @Synchronized fun masterWaiting(): Boolean = jobs.values.any { it.master && it.state in setOf(JobState.QUEUED, JobState.RUNNING) }
     /** Queued work counts as busy unless [excluded] (for example, requests parked until a model loads). */
-    @Synchronized fun busy(excluded: (Job) -> Boolean = { false }): Boolean = active != null || jobs.values.any { it.state == JobState.QUEUED && !excluded(it) }
+    @Synchronized fun busy(excluded: (Job) -> Boolean = { false }): Boolean = running.isNotEmpty() || jobs.values.any { it.state == JobState.QUEUED && !excluded(it) }
     @Synchronized fun waiting(): Boolean = jobs.values.any { it.state == JobState.QUEUED }
 
     @Synchronized
@@ -31,7 +37,7 @@ class PriorityScheduler(
         if (!master && queued.size >= limits.maximumQueued)
             throw QueueFull("Global queue limit reached")
         val outstanding = jobs.values.count {
-            !it.master && it.owner == identity.userId && (it.state == JobState.QUEUED || it.id == active)
+            !it.master && it.owner == identity.userId && (it.state == JobState.QUEUED || it.id in running)
         }
         if (!master && outstanding >= limits.maximumOutstandingPerUser)
             throw QueueFull("User outstanding request limit reached")
@@ -42,25 +48,31 @@ class PriorityScheduler(
         return job
     }
 
+    /**
+     * Picks the best queued job that [runnable] accepts and that may start now; the master lane still goes first.
+     * An [exclusive] job (one that needs the whole runtime) starts only when nothing runs, and nothing starts beside it.
+     */
     @Synchronized
-    /** Picks the best queued job that [runnable] accepts; the master lane still goes first. */
-    fun next(runnable: (Job) -> Boolean = { true }): Job? {
-        if (active != null) return null
+    fun next(runnable: (Job) -> Boolean = { true }, exclusive: (Job) -> Boolean = { false }): Job? {
         val now = clock()
         val queued = jobs.values.filter { it.state == JobState.QUEUED && runnable(it) }
-        val selected = queued.filter { it.master }.minByOrNull { it.sequence }
-            ?: queued.maxWithOrNull(compareBy<Job> { score(it, now) }.thenBy { -it.sequence }) ?: return null
-        active = selected.id
+        val selected = SlotAdmission.pick(queued, running.map { jobs.getValue(it) }, exclusiveRunning.isNotEmpty(), clientSlots, exclusive) { candidates ->
+            candidates.maxWithOrNull(compareBy<Job> { score(it, now) }.thenBy { -it.sequence }) } ?: return null
+        running += selected.id
+        if (exclusive(selected)) exclusiveRunning += selected.id
         return selected.copy(state = JobState.RUNNING).also { jobs[it.id] = it }
     }
 
+    /** Jobs holding a slot now (a cancelled job keeps its slot until its worker exits). */
+    @Synchronized fun runningCount(): Int = running.size
+
     @Synchronized
     fun finish(id: String, success: Boolean) {
-        check(active == id) { "Job does not own the inference slot" }
+        check(id in running) { "Job does not own the inference slot" }
         val current = jobs.getValue(id)
         if (current.state in setOf(JobState.QUEUED, JobState.RUNNING))
             jobs[id] = current.copy(state = if (success) JobState.COMPLETED else JobState.FAILED)
-        active = null
+        running -= id; exclusiveRunning -= id
         prune()
     }
 
@@ -75,7 +87,7 @@ class PriorityScheduler(
 
     /** Engine-only lifecycle operations do not depend on a caller's read/cancel scopes. */
     /** True while the user has a queued job or a job still holding the inference slot (a cancelled job keeps it until its worker exits). */
-    @Synchronized fun holdsWork(userId: String): Boolean = jobs.values.any { it.owner == userId && (it.id == active || it.state == JobState.QUEUED) }
+    @Synchronized fun holdsWork(userId: String): Boolean = jobs.values.any { it.owner == userId && (it.id in running || it.state == JobState.QUEUED) }
 
     @Synchronized fun live(id: String): Boolean = jobs[id]?.state in setOf(JobState.QUEUED, JobState.RUNNING)
     @Synchronized fun expire(id: String): Job? {
@@ -101,9 +113,9 @@ class PriorityScheduler(
         check(Access.mayAdminister(actor, channel))
         val now = clock()
         return jobs.values.sortedWith(compareBy<Job> {
-            if (it.id == active) 0 else if (it.state == JobState.QUEUED) { if (it.master) 1 else 2 } else 3
+            if (it.id in running) 0 else if (it.state == JobState.QUEUED) { if (it.master) 1 else 2 } else 3
         }.thenBy { if (it.state == JobState.QUEUED && !it.master) -score(it, now) else 0 }
-            .thenBy { if (it.state == JobState.QUEUED || it.id == active) it.sequence else -it.sequence })
+            .thenBy { if (it.state == JobState.QUEUED || it.id in running) it.sequence else -it.sequence })
     }
     fun priority(job: Job): Int = policy.priority(job.endpoint, job.client)
 
@@ -113,7 +125,7 @@ class PriorityScheduler(
 
     private fun prune() {
         val removable = jobs.values.filter {
-            it.id != active && it.state !in setOf(JobState.QUEUED, JobState.RUNNING)
+            it.id !in running && it.state !in setOf(JobState.QUEUED, JobState.RUNNING)
         }
         removable.take((jobs.size - limits.retainedJobs).coerceAtLeast(0))
             .forEach { jobs.remove(it.id) }

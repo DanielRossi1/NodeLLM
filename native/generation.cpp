@@ -1,3 +1,4 @@
+#include "speculative-decoder.hpp"
 #include "prompt-tokens.hpp"
 #include "token-piece.hpp"
 #include "reasoning-budget.hpp"
@@ -63,6 +64,7 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     auto done = [&]() -> GenerationStats {
         if (decode_start != std::chrono::steady_clock::time_point{}) stats.decode_ms = static_cast<int>(std::chrono::duration_cast<
             std::chrono::milliseconds>(std::chrono::steady_clock::now() - decode_start).count());
+        if (decode_start != std::chrono::steady_clock::time_point{}) record_native_log(decode_line(stats.completion_tokens, stats.decode_ms));
         const auto counts = count_major_faults(faults, read_page_faults()); stats.major_faults = counts.total; stats.prefill_major_faults = counts.prefill; stats.decode_major_faults = counts.decode;
         record_native_log(fault_phase_line(counts, read_resident_memory()));
         return stats;
@@ -91,6 +93,7 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     faults.prefilled = read_page_faults(); faults.prefill_finished = true;
     decode_start = std::chrono::steady_clock::now();
     stats.prefill_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(decode_start - prefill_start).count());
+    record_native_log(prefill_line(static_cast<int>(end - std::min(end, reused)), stats.reused_tokens, stats.prefill_ms));
     if (request.prefill_only) return finish(0);
     if (prompt_logits) {
         const auto *logits = llama_get_logits_ith(context, -1);
@@ -101,8 +104,9 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     auto sampling = options; sampling.prefilled_reasoning = reasoning.inside();
     auto sampler = make_sampler(vocab, temperature, top_p, sampling);
     TokenPiece piece(vocab);
-    LoopGuard loop; TokenSpanGuard spans;
-    bool closing_due = false;
+    SpeculativeDecoder speculative(context, engine.streamed.get(), engine.cache.tokens, NgramDraftConfig{});
+    speculative.set_history(engine.histories.of(owner, tokens.size() + maximum_tokens)); // per-owner corpus: never shared across users
+    LoopGuard loop; TokenSpanGuard spans; bool closing_due = false;
     auto emit = [&](const char *data, size_t size) {
         auto output = env->NewByteArray(size);
         if (!output) return false;
@@ -112,12 +116,14 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     };
     for (int generated = 0; generated < maximum_tokens; ++generated) {
         if (cancelled()) return done();
-        auto token = llama_sampler_sample(sampler.get(), context, -1);
+        // Prompt-lookup drafts verified in one batch (speculative-decoder.hpp); off inside reasoning and for streamed weights.
+        const auto next = speculative.next(sampler.get(), vocab, !reasoning.inside() && !engine.streamed);
+        auto token = next.token;
         if (llama_vocab_is_eog(vocab, token)) return finish(0);
         piece.decode(token);
         if (!emit(piece.data(), piece.size())) return done();
         ++stats.completion_tokens;
-        if (generated + 1 < maximum_tokens) {
+        if (!next.fed && generated + 1 < maximum_tokens) {
             if (decode_metered(context, engine.streamed.get(), llama_batch_get_one(&token, 1))) throw std::runtime_error("Token decode failed");
             engine.cache.tokens.push_back(token);
         }

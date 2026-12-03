@@ -14,7 +14,7 @@ object SamplingNumericalSmoke {
         val file = File(root,"sampling-baseline.bin")
         val prompt = listOf(ChatMessage("user","Say hello."))
         NativeBackend().use { backend ->
-            backend.load(node.modelStorage.registry.file(model.id),model.displayName,128,1)
+            backend.load(node.modelStorage.registry.file(model.id),model.displayName,2048,1) // the system prompt alone is about 560 tokens
             val logits = backend.promptLogits(prompt)
             val output = StringBuilder()
             backend.generate(model.displayName,prompt,GenerationParameters(maximumTokens=12,temperature=0.0),{false}) { output.append(it) }
@@ -47,7 +47,7 @@ object SamplingNumericalSmoke {
                 check(sample() == sample()) { "Fixed seed is not reproducible on the target" }
             }
             return mapOf("baseline" to baseline,"modelSha256" to model.sha256,"tensorShape" to listOf(logits.size),"dtype" to "float32",
-                "minimum" to logits.min(),"maximum" to logits.max(),"context" to 128,"threads" to 1,
+                "minimum" to logits.min(),"maximum" to logits.max(),"context" to 2048,"threads" to 1,
                 "maximumAbsoluteError" to if (baseline) "not compared" else 0,"meanAbsoluteError" to if (baseline) "not compared" else 0,
                 "relativeError" to if (baseline) "not compared" else 0,"greedyOutputMatches" to !baseline,"seededSamplingReproducible" to !baseline,"samplerOperatorsVerified" to !baseline,"taskMetric" to "No task dataset; greedy text regression")
         }

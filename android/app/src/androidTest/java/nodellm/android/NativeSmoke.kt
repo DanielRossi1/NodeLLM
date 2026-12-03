@@ -20,7 +20,7 @@ object NativeSmoke {
         val backend = NativeBackend()
         try {
             val start = SystemClock.elapsedRealtime()
-            backend.load(file, "smoke", 512, 2)
+            backend.load(file, "smoke", 2048, 2) // the default system prompt alone is about 500 tokens
             val loadMs = SystemClock.elapsedRealtime() - start
             val outputs = mutableListOf<String>()
             val durations = mutableListOf<Long>()
@@ -51,7 +51,7 @@ object NativeSmoke {
             backend.generate("smoke", listOf(ChatMessage("user", "Say hello.")),
                 GenerationParameters(16), { true }, cancelled::append)
             check(cancelled.isEmpty()) { "Cancelled request emitted text" }
-            return mapOf("backend" to "llama.cpp CPU", "context" to 512, "threads" to 2,
+            return mapOf("backend" to "llama.cpp CPU", "context" to 2048, "threads" to 2,
                 "maximumTokens" to 16, "temperature" to 0.0, "loadMs" to loadMs,
                 "generationMs" to durations, "timings" to timings, "outputs" to outputs, "cancellation" to true,
                 "purpose" to "Smoke test; timings are not a latency or quality benchmark")

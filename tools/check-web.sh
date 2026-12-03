@@ -50,6 +50,7 @@ node tools/user_question_checks.mjs
 node tools/model_cache_checks.mjs
 node tools/model_kv_format_checks.mjs
 node tools/model_runtime_checks.mjs
+node tools/parallel_settings_checks.mjs
 node tools/continue_checks.mjs
 node tools/continuation_fallback_checks.mjs
 node tools/activity_checks.mjs

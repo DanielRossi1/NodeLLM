@@ -1,0 +1,272 @@
+# Patch: Hexagon v68 (Snapdragon 778G, "lahaina"/Yupik) skel for the ggml-hexagon backend (llama.cpp 8bb3cf0, NodeLLM).
+# Adds build_htp_skel(v68) via GGML_HEXAGON_HTP_ARCHS, maps runtime arch v68..v72 to the v68 skel, integer emulation of the
+# v73-only HVX conversions (hvx-v68-compat.h), HMX off below v73, and clears the UDMA cache-bypass bit for VTCM endpoints
+# (v68 UDMA faults on bypass=1 to VTCM). SM-A528B, unsigned PD: MUL_MAT 1391/1391 pass; Qwen3.5-2B Q4_0 PPL CPU 13.2966 vs
+# HTP 13.2750; but HTP is slower than CPU (pp512 25.9 vs 95.4 t/s, tg64 8.9 vs 12.0 t/s). Experimental, not for the app.
+diff --git a/ggml/src/ggml-hexagon/CMakeLists.txt b/ggml/src/ggml-hexagon/CMakeLists.txt
+index 20c7202..de833bc 100644
+--- a/ggml/src/ggml-hexagon/CMakeLists.txt
++++ b/ggml/src/ggml-hexagon/CMakeLists.txt
+@@ -79,10 +79,10 @@ function(build_htp_skel V)
+     set(HTP_PROJECTS ${HTP_PROJECTS} PARENT_SCOPE)
+ endfunction()
+ 
+-build_htp_skel(v73)
+-build_htp_skel(v75)
+-build_htp_skel(v79)
+-build_htp_skel(v81)
++set(GGML_HEXAGON_HTP_ARCHS "v68;v73;v75;v79;v81" CACHE STRING "ggml-hexagon: HTP skel architectures to build")
++foreach(V IN LISTS GGML_HEXAGON_HTP_ARCHS)
++    build_htp_skel(${V})
++endforeach()
+ 
+ # Install Hexagon skels required at runtime
+ install(FILES ${HTP_SKELS} TYPE LIB)
+diff --git a/ggml/src/ggml-hexagon/ggml-hexagon.cpp b/ggml/src/ggml-hexagon/ggml-hexagon.cpp
+index a32ed59..760bef4 100644
+--- a/ggml/src/ggml-hexagon/ggml-hexagon.cpp
++++ b/ggml/src/ggml-hexagon/ggml-hexagon.cpp
+@@ -4955,7 +4955,7 @@ void ggml_hexagon_session::allocate(const ggml_hexagon_device_config & config) n
+     this->op_batch = new ggml_hexagon_opbatch(this, opt_opbatch, this->max_vmem);
+ 
+     // Start dspqueue/opbatch processing
+-    err = htp_iface_start(this->handle, this->session_id, this->queue_id, this->n_threads, opt_nhmx, this->max_vmem);
++    err = htp_iface_start(this->handle, this->session_id, this->queue_id, this->n_threads, this->n_hmx, this->max_vmem);
+     if (err != 0) {
+         GGML_LOG_ERROR("ggml-hex: %s failed to start session: 0x%08x\n", this->c_name(), (unsigned) err);
+         throw std::runtime_error("ggml-hex: iface start failed (see log for details)");
+@@ -9909,9 +9909,12 @@ static void ggml_hexagon_init(ggml_backend_reg * reg) {
+             GGML_LOG_ERROR("ggml-hex: failed to query HTP version (err %d) defaulting to v73\n", err);
+             opt_arch = 73;
+         } else {
+-            if (opt_arch < 73) {
+-                GGML_LOG_WARN("ggml-hex: Hexagon arch v%d is under supported range, capping at v73\n", opt_arch);
+-                opt_arch = 73;
++            if (opt_arch < 68) {
++                GGML_LOG_WARN("ggml-hex: Hexagon arch v%d is under supported range, capping at v68\n", opt_arch);
++                opt_arch = 68;
++            } else if (opt_arch < 73) {
++                // v68..v72: HVX-only skel built for v68 (ISA is upward compatible)
++                opt_arch = 68;
+             } else if (opt_arch > 81) {
+                 GGML_LOG_WARN("ggml-hex: Hexagon arch v%d is over supported range, capping at v81\n", opt_arch);
+                 opt_arch = 81;
+diff --git a/ggml/src/ggml-hexagon/htp/dma-queue.c b/ggml/src/ggml-hexagon/htp/dma-queue.c
+index ef61d2d..7eae6d5 100644
+--- a/ggml/src/ggml-hexagon/htp/dma-queue.c
++++ b/ggml/src/ggml-hexagon/htp/dma-queue.c
+@@ -1,5 +1,10 @@
+ #include "dma-queue.h"
+ 
++#if __HVX_ARCH__ < 73
++uint32_t dma_vtcm_base = 0;
++uint32_t dma_vtcm_size = 0;
++#endif
++
+ #include <stdbool.h>
+ #include <stdlib.h>
+ #include <string.h>
+diff --git a/ggml/src/ggml-hexagon/htp/dma-queue.h b/ggml/src/ggml-hexagon/htp/dma-queue.h
+index 9b774bd..68dee62 100644
+--- a/ggml/src/ggml-hexagon/htp/dma-queue.h
++++ b/ggml/src/ggml-hexagon/htp/dma-queue.h
+@@ -177,6 +177,21 @@ static inline unsigned int dmwait(void) {
+     return ret;
+ }
+ 
++#if __HVX_ARCH__ < 73
++// v68/v69 UDMA faults when the cache-bypass bit is set for a VTCM address:
++// only DDR-side endpoints may request L2 bypass.
++extern uint32_t dma_vtcm_base;
++extern uint32_t dma_vtcm_size;
++static inline uint32_t dma_bypass_for(uint32_t addr) {
++    return (addr - dma_vtcm_base) >= dma_vtcm_size;
++}
++#else
++static inline uint32_t dma_bypass_for(uint32_t addr) {
++    (void) addr;
++    return 1;
++}
++#endif
++
+ static inline dma_data dma_make_data_impl(dma_addr_t dst, dma_addr_t src)
+ {
+     dma_data d = { dst, src };
+@@ -206,8 +221,8 @@ static inline bool dma_ring_push_single_1d(dma_ring * r, dma_data ddata, size_t
+     if (size) {
+         desc->next       = NULL;
+         desc->desc_size  = 0; // 1D mode
+-        desc->src_bypass = 1;
+-        desc->dst_bypass = 1;
++        desc->src_bypass = dma_bypass_for(desc->src);
++        desc->dst_bypass = dma_bypass_for(desc->dst);
+         desc->order      = 0;
+         desc->done       = 0;
+ 
+@@ -239,8 +254,8 @@ static inline bool dma_ring_push_single_2d(dma_ring * r, dma_data ddata, size_t
+     desc->next           = NULL;
+     desc->reserved1      = 0;
+     desc->desc_size      = 1; // 2d mode
+-    desc->src_bypass     = 1;
+-    desc->dst_bypass     = 1;
++    desc->src_bypass     = dma_bypass_for((uint32_t) ddata.src);
++    desc->dst_bypass     = dma_bypass_for((uint32_t) ddata.dst);
+     desc->src_comp       = 0;
+     desc->dst_comp       = 0;
+     desc->order          = 0;
+diff --git a/ggml/src/ggml-hexagon/htp/hvx-base.h b/ggml/src/ggml-hexagon/htp/hvx-base.h
+index 20e0d6e..21b5a2b 100644
+--- a/ggml/src/ggml-hexagon/htp/hvx-base.h
++++ b/ggml/src/ggml-hexagon/htp/hvx-base.h
+@@ -8,6 +8,7 @@
+ 
+ #include "hex-utils.h"
+ #include "hvx-types.h"
++#include "hvx-v68-compat.h"
+ 
+ #define hvx_vmem(A)   *((HVX_Vector *)(A))
+ #define hvx_vmemu(A)  *((HVX_UVector *)(A))
+diff --git a/ggml/src/ggml-hexagon/htp/hvx-v68-compat.h b/ggml/src/ggml-hexagon/htp/hvx-v68-compat.h
+new file mode 100644
+index 0000000..872e88a
+--- /dev/null
++++ b/ggml/src/ggml-hexagon/htp/hvx-v68-compat.h
+@@ -0,0 +1,83 @@
++#ifndef HVX_V68_COMPAT_H
++#define HVX_V68_COMPAT_H
++
++// Integer-only emulation of the v73+ HVX IEEE conversion instructions for
++// older HVX targets (v68/v69). Semantics follow the v73 instructions as used
++// by the kernels: float->int truncates toward zero (saturating), int->float
++// rounds to nearest even (fp32) / via qf32 (fp16).
++
++#if __HVX_ARCH__ < 73
++
++#include <hexagon_types.h>
++#include <hvx_hexagon_protos.h>
++
++static inline HVX_Vector hvx_compat_clamp_w(HVX_Vector v, int lo, int hi) {
++    return Q6_Vw_vmin_VwVw(Q6_Vw_vmax_VwVw(v, Q6_V_vsplat_R(lo)), Q6_V_vsplat_R(hi));
++}
++
++// int32 -> fp32, round to nearest even (exact IEEE semantics).
++static inline HVX_Vector Q6_Vsf_equals_Vw(HVX_Vector x) {
++    const HVX_Vector zero  = Q6_V_vzero();
++    HVX_VectorPred   neg   = Q6_Q_vcmp_gt_VwVw(zero, x);
++    HVX_Vector       a     = Q6_V_vmux_QVV(neg, Q6_Vw_vsub_VwVw(zero, x), x);  // |x| as uint32
++    HVX_Vector       lz    = Q6_Vuw_vcl0_Vuw(a);
++    HVX_Vector       sh    = Q6_Vw_vasl_VwVw(a, hvx_compat_clamp_w(lz, 0, 31));  // msb at bit 31
++    HVX_Vector       mant  = Q6_Vuw_vlsr_VuwR(sh, 8);                             // 24 bits incl. implicit
++    HVX_Vector       rem   = Q6_V_vand_VV(sh, Q6_V_vsplat_R(0xff));
++    HVX_Vector       half  = Q6_V_vsplat_R(0x80);
++    HVX_VectorPred   up    = Q6_Q_vcmp_gt_VwVw(rem, half);
++    HVX_VectorPred   tie   = Q6_Q_vcmp_eq_VwVw(rem, half);
++    HVX_VectorPred   odd   = Q6_Q_vcmp_eq_VwVw(Q6_V_vand_VV(mant, Q6_V_vsplat_R(1)), Q6_V_vsplat_R(1));
++    up                     = Q6_Q_or_QQ(up, Q6_Q_and_QQ(tie, odd));
++    mant                   = Q6_V_vmux_QVV(up, Q6_Vw_vadd_VwVw(mant, Q6_V_vsplat_R(1)), mant);
++    // exponent field 158 - lz, implicit bit of mant adds one: (157 - lz) << 23
++    HVX_Vector       e     = Q6_Vw_vasl_VwR(Q6_Vw_vsub_VwVw(Q6_V_vsplat_R(157), lz), 23);
++    HVX_Vector       bits  = Q6_Vw_vadd_VwVw(e, mant);
++    bits                   = Q6_V_vor_VV(bits, Q6_V_vand_VV(x, Q6_V_vsplat_R(0x80000000)));
++    return Q6_V_vmux_QVV(Q6_Q_vcmp_eq_VwVw(x, zero), zero, bits);
++}
++
++// fp32 -> int32, truncate toward zero, saturate out-of-range values.
++static inline HVX_Vector Q6_Vw_equals_Vsf(HVX_Vector x) {
++    const HVX_Vector zero = Q6_V_vzero();
++    HVX_Vector       e    = Q6_V_vand_VV(Q6_Vuw_vlsr_VuwR(x, 23), Q6_V_vsplat_R(0xff));
++    HVX_Vector       m    = Q6_V_vor_VV(Q6_V_vand_VV(x, Q6_V_vsplat_R(0x7fffff)), Q6_V_vsplat_R(0x800000));
++    HVX_Vector       sl   = hvx_compat_clamp_w(Q6_Vw_vsub_VwVw(e, Q6_V_vsplat_R(150)), 0, 31);
++    HVX_Vector       sr   = hvx_compat_clamp_w(Q6_Vw_vsub_VwVw(Q6_V_vsplat_R(150), e), 0, 31);
++    HVX_Vector       r    = Q6_Vw_vlsr_VwVw(Q6_Vw_vasl_VwVw(m, sl), sr);
++    HVX_VectorPred   neg  = Q6_Q_vcmp_gt_VwVw(zero, x);
++    r                     = Q6_V_vmux_QVV(neg, Q6_Vw_vsub_VwVw(zero, r), r);
++    HVX_VectorPred   big  = Q6_Q_vcmp_gt_VwVw(e, Q6_V_vsplat_R(157));  // |x| >= 2^31
++    HVX_Vector       sat  = Q6_V_vmux_QVV(neg, Q6_V_vsplat_R(0x80000000), Q6_V_vsplat_R(0x7fffffff));
++    return Q6_V_vmux_QVV(big, sat, r);
++}
++
++// fp16 -> int16, truncate toward zero, saturate.
++static inline HVX_Vector Q6_Vh_equals_Vhf(HVX_Vector x) {
++    const HVX_Vector zero = Q6_V_vzero();
++    HVX_Vector       e    = Q6_V_vand_VV(Q6_Vuh_vlsr_VuhR(x, 10), Q6_Vh_vsplat_R(0x1f));
++    HVX_Vector       m    = Q6_V_vor_VV(Q6_V_vand_VV(x, Q6_Vh_vsplat_R(0x3ff)), Q6_Vh_vsplat_R(0x400));
++    HVX_Vector       sl   = Q6_Vh_vmax_VhVh(Q6_Vh_vsub_VhVh(e, Q6_Vh_vsplat_R(25)), zero);
++    HVX_Vector       sr   = Q6_Vh_vmin_VhVh(Q6_Vh_vmax_VhVh(Q6_Vh_vsub_VhVh(Q6_Vh_vsplat_R(25), e), zero), Q6_Vh_vsplat_R(15));
++    sl                    = Q6_Vh_vmin_VhVh(sl, Q6_Vh_vsplat_R(15));
++    HVX_Vector       r    = Q6_Vh_vlsr_VhVh(Q6_Vh_vasl_VhVh(m, sl), sr);
++    HVX_VectorPred   neg  = Q6_Q_vcmp_gt_VhVh(zero, x);
++    r                     = Q6_V_vmux_QVV(neg, Q6_Vh_vsub_VhVh(zero, r), r);
++    HVX_VectorPred   big  = Q6_Q_vcmp_gt_VhVh(e, Q6_Vh_vsplat_R(29));  // |x| >= 2^15
++    HVX_Vector       sat  = Q6_V_vmux_QVV(neg, Q6_Vh_vsplat_R(0x8000), Q6_Vh_vsplat_R(0x7fff));
++    return Q6_V_vmux_QVV(big, sat, r);
++}
++
++// int16 -> fp16 through exact fp32 and a qf32 -> fp16 conversion.
++static inline HVX_Vector Q6_Vhf_equals_Vh(HVX_Vector x) {
++    const HVX_Vector zero = Q6_V_vzero();
++    HVX_Vector       ev   = Q6_Vw_vasr_VwR(Q6_Vw_vasl_VwR(x, 16), 16);  // even lanes
++    HVX_Vector       od   = Q6_Vw_vasr_VwR(x, 16);                      // odd lanes
++    HVX_Vector       qe   = Q6_Vqf32_vadd_VsfVsf(Q6_Vsf_equals_Vw(ev), zero);
++    HVX_Vector       qo   = Q6_Vqf32_vadd_VsfVsf(Q6_Vsf_equals_Vw(od), zero);
++    return Q6_Vhf_equals_Wqf32(Q6_W_vcombine_VV(qo, qe));
++}
++
++#endif  // __HVX_ARCH__ < 73
++
++#endif  // HVX_V68_COMPAT_H
+diff --git a/ggml/src/ggml-hexagon/htp/main.c b/ggml/src/ggml-hexagon/htp/main.c
+index aff1c6c..5d04991 100644
+--- a/ggml/src/ggml-hexagon/htp/main.c
++++ b/ggml/src/ggml-hexagon/htp/main.c
+@@ -326,7 +326,9 @@ static int vtcm_alloc(struct htp_context * ctx) {
+     HAP_compute_res_attr_set_cache_mode(&attr, 1);
+     HAP_compute_res_attr_set_vtcm_param_v2(&attr, vtcm_size, vtcm_size, vtcm_size); // single page
+     HAP_compute_res_attr_set_release_callback(&attr, vtcm_release_callback, (void *) ctx);
++#if __HVX_ARCH__ >= 73
+     HAP_compute_res_attr_set_hmx_param(&attr, 1);
++#endif
+ 
+     // Allocate VTCM for scratch pads
+     uint32_t rctx = HAP_compute_res_acquire(&attr, 1000000 /* timeout */);
+@@ -345,6 +347,10 @@ static int vtcm_alloc(struct htp_context * ctx) {
+     ctx->vtcm_base          = (uint8_t *) vtcm_ptr;
+     ctx->vtcm_size          = vtcm_size;
+     ctx->vtcm_rctx          = rctx;
++#if __HVX_ARCH__ < 73
++    dma_vtcm_base = (uint32_t) vtcm_ptr;
++    dma_vtcm_size = vtcm_size;
++#endif
+     atomic_store(&ctx->vtcm_valid, false);
+     atomic_store(&ctx->vtcm_needs_release, false);
+ 
+@@ -529,7 +535,7 @@ AEEResult htp_iface_start(remote_handle64 handle, uint32_t sess_id, uint64_t dsp
+     }
+ 
+ #if __HVX_ARCH__ >= 75
+-    {
++    if (n_hmx) {
+         // Power on HMX and set HMX clock
+         HAP_power_request_t request;
+         memset(&request, 0, sizeof(HAP_power_request_t));
+@@ -550,7 +556,7 @@ AEEResult htp_iface_start(remote_handle64 handle, uint32_t sess_id, uint64_t dsp
+         }
+     }
+ #else
+-    {
++    if (n_hmx) {
+         // Power on HMX
+         HAP_power_request_t request;
+         memset(&request, 0, sizeof(HAP_power_request_t));
+@@ -689,7 +695,11 @@ AEEResult htp_iface_hwinfo(remote_handle64 handle, uint32_t * n_threads, uint32_
+     // for now we force n_threads == n_hvx
+     *n_threads = n_hvx_val;
+     *n_hvx     = n_hvx_val;
++#if __HVX_ARCH__ >= 73
+     *n_hmx     = 1;
++#else
++    *n_hmx     = 0;  // pre-v73 HMX lacks the fp16 tiles used by the kernels
++#endif
+ 
+     uint32_t vtcm_sz = 8 * 1024 * 1024; // 8MB default fallback
+     HAP_compute_res_query_VTCM(0, (unsigned int *)&vtcm_sz, NULL, NULL, NULL);

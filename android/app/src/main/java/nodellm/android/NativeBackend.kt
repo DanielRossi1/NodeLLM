@@ -50,37 +50,22 @@ class NativeBackend : InferenceBackend {
     override fun generate(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
                           cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome = try { waiters.counted(this) { generateLocked(model, messages, parameters, cancelled, onText) }.also { prefix.record(parameters, it) } } finally { prefetch.refresh() }
     /** Prefix warm-up only: not counted as a waiting request (it would stop itself), and it records no signature. */
-    internal fun generateWarmUp(model: String, messages: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean) = try { generateLocked(model, messages, parameters, cancelled) {} } finally { prefetch.refresh() }
+    internal fun generateWarmUp(model: String, messages: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean) =
+        if (parallel.enabled) GenerationOutcome(FinishReason.CANCELLED, 0, 0) // lanes keep no prefix snapshots
+        else try { generateLocked(model, messages, parameters, cancelled) {} } finally { prefetch.refresh() }
     @Synchronized private fun generateLocked(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
-                          cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome {
-        check(handle != 0L && this.model?.id == model) { "Model unavailable" }
-        check(parameters.tools.isEmpty() || this.model?.tools == true) { "Tool template is not supported" }
-        val prompt = NativePrompt(systemPrompt,parameters,this.model?.fixedSystemPrompt == true,this.model?.toolProtocol, turnMessages = messages)
-        val tail = if (parameters.rollingContext) ContextTransport.tail(messages,maximumCharacters=maxOf(1,32000-parameters.clientInstructions.length)) else ContextTail(messages,0,0)
-        val selection = try {
-            if (parameters.rollingContext) RollingContext.fit(tail.messages,this.model!!.contextSize!!,parameters.maximumTokens,cancelled) { input ->
-                val encoded = prompt.encode(input)
-                nativePromptTokens(handle,encoded.first,encoded.second,prompt.tools,prompt.thinking).size
-            } else null
-        } catch (error: IllegalStateException) {
-            if (cancelled()) return GenerationOutcome(FinishReason.CANCELLED,0,0)
-            throw error
-        }
-        val encoded = prompt.encode(selection?.messages ?: messages)
-        val raw = RawOutputRecord(); val started = System.nanoTime(); val sink = TokenSink(cancelled,raw.tee(onText),::captureMemory); android.util.Log.i("NodeLLM", "Generation ${prompt.diagnostic}")
-        listOfNotNull(prompt.toolCallOpening?.let { "Tool calls disabled: ${prompt.callBanReason}" }, StructuredGrammarKind.describe(parameters)).forEach { android.util.Log.i("NodeLLM", it) }
-        val request = NativeGenerateRequest.of(parameters, prompt.tools, prompt.thinking,
-            ReasoningBudget.tokens(parameters.thinkingEffort,parameters.maximumTokens,prompt.weight,parameters.reasoningReserve,parameters.reasoningStage), prompt.toolCallOpening)
-        val stats = try { nativeGenerate(handle,encoded.first,encoded.second,sink,request)
-        } catch (error: IllegalStateException) { android.util.Log.e("NodeLLM", "Native generation failed: ${error.message}", error); throw nativeGenerationFailure(error, parameters) }
-        sink.finish(); captureMemory()
-        check(stats.size == NATIVE_GENERATION_FIELDS)
-        if (stats[3] > 0) android.util.Log.i("NodeLLM", "Prompt cache reused ${stats[3]} of ${stats[0]} prompt tokens")
-        if (stats[4] == 1) android.util.Log.w("NodeLLM", "Prompt used the marker fallback")
-        if (selection != null && stats[2] != FinishReason.CANCELLED.ordinal) check(stats[0] == selection.window.promptTokensAfter)
-        return GenerationStepLog.report(prompt.weight, raw, started, GenerationOutcome(FinishReason.entries[stats[2]],stats[0],stats[1],selection?.window?.copy(transportRemovedMessages=tail.removedMessages,
-            transportRemovedTurns=tail.removedTurns), stats[4] == 1, GenerationTimings(stats[5], stats[6], stats[7], stats[3], stats[8], stats[9], stats[10], stats[11], stats[12])))
-    }
+                          cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome = runGeneration(model, messages, parameters, cancelled, onText, null)
+    /** Parallel lanes run without the backend lock: the native step group serializes the context (docs/continuous-batching.md). */
+    override fun generateInLane(master: Boolean, model: String, messages: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome =
+        if (!parallel.enabled) generate(model, messages, parameters, cancelled, onText)
+        else try { runGeneration(model, messages, parameters, cancelled, onText, master) } finally { prefetch.refresh() } // not under the backend monitor
+    /** Parallel lanes of the loaded model (planParallel); one client lane means the single-sequence engine. */
+    @Volatile var parallel: ParallelPlan = ParallelPlan(1, 0, 0); private set
+    override val parallelSlots: Int get() = parallel.clients
+    @Synchronized fun enableParallel(requested: Int, available: Long?) { check(handle != 0L); parallel = planParallel(requested, available); captureMemory() }
+    internal val loadedModel: ModelCapabilities? get() = model
+    internal fun promptTokenIds(roles: Array<ByteArray>, contents: Array<ByteArray>, tools: ByteArray, thinking: Boolean) = nativePromptTokens(handle, roles, contents, tools, thinking)
+    internal fun generateNative(roles: Array<ByteArray>, contents: Array<ByteArray>, sink: TokenSink, request: NativeGenerateRequest) = nativeGenerate(handle, roles, contents, sink, request)
 
     /** True when the template renders without a system message but rejects a custom one. */
     private fun fixedSystem(handle: Long): Boolean {
@@ -119,7 +104,7 @@ class NativeBackend : InferenceBackend {
     @Synchronized
     override fun close() {
         if (handle != 0L) nativeClose(handle)
-        handle = 0; model = null; memorySnapshot=emptyMap(); prefix.forget()
+        handle = 0; model = null; parallel = ParallelPlan(1, 0, 0); memorySnapshot=emptyMap(); prefix.forget()
     }
 
     @Synchronized fun configureGeneration(sampling: SamplingSettings, prompt: String) {
@@ -137,7 +122,7 @@ class NativeBackend : InferenceBackend {
     private external fun nativePrefetchStats(handle: Long): LongArray
     private external fun nativeReasoningPrefix(handle: Long,thinking: Boolean): Boolean
     private external fun nativeConfiguration(handle: Long): IntArray
-    private fun captureMemory() { memorySnapshot=runCatching { NativeMemory.view(nativeMemory(handle),loadedKvCache) + prefix.stats() }.getOrElse { emptyMap() } }
+    internal fun captureMemory() { memorySnapshot=runCatching { NativeMemory.view(nativeMemory(handle),loadedKvCache) + prefix.stats() + NativeBatchJni.view(NativeBatchJni.nativeParallelStats(handle), parallel.reason) }.getOrElse { emptyMap() } }
     private external fun nativeMemory(handle: Long): LongArray
     external fun nativeConfigurePrefixCache(handle: Long, directory: ByteArray, tag: ByteArray)
     external fun nativePrefixStats(handle: Long): LongArray?

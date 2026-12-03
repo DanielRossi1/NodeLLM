@@ -3,7 +3,9 @@ package nodellm.android
 /** Real loaded vocabulary, same TokenPiece helper as generation, without inferencing. */
 object ProtocolTokenSmoke {
     fun check(node: NodeRuntime): Map<String,Any> {
-        if (node.backend.models.none { it.tools }) return mapOf("skipped" to "Load MiniCPM verificato per la regressione protocollo")
+        // MiniCPM's XML markers are single vocabulary tokens; other protocols (Qwen XML, Hermes JSON) tokenize them differently.
+        if (node.backend.models.none { it.tools && it.toolProtocol == nodellm.core.ToolProtocols.MINICPM_XML })
+            return mapOf("skipped" to "Needs a loaded model with the verified MiniCPM XML tool protocol")
         val source="<function name=\"code.execute\"><param name=\"code\"><![CDATA[print(7319 + 1)]]></param></function>"
         val decoded=node.backend.tokenPieceProbe(source)
         check(decoded.size==2 && decoded[1]==source)

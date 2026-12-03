@@ -22,10 +22,12 @@ object WorkspacePagesSmoke {
             evaluate("document.querySelector('#local-models .model-preset').open=true")
             waitFor("!!document.querySelector('[data-model-preset]')")
             // Presence by name (input ids end with -name) plus an exact total, so an unlisted input also fails.
-            // 16 numeric fields from web/model-preset.js plus 3 checkboxes: automatic, streaming, automatic-threads.
+            // web/model-preset.js: 16 numeric fields, 4 checkboxes (automatic, streaming, automatic-threads, weights-in-ram)
+            // and the 2 advanced batch sizes.
             val presetInputs = listOf("contextSize", "threads", "maximumTokens", "temperature", "topP", "topK", "minP",
                 "repeatPenalty", "repeatLastN", "seed", "presencePenalty", "frequencyPenalty", "dryMultiplier", "dryBase",
-                "dryAllowedLength", "dryPenaltyLastN", "automatic", "streaming", "automatic-threads")
+                "dryAllowedLength", "dryPenaltyLastN", "automatic", "streaming", "automatic-threads", "weights-in-ram",
+                "batchSize", "microBatchSize")
             val names = presetInputs.joinToString(",") { "'$it'" }
             check(evaluate("(()=>{const inputs=[...document.querySelectorAll('[data-model-preset] input')];" +
                 "return [$names].every(n=>inputs.some(i=>i.id.endsWith('-'+n))) && inputs.length===${presetInputs.size}})()") == "true") {

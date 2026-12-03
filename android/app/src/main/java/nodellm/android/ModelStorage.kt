@@ -72,8 +72,7 @@ class ModelStorage(internal val node: NodeRuntime) {
         val before = plan(loadedEngine(id))
         android.util.Log.i("NodeLLM", "load ${model.displayName}: planned ${before.context} tokens, streamed=${before.streamed} before release")
         val threads = threadsOf(id, preset)
-        return {
-            loadNotice = null
+        return { loadNotice = null
             val now = plan(null)
             val batch = preset.batchFor(now.streamed) // the planner may stream a preset saved as resident
             android.util.Log.i("NodeLLM", "load ${model.displayName}: ${now.context} tokens, streamed=${now.streamed}, batch=${batch.batch}/${batch.microBatch}, ${availableRam() shr 20} MiB free after release")
@@ -81,7 +80,8 @@ class ModelStorage(internal val node: NodeRuntime) {
             try {
                 node.backend.load(registry.file(id),model.displayName,now.context,threads.decode,
                     now.maximumTokens?.let { preset.generation.copy(maximumTokens=it) } ?: preset.generation,preset.systemPrompt,format.format,now.streamed,threads.batch,batch,preset.weightsInRam)
-                node.loadMarker.clearInterruptions() // a finished load ends the run of interruptions; a failed write only keeps the guard stricter
+                node.backend.enableParallel(ParallelRequestsSetting.read(node.preferences), availableRam()) // docs/continuous-batching.md
+                node.loadMarker.clearInterruptions() // a finished load ends the run of interruptions; a failed write keeps the guard stricter
             } finally { node.loadMarker.end() }
             loadNotice = now.notice
             // The warm-up is marked first: a thread sweep started for this load waits for it (TuningGate "warm-up").

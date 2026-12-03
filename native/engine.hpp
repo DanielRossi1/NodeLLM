@@ -10,10 +10,14 @@
 #include "step-checkpoint-engine.hpp"
 #include "load-mode.hpp"
 #include "stream-weights.hpp"
+#include "mtp-draft.hpp"
+#include "user-history.hpp"
 #include <llama.h>
 #include <memory>
 #include <string>
 #include <vector>
+
+class BatchEngine; // parallel lanes (batch-engine.hpp); shared_ptr so this header needs no complete type
 
 struct Engine {
     // Declared first, so it is destroyed last: the model and context read its slots and callback (streaming only).
@@ -21,6 +25,9 @@ struct Engine {
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model{nullptr, llama_model_free};
     // Declared after model: the context is freed before its model.
     std::unique_ptr<llama_context, decltype(&llama_free)> context{nullptr, llama_free};
+    // Declared after context: the MTP draft context mirrors `context` and is freed before it (engine-mtp.hpp).
+    std::unique_ptr<MtpDraft> mtp;
+    bool mtp_head = false; // the model was loaded with its MTP block (bridge.cpp, gguf_has_mtp_head)
     std::unique_ptr<PromptTemplate> prompt_template;
     int context_size;
     int threads;        // decode (generation) threads
@@ -33,11 +40,16 @@ struct Engine {
     LoadMode load_mode = LoadMode::Resident; // how the weights of this load are kept (native/load-mode.hpp)
     uint64_t streaming_budget = 0;           // RAM the streamed plan was allowed, in bytes (streaming only)
     std::string template_source;
+    UserHistories histories;        // per-owner drafting corpora, dropped with the model (user-history.hpp)
     PromptCache<llama_token> cache; // what the reused context holds, see prompt-cache.hpp
     PrefixCache prefix;             // stable system-prefix copies, see prefix-snapshot-engine.hpp
     StepCheckpoint step;            // state after the latest step's prompt, exact-state models only (step-checkpoint.hpp)
     PromptControls controls; // vocabulary markers, see prompt-controls.hpp
     bool controls_ready = false;
+    int parallel = 1;     // client lanes of the parallel context; 1 = single sequence (docs/continuous-batching.md)
+    int slot_context = 0; // prompt + output limit of a client lane when parallel > 1
+    // Declared last, destroyed first: the lanes use `context`. Set only by nativeConfigureParallel (slot-jni.cpp).
+    std::shared_ptr<BatchEngine> batch;
 };
 
 inline void fail(JNIEnv *env, const std::string &message) {

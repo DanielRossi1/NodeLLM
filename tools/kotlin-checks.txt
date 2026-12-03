@@ -57,6 +57,7 @@ nodellm.gateway.WebToolsChecksKt
 nodellm.gateway.UserQuestionChecksKt
 nodellm.gateway.DocumentReadChecksKt
 nodellm.core.QueueChecksKt
+nodellm.core.ParallelSlotChecksKt
 nodellm.gateway.ActivityChecksKt
 nodellm.gateway.NodeActivityChecksKt
 nodellm.gateway.AdmissionWorkspaceChecksKt
@@ -139,6 +140,7 @@ nodellm.gateway.NoToolCallGrammarChecksKt
 nodellm.gateway.ShortTurnAnswerChecksKt
 nodellm.gateway.MasterLaneChecksKt
 nodellm.gateway.AdminChecksKt
+nodellm.gateway.ParallelEngineChecksKt
 nodellm.gateway.ExportFilesChecksKt
 nodellm.gateway.ModelJsonChecksKt
 nodellm.gateway.ChatSearchRouteChecksKt

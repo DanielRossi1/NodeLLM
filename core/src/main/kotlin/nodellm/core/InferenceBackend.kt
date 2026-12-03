@@ -89,6 +89,11 @@ interface InferenceBackend : AutoCloseable {
     val models: List<ModelCapabilities>
     fun generate(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
                  cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome
+    /** Client requests this runtime decodes together (docs/continuous-batching.md); 1 runs one job at a time. */
+    val parallelSlots: Int get() = 1
+    /** [generate] in the master lane ([master]) or a client lane; called concurrently only when [parallelSlots] > 1. */
+    fun generateInLane(master: Boolean, model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
+                       cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome = generate(model, messages, parameters, cancelled, onText)
     /** Token ids of raw client text, without special-token parsing. Runtimes without a tokenizer refuse. */
     fun tokenize(model: String, text: String, addSpecial: Boolean): IntArray = tokenizerUnavailable()
     /** Text of token ids with control tokens rendered as nothing. Runtimes without a tokenizer refuse. */

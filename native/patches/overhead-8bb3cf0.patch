@@ -1,0 +1,285 @@
+diff --color -urN a/ggml/src/ggml-cpu/CMakeLists.txt b/ggml/src/ggml-cpu/CMakeLists.txt
+--- a/ggml/src/ggml-cpu/CMakeLists.txt	2026-12-03 02:08:30.100280414 +0100
++++ b/ggml/src/ggml-cpu/CMakeLists.txt	2026-12-03 02:08:30.100280414 +0100
+@@ -56,6 +56,8 @@
+         ggml-cpu/vec.cpp
+         ggml-cpu/ops.h
+         ggml-cpu/ops.cpp
++        ggml-cpu/cpu-pin.h
++        ggml-cpu/cpu-pin.c
+         )
+ 
+     target_compile_features(${GGML_CPU_NAME} PRIVATE c_std_11 cxx_std_17)
+diff --color -urN a/ggml/src/ggml-cpu/cpu-pin.c b/ggml/src/ggml-cpu/cpu-pin.c
+--- a/ggml/src/ggml-cpu/cpu-pin.c	1970-01-01 01:00:00.000000000 +0100
++++ b/ggml/src/ggml-cpu/cpu-pin.c	2026-12-03 02:08:30.102280379 +0100
+@@ -0,0 +1,78 @@
++#include "cpu-pin.h"
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#define PIN_MAX_CPUS 64
++
++static int  g_state;                       // 0 = not probed, 1 = probed
++static long g_freq[PIN_MAX_CPUS];          // cpuinfo_max_freq in kHz, 0 = unknown/offline
++static int  g_ncpu;
++
++static void probe(void) {
++    if (g_state) {
++        return;
++    }
++    for (int i = 0; i < PIN_MAX_CPUS; i++) {
++        char path[96];
++        snprintf(path, sizeof(path), "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", i);
++        FILE * f = fopen(path, "r");
++        if (!f) {
++            continue;
++        }
++        long khz = 0;
++        if (fscanf(f, "%ld", &khz) == 1 && khz > 0) {
++            g_freq[i] = khz;
++            g_ncpu    = i + 1;
++        }
++        fclose(f);
++    }
++    g_state = 1;
++}
++
++bool ggml_cpu_pin_mask(int n_threads, bool * mask, int mask_len) {
++    const char * env = getenv("NODELLM_CPU_PIN");
++    if (env && strcmp(env, "0") == 0) {
++        return false;
++    }
++    if (mask_len < PIN_MAX_CPUS || n_threads < 2) {
++        return false;
++    }
++    memset(mask, 0, mask_len);
++    if (env && *env && strcmp(env, "auto") != 0) {
++        const unsigned long long bits = strtoull(env, NULL, 16);
++        int n = 0;
++        for (int i = 0; i < PIN_MAX_CPUS; i++) {
++            mask[i] = (bits >> i) & 1;
++            n += mask[i];
++        }
++        return n > 0;
++    }
++    probe();
++    int  order[PIN_MAX_CPUS], n = 0;
++    long lowest = 0, highest = 0;
++    for (int i = 0; i < g_ncpu; i++) {
++        if (g_freq[i] > 0) {
++            order[n++] = i;
++            highest = g_freq[i] > highest ? g_freq[i] : highest;
++            lowest  = (lowest == 0 || g_freq[i] < lowest) ? g_freq[i] : lowest;
++        }
++    }
++    if (n_threads >= n || lowest == highest) {
++        return false;  // all cores are needed, or the CPU is homogeneous
++    }
++    for (int a = 1; a < n; a++) {  // insertion sort by frequency, highest first (stable: lower index first)
++        const int v = order[a];
++        int b = a - 1;
++        while (b >= 0 && g_freq[order[b]] < g_freq[v]) {
++            order[b + 1] = order[b];
++            b--;
++        }
++        order[b + 1] = v;
++    }
++    for (int k = 0; k < n_threads; k++) {
++        mask[order[k]] = true;
++    }
++    return true;
++}
+diff --color -urN a/ggml/src/ggml-cpu/cpu-pin.h b/ggml/src/ggml-cpu/cpu-pin.h
+--- a/ggml/src/ggml-cpu/cpu-pin.h	1970-01-01 01:00:00.000000000 +0100
++++ b/ggml/src/ggml-cpu/cpu-pin.h	2026-12-03 02:08:30.103280361 +0100
+@@ -0,0 +1,16 @@
++#pragma once
++// Affinity helper for the disposable CPU thread pool: keeps the compute threads on the fastest cores.
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Fills `mask` (GGML_MAX_N_THREADS entries) with the CPUs the n_threads compute threads may use.
++// Returns false when no restriction applies (homogeneous CPU, more threads than fast cores, NODELLM_CPU_PIN=0).
++// NODELLM_CPU_PIN: unset/"auto" = the n_threads cores with the highest cpuinfo_max_freq; "0" = off; hex mask (e.g. f0).
++bool ggml_cpu_pin_mask(int n_threads, bool * mask, int mask_len);
++
++#ifdef __cplusplus
++}
++#endif
+diff --color -urN a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+--- a/ggml/src/ggml-cpu/ggml-cpu.c	2026-12-03 02:08:30.096280484 +0100
++++ b/ggml/src/ggml-cpu/ggml-cpu.c	2026-12-03 02:08:30.097280466 +0100
+@@ -15,6 +15,8 @@
+ #include "ggml.h"
+ #include "common.h"
+ #include "tiled/tiled.h"
++#include "cpu-pin.h"
++#include "solo-ops.h"
+ 
+ #if defined(_MSC_VER) || defined(__MINGW32__)
+ #include <malloc.h> // using malloc.h with MSC/MINGW
+@@ -3095,7 +3097,8 @@
+         const struct ggml_cgraph * cgraph,
+         const int node_n,
+         const struct ggml_compute_params * params,
+-        const struct ggml_cplan * cplan) {
++        const struct ggml_cplan * cplan,
++        const bool dry_run) {  // dry_run: only report the fusion (other threads skip a solo fused pair)
+ 
+     if (ggml_cpu_disable_fusion || cplan->use_ref) {
+         return 0;
+@@ -3116,7 +3119,9 @@
+                 mul_w->ne[0]        == node->ne[0]   &&
+                 mul_w->nb[0]        == sizeof(float)) {
+ 
+-                ggml_compute_forward_rms_norm_mul_fused(params, node, mul_node);
++                if (!dry_run) {
++                    ggml_compute_forward_rms_norm_mul_fused(params, node, mul_node);
++                }
+                 return 1;
+             }
+         }
+@@ -3165,13 +3170,19 @@
+             continue;
+         }
+ 
++        // Solo nodes run on thread 0 only; the others go straight to the next barrier (see solo-ops.h).
++        const bool solo = ggml_cpu_node_is_solo(node);
++        struct ggml_compute_params params_solo = params;
++        params_solo.nth = 1;
++
+         // TODO: move fused-op detection into ggml_graph_plan so fusion decisions are made once at planning time
+         // Try fused ops, fall back to normal compute
+-        const int n_fused = ggml_cpu_try_fuse_ops(cgraph, node_n, &params, cplan);
++        const bool run = !solo || state->ith == 0;
++        const int n_fused = ggml_cpu_try_fuse_ops(cgraph, node_n, solo ? &params_solo : &params, cplan, !run);
+         if (n_fused > 0) {
+             node_n += n_fused;
+-        } else {
+-            ggml_compute_forward(&params, node);
++        } else if (run) {
++            ggml_compute_forward(solo ? &params_solo : &params, node);
+         }
+ 
+         if (state->ith == 0 && cplan->abort_callback &&
+@@ -3181,7 +3192,14 @@
+         }
+ 
+         if (node_n + 1 < cgraph->n_nodes) {
+-            ggml_barrier(state->threadpool);
++            const int next = ggml_cpu_next_compute_node(cgraph, node_n + 1);
++            const bool chained = solo && next < cgraph->n_nodes && ggml_cpu_node_is_solo(cgraph->nodes[next]);
++            if (solo && !chained && next < cgraph->n_nodes && state->ith != 0) {
++                ggml_cpu_prefetch_first_chunk(cgraph->nodes[next], state->ith, params.nth);
++            }
++            if (!chained) {
++                ggml_barrier(state->threadpool);
++            }
+         }
+     }
+ 
+@@ -3432,6 +3450,8 @@
+         disposable_threadpool = true;
+ 
+         struct ggml_threadpool_params ttp = ggml_threadpool_params_default(n_threads);
++        // The calling thread stays on the fast cores between graphs: restoring its mask costs ~2.5 ms/token (migration).
++        ggml_cpu_pin_mask(n_threads, ttp.cpumask, GGML_MAX_N_THREADS);
+         threadpool = ggml_threadpool_new_impl(&ttp, cgraph, cplan);
+     } else {
+         // Reset some of the parameters that need resetting
+diff --color -urN a/ggml/src/ggml-cpu/solo-ops.h b/ggml/src/ggml-cpu/solo-ops.h
+--- a/ggml/src/ggml-cpu/solo-ops.h	1970-01-01 01:00:00.000000000 +0100
++++ b/ggml/src/ggml-cpu/solo-ops.h	2026-12-03 02:08:30.104280344 +0100
+@@ -0,0 +1,86 @@
++#pragma once
++// Barrier elision for tiny graph nodes. A "solo" node is small enough that splitting it over the pool costs more
++// than the barrier that follows it: thread 0 computes it alone (params ith=0, nth=1, the same per-element and
++// per-row arithmetic as any split, so results are bit-identical), the other threads skip it, and consecutive
++// solo nodes share one barrier. NODELLM_SOLO_MAX=<elements> tunes the size limit, 0 disables the feature.
++#include "ggml.h"
++
++#include <stdbool.h>
++#include <stdlib.h>
++
++static inline int64_t ggml_cpu_solo_limit(void) {
++    static int64_t limit = -1;  // racy first read is benign: every thread computes the same value
++    if (limit < 0) {
++        const char * env = getenv("NODELLM_SOLO_MAX");
++        limit = env ? strtoll(env, NULL, 10) : 4096;
++    }
++    return limit;
++}
++
++static inline bool ggml_cpu_node_is_solo(const struct ggml_tensor * node) {
++    switch (node->op) {
++        case GGML_OP_ADD:
++        case GGML_OP_SUB:
++        case GGML_OP_MUL:
++        case GGML_OP_DIV:
++        case GGML_OP_SQR:
++        case GGML_OP_SQRT:
++        case GGML_OP_SUM_ROWS:
++        case GGML_OP_REPEAT:
++        case GGML_OP_CONCAT:
++        case GGML_OP_RMS_NORM:
++        case GGML_OP_L2_NORM:
++        case GGML_OP_SCALE:
++        case GGML_OP_CONT:
++        case GGML_OP_GET_ROWS:
++        case GGML_OP_SET_ROWS:
++        case GGML_OP_CLAMP:
++        case GGML_OP_UNARY:
++        case GGML_OP_GLU:
++            return ggml_nelements(node) <= ggml_cpu_solo_limit();
++        default:
++            return false;
++    }
++}
++
++// Index of the next node the compute loop will execute at or after `from`, or n_nodes.
++static inline int ggml_cpu_next_compute_node(const struct ggml_cgraph * cgraph, int from) {
++    while (from < cgraph->n_nodes) {
++        const struct ggml_tensor * n = cgraph->nodes[from];
++        if (!ggml_op_is_empty(n->op) && (n->flags & GGML_TENSOR_FLAG_COMPUTE) != 0) {
++            break;
++        }
++        from++;
++    }
++    return from;
++}
++
++// While thread 0 runs a solo chain the memory bus is idle: the other threads pull the start of the weights of the
++// MUL_MAT that follows the chain into their L2, at the row where the pool hands each of them its first chunk
++// (chunk `ith` of nth*4). Pure hint, no effect on any result. NODELLM_PREFETCH_KB=<per thread>, 0 disables.
++static inline void ggml_cpu_prefetch_first_chunk(const struct ggml_tensor * next, int ith, int nth) {
++    static int kb = -1;
++    if (kb < 0) {
++        const char * env = getenv("NODELLM_PREFETCH_KB");
++        kb = env ? atoi(env) : 128;
++    }
++    if (kb == 0 || nth < 2 || next->op != GGML_OP_MUL_MAT) {
++        return;
++    }
++    const struct ggml_tensor * w = next->src[0];
++    if (!w || !w->data || w->ne[2] != 1 || w->ne[3] != 1 || !ggml_is_quantized(w->type)) {
++        return;
++    }
++    const int64_t dr0   = (w->ne[1] + nth * 4 - 1) / (nth * 4);
++    const char *  begin = (const char *) w->data;
++    const char *  end   = begin + ggml_nbytes(w);
++    const char *  p     = begin + (size_t) (ith * dr0) * w->nb[1];
++    const char *  stop  = p + (size_t) kb * 1024;
++    for (stop = stop < end ? stop : end; p < stop; p += 64) {
++#if defined(__aarch64__)
++        __asm__ volatile("prfm pldl2keep, [%0]" :: "r"(p));
++#else
++        __builtin_prefetch(p, 0, 2);
++#endif
++    }
++}

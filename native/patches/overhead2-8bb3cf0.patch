@@ -1,0 +1,134 @@
+diff -urN a/ggml/src/ggml-cpu/binary-ops.cpp b/ggml/src/ggml-cpu/binary-ops.cpp
+--- a/ggml/src/ggml-cpu/binary-ops.cpp	2026-12-03 03:16:45.230624453 +0100
++++ b/ggml/src/ggml-cpu/binary-ops.cpp	2026-12-03 03:16:45.231624436 +0100
+@@ -33,6 +33,19 @@
+     }
+ }
+ 
++// NodeLLM: src1 broadcast along the row (ne10 == 1): one scalar for the whole row. The generic path below called the
++// contiguous loop once per element (ne00 calls of n = 1); this is the same per-element operation, vectorizable.
++template <float (*op)(float, float), typename src0_t, typename src1_t, typename dst_t>
++static inline void vec_binary_op_scalar(const int64_t n, dst_t * z, const src0_t * x, const src1_t * y) {
++    constexpr auto src0_to_f32 = type_conversion_table<src0_t>::to_f32;
++    constexpr auto src1_to_f32 = type_conversion_table<src1_t>::to_f32;
++    constexpr auto f32_to_dst  = type_conversion_table<dst_t >::from_f32;
++    const float y0 = src1_to_f32(*y);
++    for (int i = 0; i < n; i++) {
++        z[i] = f32_to_dst(op(src0_to_f32(x[i]), y0));
++    }
++}
++
+ template <float (*op)(float, float), typename src0_t, typename src1_t, typename dst_t>
+ static inline void vec_binary_op_non_contiguous(const int64_t n, const int64_t ne10, const int64_t nb10, dst_t * z, const src0_t * x, const src1_t * y) {
+     constexpr auto src0_to_f32 = type_conversion_table<src0_t>::to_f32;
+@@ -92,6 +105,10 @@
+ 
+         if (is_src1_contiguous_rows) {
+             // src1 is broadcastable across src0 and dst in i1, i2, i3
++            if (ne10 == 1) {
++                vec_binary_op_scalar<op>(ne00, dst_ptr, src0_ptr, src1_ptr);
++                continue;
++            }
+             const int64_t nr0 = ne00 / ne10;
+ 
+             for (int64_t r = 0; r < nr0; ++r) {
+diff -urN a/ggml/src/ggml-cpu/common.h b/ggml/src/ggml-cpu/common.h
+--- a/ggml/src/ggml-cpu/common.h	2026-12-03 03:16:45.232624419 +0100
++++ b/ggml/src/ggml-cpu/common.h	2026-12-03 03:16:45.233624401 +0100
+@@ -87,6 +87,23 @@
+     return {ir0, ir1};
+ }
+ 
++// NodeLLM: single-token decode has one row per op, so the row split above leaves all the work to thread 0. When there are
++// fewer rows than threads the columns of every row are split instead, at multiples of 16 elements so that each element
++// stays in the same vector lane group (and takes the same vector or scalar-tail path) as in the unsplit loop: results are
++// bit-identical. Only for element-wise ops.
++static inline bool should_split_columns(const struct ggml_compute_params * params, int64_t nr, int64_t nc) {
++    return params->nth > 1 && nr < params->nth && nc >= 1024;
++}
++
++static std::pair<int64_t, int64_t> get_thread_column_range(const struct ggml_compute_params * params, int64_t nc) {
++    const int64_t nth   = params->nth;
++    const int64_t units = (nc + 15) / 16;
++    const int64_t per   = (units + nth - 1) / nth;
++    const int64_t c0    = MIN(per * params->ith * 16, nc);
++    const int64_t c1    = MIN(c0 + per * 16, nc);
++    return {c0, c1};
++}
++
+ struct ggml_fa_tile_config {
+     static constexpr size_t Q  = GGML_FA_TILE_Q;
+     static constexpr size_t KV = GGML_FA_TILE_KV;
+diff -urN a/ggml/src/ggml-cpu/ops.cpp b/ggml/src/ggml-cpu/ops.cpp
+--- a/ggml/src/ggml-cpu/ops.cpp	2026-12-03 03:16:45.234624383 +0100
++++ b/ggml/src/ggml-cpu/ops.cpp	2026-12-03 03:16:45.235624365 +0100
+@@ -4902,9 +4902,11 @@
+     // rows per thread
+     const int dr = (nr + nth - 1)/nth;
+ 
+-    // row range for this thread
+-    const int ir0 = dr*ith;
+-    const int ir1 = MIN(ir0 + dr, nr);
++    // row range for this thread (NodeLLM: columns instead when there are fewer rows than threads)
++    const bool split = should_split_columns(params, nr, nc);
++    const auto [c0, c1] = split ? get_thread_column_range(params, nc) : std::pair<int64_t, int64_t>{0, nc};
++    const int ir0 = split ? 0 : dr*ith;
++    const int ir1 = split ? nr : MIN(ir0 + dr, nr);
+ 
+     const size_t nb01 = src0->nb[1];
+ 
+@@ -4915,15 +4917,15 @@
+             if (dst->data != src0->data) {
+                 // src0 is same shape as dst => same indices
+                 // TODO: add x parameter to ggml_vec_scale_f32 and remove this memcpy
+-                memcpy((char *)dst->data + i1*nb1, (char *)src0->data + i1*nb01, nc * sizeof(float));
++                memcpy((char *)dst->data + i1*nb1 + c0*sizeof(float), (char *)src0->data + i1*nb01 + c0*sizeof(float), (c1 - c0) * sizeof(float));
+             }
+-            ggml_vec_scale_f32(nc, (float *) ((char *) dst->data + i1*nb1), s);
++            ggml_vec_scale_f32(c1 - c0, (float *) ((char *) dst->data + i1*nb1) + c0, s);
+         }
+     } else {
+         for (int i1 = ir0; i1 < ir1; i1++) {
+-            ggml_vec_mad1_f32(nc,
+-                (float *) ((char *) dst->data  + i1*nb1),
+-                (float *) ((char *) src0->data + i1*nb1),
++            ggml_vec_mad1_f32(c1 - c0,
++                (float *) ((char *) dst->data  + i1*nb1) + c0,
++                (float *) ((char *) src0->data + i1*nb1) + c0,
+                 s, b);
+         }
+     }
+@@ -5856,7 +5858,9 @@
+ 
+     for (int64_t i03 = 0; i03 < ne03; i03++) {
+         for (int64_t i02 = 0; i02 < ne02; i02++) {
+-            for (int64_t i01 = ith; i01 < ne01; i01 += nth) {
++            // NodeLLM: rows (heads included) are dealt round-robin over the linear row index; decode has ne01 == 1, where
++            // splitting by i01 alone left all heads to thread 0. Every row is independent: same results.
++            for (int64_t i01 = ((ith - (i03*ne02 + i02)*ne01) % nth + nth) % nth; i01 < ne01; i01 += nth) {
+                 const int64_t i11 = i01;
+                 const int64_t i12 = i02%ne12;
+                 const int64_t i13 = i03%ne13;
+diff -urN a/ggml/src/ggml-cpu/unary-ops.cpp b/ggml/src/ggml-cpu/unary-ops.cpp
+--- a/ggml/src/ggml-cpu/unary-ops.cpp	2026-12-03 03:16:45.237624330 +0100
++++ b/ggml/src/ggml-cpu/unary-ops.cpp	2026-12-03 03:16:45.238624313 +0100
+@@ -118,7 +118,9 @@
+     GGML_ASSERT( nb0 == sizeof(dst_t));
+     GGML_ASSERT(nb00 == sizeof(src0_t));
+ 
+-    const auto [ir0, ir1] = get_thread_range(params, src0);
++    const bool split = should_split_columns(params, ggml_nrows(src0), ne0);
++    const auto [c0, c1] = split ? get_thread_column_range(params, ne0) : std::pair<int64_t, int64_t>{0, ne0};
++    const auto [ir0, ir1] = split ? std::pair<int64_t, int64_t>{0, ggml_nrows(src0)} : get_thread_range(params, src0);
+ 
+     for (int64_t ir = ir0; ir < ir1; ++ir) {
+         const int64_t i03 = ir/(ne02*ne01);
+@@ -128,7 +130,7 @@
+         dst_t        * dst_ptr  = (dst_t  *)       ((char *)       dst->data  + i03*nb3  + i02*nb2  + i01*nb1 );
+         const src0_t * src0_ptr = (const src0_t *) ((const char *) src0->data + i03*nb03 + i02*nb02 + i01*nb01);
+ 
+-        vec_unary_op<op>(ne0, dst_ptr, src0_ptr);
++        vec_unary_op<op>(c1 - c0, dst_ptr + c0, src0_ptr + c0);
+     }
+ }
+ 
