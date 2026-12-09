@@ -18,6 +18,7 @@ g++ -std=c++17 -Wall -Wextra -Werror -I native -I "$llama_include/include" -I "$
 g++ -std=c++17 -Wall -Wextra -Werror -I native -I "$llama_include/ggml/include" native/gpu-load-policy-tests.cpp -o build/native-tests/gpu-load-policy && build/native-tests/gpu-load-policy
 g++ -std=c++17 -Wall -Wextra -Werror -I native -I "$llama_include/ggml/include" native/output-head-policy-tests.cpp -o build/native-tests/output-head-policy && build/native-tests/output-head-policy
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/mtp-draft-rows-tests.cpp -o build/native-tests/mtp-draft-rows && build/native-tests/mtp-draft-rows
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/test-knobs-tests.cpp -o build/native-tests/test-knobs && build/native-tests/test-knobs
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/batch-mode-tests.cpp -o build/native-tests/batch-mode && build/native-tests/batch-mode
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/thermal-band-tests.cpp -o build/native-tests/thermal-band && build/native-tests/thermal-band
 g++ -std=c++17 -Wall -Wextra -Werror -pthread -I native native/abort-signal-tests.cpp -o build/native-tests/abort-signal && build/native-tests/abort-signal

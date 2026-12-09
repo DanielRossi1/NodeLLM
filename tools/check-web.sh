@@ -132,3 +132,4 @@ python3 tools/model_fixture_checks.py
 python3 tools/gguf_checks.py
 bash tools/check-templates.sh
 node tools/terminal_settle_checks.mjs
+node tools/keyboard_viewport_checks.mjs

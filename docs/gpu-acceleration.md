@@ -40,6 +40,7 @@ Evidence tags: **[D]** measured on the reference device in this round; **[M]** m
 | Vulkan | any Vulkan >= 1.2 instance with 16-bit storage; Adreno coopmat tuning only with `VK_QCOM_cooperative_matrix_conversion` (PR #29328) | yes | K-quants, legacy quants | null-pointer crash, then wrong results (section 4) [D] |
 | Hexagon (HTP) | skels for V73/V75/V79/V81 (V85 on master); V68 capped to V73 | yes | Q4_0, Q8_0, K-quants, MXFP4 | not usable: V68 [S: `ggml-hexagon/CMakeLists.txt`] |
 | CPU | all arm64 | yes (fused GDN) | all; repack for Q4_0, Q4_K, Q5_K, Q6_K, Q8_0, IQ4_NL on dotprod | reference path |
+| BLAS (ggml-blas: ArmPL, BLIS, OpenBLAS) | any, through a host BLAS library | F32 matrix products only | F32 only | not adopted: decode and speculative verification run quantized GEMV/GEMM on the repacked NEON kernels, which BLAS does not replace; ArmPL targets Neoverse server cores, not Cortex-A phones |
 
 Other runtimes, as evidence only (switching would lose GGUF and buys no GPU prefill over llama.cpp OpenCL):
 - **MNN GPU:** 1.05-1.6x CPU prefill on Snapdragon 8 Gen 3 / 8 Elite.

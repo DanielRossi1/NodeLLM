@@ -1,5 +1,6 @@
 #pragma once
 #include <llama.h>
+#include <climits>
 #include <string>
 #include <vector>
 
@@ -39,6 +40,9 @@ public:
     }
     void close() { open_ = false; closed_ = true; deferred_ = 0; }
     bool inside() const { return open_ && !closed_; }
+    // Reasoning tokens still allowed (at least 1) while a budgeted block is open, otherwise unbounded. Caps a speculative batch so
+    // the token that spends the budget is the last one handed out and the close lands exactly where plain decoding closes it.
+    int left() const { return inside() && budget_ > 0 ? (budget_ > used_ ? budget_ - used_ : 1) : INT_MAX; }
     // True while the generated text ends inside a multi-byte UTF-8 character (byte-fallback tokens), at most three
     // times in a row: closing there would leave a broken character in the reasoning and in the KV cache.
     bool defer() {

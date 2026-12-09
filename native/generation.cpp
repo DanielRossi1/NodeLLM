@@ -120,8 +120,8 @@ GenerationStats generate_request(JNIEnv *env, Engine &engine, const std::vector<
         if (cancelled()) return done();
         runtime.after_token();
         if (!growth.allows(1)) return finish(4); // KV cannot grow without risking the low-memory killer
-        // Drafts verified in one batch (speculative-decoder.hpp); off in reasoning, for expert-mapped weights, and while </think> is pending.
-        const auto next = speculative.next(sampler.get(), vocab, speculation_allowed(engine.streamed && !engine.streamed->streams_blocks(), engine.gpu, reasoning.inside()) && !closing_due, maximum_tokens - generated);
+        // Drafts verified in one batch (speculative-decoder.hpp); capped to the reasoning budget left, off for expert-mapped weights and while </think> is pending.
+        const auto next = speculative.next(sampler.get(), vocab, speculation_allowed(engine.streamed && !engine.streamed->streams_blocks(), engine.gpu) && !closing_due, std::min(maximum_tokens - generated, reasoning.left()));
         auto token = next.token;
         if (llama_vocab_is_eog(vocab, token)) return finish(0);
         piece.decode(token);

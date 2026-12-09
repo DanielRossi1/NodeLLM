@@ -1,10 +1,13 @@
 package nodellm.core
 
-/** One online logical CPU and its maximum clock in kHz; null when cpufreq is not readable for it. */
-data class CpuCore(val id: Int, val maxFrequencyKHz: Long?)
+/**
+ * One online logical CPU. [maxFrequencyKHz] comes from cpufreq and [capacity] from the kernel energy model (cpu_capacity);
+ * each is null when its source is not readable for that CPU.
+ */
+data class CpuCore(val id: Int, val maxFrequencyKHz: Long?, val capacity: Int? = null)
 
-/** Logical CPUs that share one maximum clock, which is how big.LITTLE/DynamIQ clusters appear in cpufreq. */
-data class CpuCluster(val maxFrequencyKHz: Long?, val cores: List<Int>)
+/** Logical CPUs of one performance class, which is how big.LITTLE/DynamIQ clusters appear in cpufreq or cpu_capacity. */
+data class CpuCluster(val maxFrequencyKHz: Long?, val cores: List<Int>, val capacity: Int? = null)
 
 /** Platform adapter for per-core clocks; null means unreadable. Host tests inject synthetic topologies. */
 fun interface CpuFrequencySource { fun cores(): List<CpuCore>? }
@@ -18,17 +21,23 @@ object CpuTopologyClassifier {
     /** Adjacent clock levels closer than this ratio belong to the same cluster (cpufreq reports one value per cluster). */
     const val SPLIT_RATIO = 1.05
 
+    /**
+     * Clusters by cpufreq clock when every core has one, otherwise by cpu_capacity when every core has that; with neither the
+     * result is the one-cluster fallback with [CpuTopology.discovered] false.
+     */
     fun classify(cores: List<CpuCore>?, logicalCpus: Int): CpuTopology {
         val fallback = CpuTopology(listOf(CpuCluster(null, (0 until logicalCpus.coerceAtLeast(1)).toList())), logicalCpus.coerceAtLeast(1), false)
-        if (cores.isNullOrEmpty() || cores.any { it.maxFrequencyKHz == null || it.maxFrequencyKHz <= 0 || it.id < 0 }) return fallback
-        if (cores.map { it.id }.toSet().size != cores.size) return fallback
+        if (cores.isNullOrEmpty() || cores.any { it.id < 0 } || cores.map { it.id }.toSet().size != cores.size) return fallback
+        val byClock = cores.all { (it.maxFrequencyKHz ?: 0) > 0 }
+        if (!byClock && !cores.all { (it.capacity ?: 0) > 0 }) return fallback
+        val level = { core: CpuCore -> if (byClock) core.maxFrequencyKHz!! else core.capacity!!.toLong() }
         val groups = mutableListOf<MutableList<CpuCore>>()
-        for (core in cores.sortedWith(compareByDescending<CpuCore> { it.maxFrequencyKHz }.thenBy { it.id })) {
+        for (core in cores.sortedWith(compareByDescending<CpuCore> { level(it) }.thenBy { it.id })) {
             val current = groups.lastOrNull()
-            if (current == null || current.first().maxFrequencyKHz!!.toDouble() / core.maxFrequencyKHz!! > SPLIT_RATIO) groups += mutableListOf(core)
+            if (current == null || level(current.first()).toDouble() / level(core) > SPLIT_RATIO) groups += mutableListOf(core)
             else current += core
         }
-        val clusters = groups.map { group -> CpuCluster(group.first().maxFrequencyKHz, group.map { it.id }.sorted()) }
+        val clusters = groups.map { group -> CpuCluster(group.first().maxFrequencyKHz.takeIf { byClock }, group.map { it.id }.sorted(), group.first().capacity) }
         return CpuTopology(clusters, cores.size, true)
     }
 
@@ -41,5 +50,5 @@ object CpuTopologyClassifier {
 object CpuTopologyView {
     fun describe(topology: CpuTopology): Map<String, Any?> = mapOf(
         "discovered" to topology.discovered, "logicalCpus" to topology.logicalCpus, "heterogeneous" to topology.heterogeneous,
-        "clusters" to topology.clusters.map { mapOf("maxFrequencyKHz" to it.maxFrequencyKHz, "cores" to it.cores) })
+        "clusters" to topology.clusters.map { mapOf("maxFrequencyKHz" to it.maxFrequencyKHz, "capacity" to it.capacity, "cores" to it.cores) })
 }

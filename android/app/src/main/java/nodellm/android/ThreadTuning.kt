@@ -13,7 +13,7 @@ import java.io.File
 /** Per-model thread tuning: stored results keyed by device and model, the sweep after a load, and the master's re-tune. */
 class ThreadTuning(private val node: NodeRuntime) {
     private val cache = TuningCache(File(node.context.filesDir, "tuning"))
-    private val runner by lazy { TuningRunner(node.engine, node.master, { NativeTuningHost(it as NativeBackend, node.context, node.engine::waiting, sweepStamp) }, node.cpuTopology, cache) }
+    private val runner by lazy { TuningRunner(node.engine, node.master, { NativeTuningHost(it as NativeBackend, node.context, node.engine::waiting, sweepStamp) }, { node.cpuTopology }, cache) }
     private val lock = Any()
     private val startedAt = SystemClock.elapsedRealtime()
     private var sweeping: String? = null

@@ -50,7 +50,7 @@ fun main() {
     }
     engine = JobEngine(PriorityScheduler(QueuePolicy()), backend)
     try {
-        val runner = TuningRunner(engine, master, { it as TuningHost }, CpuTopology(listOf(CpuCluster(null, listOf(0, 1, 2, 3))), 4, true), cache)
+        val runner = TuningRunner(engine, master, { it as TuningHost }, { CpuTopology(listOf(CpuCluster(null, listOf(0, 1, 2, 3))), 4, true) }, cache)
         val key = "a".repeat(64)
         val outcome = runner.attempt(key, 4, 4, 0L)
         check(clientQueued.await(5, TimeUnit.SECONDS))

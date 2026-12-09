@@ -1,5 +1,6 @@
 #include "compute-pool.hpp"
 #include "ggml-backend.h"
+#include "test-knobs.hpp"
 #include <sched.h>
 
 namespace {
@@ -34,7 +35,7 @@ ggml_threadpool_t make_pool(int threads, bool streamed, std::vector<bool> *mask_
     ggml_threadpool_params params{};
     params.n_threads = threads;
     params.prio = GGML_SCHED_PRIO_NORMAL;
-    params.poll = ComputePool::poll_level(streamed);
+    params.poll = static_cast<uint32_t>(test_pool_poll(ComputePool::poll_level(streamed)));
     params.strict_cpu = false;  // every worker may use any of the pinned cores; EAS balances them
     params.paused = false;
     bool pinned = entry().pin_mask && entry().pin_mask(threads, params.cpumask, GGML_MAX_N_THREADS);

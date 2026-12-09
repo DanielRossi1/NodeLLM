@@ -124,8 +124,8 @@ class NodeRuntime(val context: Context) {
     val prefixWarmup = PrefixWarmup(this)
     val serverPort: Int get() = preferences.getInt("port", ServerPorts.DEFAULT).takeIf { it in 1024..65535 } ?: ServerPorts.DEFAULT
     val contextSize get() = preferences.getInt("context-size", 2048)
-    /** Discovered once at start; the CPU layout does not change while the node runs. */
-    val cpuTopology: nodellm.core.CpuTopology = nodellm.core.CpuTopologyClassifier.discover(SysfsCpuFrequencySource(), Runtime.getRuntime().availableProcessors())
+    private val topologyProvider = nodellm.core.CpuTopologyProvider(SysfsCpuFrequencySource(), Runtime.getRuntime().availableProcessors())
+    val cpuTopology get() = topologyProvider.current()
     /** Manual "threads" from earlier versions is kept; without it, decode threads follow the performance clusters. */
     val threads get() = preferences.getInt("threads", nodellm.core.ThreadPlanning.decodeThreads(cpuTopology))
 

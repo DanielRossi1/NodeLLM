@@ -10,11 +10,13 @@ inline const char *gpu_load_refusal(bool streaming, int cache_type, bool device_
 }
 
 /**
- * Prompt-lookup speculation verifies draft batches whose rows must equal single-token decode. Off on the GPU (unverified there), in
- * reasoning, and for expert-mapped weights. Block streaming verifies a batch in one sweep of the ring (host check:
+ * Prompt-lookup speculation verifies draft batches whose rows must equal single-token decode. Off on the GPU (unverified there) and for
+ * expert-mapped weights. It also runs inside an open reasoning block (measured 9 December on Qwen3.5-2B: byte-identical text, +20 % decode,
+ * see docs/decode-speed.md): the batch is capped to the reasoning tokens left (ReasoningBudget::left), so the budget closes exactly where
+ * plain decoding closes it. Block streaming verifies a batch in one sweep of the ring (host check:
  * speculative-streamed-llama), so it may speculate: the batch amortises the storage read of that sweep.
  */
-inline bool speculation_allowed(bool expert_mapped, bool gpu, bool inside_reasoning) { return !expert_mapped && !gpu && !inside_reasoning; }
+inline bool speculation_allowed(bool expert_mapped, bool gpu) { return !expert_mapped && !gpu; }
 
 /** Per-token recurrent snapshots exist only to roll back rejected drafts; without speculation none are kept. */
 inline unsigned recurrent_snapshots(bool gpu, unsigned max_draft) { return gpu ? 0 : max_draft; }

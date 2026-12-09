@@ -2,6 +2,7 @@ nodellm.core.CoreChecksKt
 nodellm.core.TurnTailLanguageChecksKt
 nodellm.core.ToolTemplateChecksKt
 nodellm.core.CpuTopologyChecksKt
+nodellm.core.CpuTopologyCapacityChecksKt
 nodellm.core.MetadataChecksKt
 nodellm.core.GgufHeaderChecksKt
 nodellm.core.PresetChecksKt

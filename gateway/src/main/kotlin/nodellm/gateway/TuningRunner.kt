@@ -7,7 +7,7 @@ import nodellm.core.*
  * that arrives during a measurement; the master's chat is never held behind a sweep.
  */
 class TuningRunner(private val engine: JobEngine, private val identity: Identity, private val hostOf: (InferenceBackend) -> TuningHost,
-                   private val topology: CpuTopology, private val cache: TuningCache,
+                   private val topology: () -> CpuTopology, private val cache: TuningCache,
                    private val clock: () -> Long = { System.currentTimeMillis() }, private val pause: (Long) -> Unit = { Thread.sleep(it) }) {
 
     /**
@@ -19,7 +19,7 @@ class TuningRunner(private val engine: JobEngine, private val identity: Identity
     fun attempt(key: String, decode: Int, batch: Int, weightBytes: Long, loadedKey: () -> String? = { key }, verify: () -> Unit = {}): TuningOutcome =
         engine.control(identity, Endpoints.CHAT, TIMEOUT_MILLIS) { backend ->
             if (runCatching(verify).isFailure) return@control TuningOutcome(TuningState.KEPT, decode, batch, emptyList(), TuningGate.MODEL_CHANGED)
-            val outcome = AutoTuner(hostOf(backend), topology, decode, batch, yielding = engine::waiting, weightBytes = weightBytes).run()
+            val outcome = AutoTuner(hostOf(backend), topology(), decode, batch, yielding = engine::waiting, weightBytes = weightBytes).run()
             when {
                 outcome.state != TuningState.TUNED -> outcome
                 TuningGate.mayStore(key, loadedKey()) -> {

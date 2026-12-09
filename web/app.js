@@ -17,6 +17,7 @@ import { initializeTheme } from './theme.js';
 import { syncThemeWithAccount } from './theme-sync.js';
 import { navigationIcon } from './navigation-icons.js';
 import * as back from './back-navigation.js';
+import { keyboardTracker } from './keyboard-viewport.js';
 const handoffError = handoff.cleared ? '' : 'The sign-in code could not be removed from this tab. Close the tab, then open the node address again without the code.';
 // The Skills page is reached from Profile and the composer, so it is not a navigation tab.
 const pages = {chat:['Chat'],node:['Status'],models:['Models'],admin:['Administration'],profile:['Profile'],skills:['Skills']};
@@ -86,5 +87,11 @@ if (native.available()) {
   else{document.querySelector('#remember-access').checked=api.hasSavedAccess();restore();}
   window.addEventListener('storage',event=>{if(api.savedAccessChanged(event)){drawer.close();work.clear();draft.clear();chat.reset().catch(error=>toast(error.message));render('profile');toast('Access changed in another tab. Sign in again.');}});
 }
-const initialHeight = window.innerHeight;
-window.visualViewport?.addEventListener('resize',() => document.body.classList.toggle('keyboard-open',window.visualViewport.height < initialHeight - 100));
+// The keyboard decision lives in keyboard-viewport.js; this only feeds it the visual viewport and toggles the nav.
+const keyboard = keyboardTracker(window.visualViewport?.width ?? window.innerWidth, window.visualViewport?.height ?? window.innerHeight);
+function updateKeyboardOpen(resetBaseline = false) {
+  const viewport = window.visualViewport; if (!viewport) return;
+  document.body.classList.toggle('keyboard-open', keyboard.update(viewport.width, viewport.height, resetBaseline));
+}
+window.visualViewport?.addEventListener('resize', () => updateKeyboardOpen());
+window.addEventListener('orientationchange', () => updateKeyboardOpen(true));

@@ -23,6 +23,12 @@ fun main() {
     check(source.cores() == null && !CpuTopologyClassifier.discover(source, 6).discovered)
     check(SysfsCpuFrequencySource(File(root, "missing")).cores() == null)
     check(CpuReadings(root).snapshot().isNotEmpty()) { "Shared sysfs helpers keep CPU readings working" }
+    // cpufreq missing (restrictive policy) but cpu_capacity readable: the capacity source classifies the layout.
+    write("online", "0-3\n")
+    for (id in 0..3) File(root, "cpu$id/cpufreq").deleteRecursively()
+    for ((id, capacity) in listOf(0 to 1024, 1 to 1024, 2 to 410, 3 to 410)) write("cpu$id/cpu_capacity", "$capacity\n")
+    val viaCapacity = CpuTopologyClassifier.discover(source, 4)
+    check(viaCapacity.discovered && viaCapacity.clusters.map { it.cores } == listOf(listOf(0, 1), listOf(2, 3)) && viaCapacity.clusters[0].capacity == 1024)
     root.deleteRecursively()
     println("CPU topology adapter passed: online mask, per-CPU clocks, unknown fallback on unreadable sysfs")
 }

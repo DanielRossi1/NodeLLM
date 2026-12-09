@@ -50,7 +50,7 @@ Java_nodellm_android_CpuBackend_nativeLoad(JNIEnv *env, jobject, jobjectArray li
             scores += (scores.empty() ? "" : ",") + ("\"" + variant_name(library) + "\":" + std::to_string(score));
             if (prefers_cpu_variant(score, library, best_score, best)) { best_score = score; best = library; }
         }
-        if (best.empty()) throw std::runtime_error("Nessuna variante CPU compatibile con questo processore");
+        if (best.empty()) throw std::runtime_error("No CPU backend variant is compatible with this processor");
         ggml_backend_reg_t reg = ggml_backend_load(best.c_str());
         if (!reg) throw std::runtime_error("CPU variant cannot be loaded: " + best);
         std::string features;

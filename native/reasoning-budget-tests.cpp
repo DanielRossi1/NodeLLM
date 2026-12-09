@@ -46,6 +46,16 @@ int main() {
     expect(feed(once, open, 9) == 1, "first trigger"); once.close();
     expect(feed(once, open, 9) == -1, "no second trigger after close");
 
+    // Draft cap: the token that spends the budget is the last one of a speculative batch.
+    ReasoningBudget capped("<|im_start|>assistant\n<think>\n", 5);
+    expect(capped.left() == 5, "full budget left at the start");
+    capped.observe("a", 1); capped.observe("b", 1);
+    expect(capped.left() == 3, "three reasoning tokens left");
+    for (int index = 0; index < 5; ++index) capped.observe("c", 1);
+    expect(capped.left() == 1, "never below one while the block is open");
+    capped.close(); expect(capped.left() == INT_MAX, "closed block: unbounded");
+    expect(ReasoningBudget("", 0).left() == INT_MAX && ReasoningBudget("<think>", 0).left() == INT_MAX, "no budget: unbounded");
+
     // BUG-016: the budget lands inside a character split into byte-fallback tokens; closing waits for its last byte.
     ReasoningBudget utf8("", 3);
     expect(!utf8.observe("<think>", 7) && !utf8.observe("a", 1), "budget not yet spent");

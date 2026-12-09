@@ -138,3 +138,31 @@ three prompts (chat, code, json), 1 warm-up and 3 timed runs each (report: `buil
 The app now loads models with MTP drafts off by default, until the verify cost model is refit on the device.
 Plain decode is bounded by the weight read per token (section 1). Only verified multi-token drafts can move the
 app past that bound, and their gain is not yet measured in the app.
+## 9. Misure del 9 dicembre 2026 (Qwen3.5-2B Q4_K_M, SM-A528B, app, greedy)
+
+Banco: `KnobsTask` (androidTest, `-e task knobs`), bracci alternati, preset del modello ripristinato; sul telefono, build di prova.
+
+- **Bozze dentro il blocco di ragionamento (ora attive).** Erano spente senza una nota che ne spiegasse il motivo; il rischio
+  reale era il tetto del budget: un batch accettato oltre il budget faceva chiudere `</think>` qualche token dopo (515 contro 512)
+  e il testo divergeva dal decode semplice. Ora il batch è limitato ai token di ragionamento rimasti (`ReasoningBudget::left`),
+  quindi la chiusura cade nello stesso punto. Effort alto, budget 512, 3 ripetizioni per braccio (CV 0,1 %):
+
+  | Prompt | Decode senza | Decode con | Fase ragionamento | Testo |
+  | --- | --- | --- | --- | --- |
+  | enigma | 13,13 t/s | 15,79 t/s (+20 %) | 12,48 contro 18,56 t/s (+49 %) | identico (SHA), 512 token di ragionamento |
+  | breve | 12,65 t/s | 15,65 t/s (+24 %) | 12,47 contro 15,67 t/s | identico, 512 token |
+  | codice | 12,74 t/s | 12,84 t/s (+0,8 %) | 12,43 contro 12,84 t/s | identico, il modello chiude da sé a 112 token |
+
+  Prima del limite sul budget: 16,04 t/s ma testo diverso e 515 token. Build finale (default): 15,73 t/s, stesso SHA del braccio
+  senza bozze. Non misurato: streaming dei pesi, altri modelli. Caso noto: se il loop guard chiude il blocco, la chiusura attende
+  lo scarico del buffer e può cadere qualche token dopo il decode semplice (solo testo già degenere).
+- **Poll del pool CPU (rifiutato, nessuna modifica).** Il pool è già persistente con poll 50 nei carichi residenti
+  (`ComputePool::poll_level`); la nota che citava il default di `llama_backend_init` non descrive il percorso reale.
+  `NODELLM_TEST_POLL` (solo misura) confronta 50 e 0, ricarica a ogni corsa, decode di 84 s (1500 token), 2 ripetizioni:
+  17,94 contro 17,98 t/s (+0,2 %, CV 0,3 %), mediana inter-token 79,8 contro 79,7 ms, testo identico; temperatura batteria
+  32,6 contro 33,0 °C prima e 33,3 contro 33,5 °C dopo, zona CPU 79-81 °C in entrambi. Su un decode di 536 token: 12,51 contro
+  12,48 t/s. Nessun vantaggio di velocità né di calore: resta 50.
+- **ubatch 128/256/512 (rifiutato, nessuna modifica).** Carico residente, prompt di 3207 token, 3 ripetizioni, ricarica a ogni
+  corsa: prefill 67,91 (128), 66,93 (256), 66,33 (512) t/s, CV 0,2-0,7 %, quindi +1,5 % e -0,9 %, sotto la soglia del 5 %.
+  128 produce un testo diverso dal 256 (differisce al terzo carattere: l'ordine delle somme cambia), quindi non è lossless;
+  512 è identico ma non più veloce. Il decode di 7 token è troppo corto per un confronto. Resta 256.
