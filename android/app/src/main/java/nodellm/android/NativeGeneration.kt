@@ -12,22 +12,28 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
     val loaded = checkNotNull(loadedModel?.takeIf { handle != 0L && it.id == model }) { "Model unavailable" }
     check(parameters.tools.isEmpty() || loaded.tools) { "Tool template is not supported" }
     val prompt = NativePrompt(systemPrompt,parameters,loaded.fixedSystemPrompt,loaded.toolProtocol, turnMessages = messages)
+    // A turn with images runs on the single sequence only: lanes, speculation and prefix snapshots never see image embeddings.
+    check(!parallel.enabled || messages.none { it.images.isNotEmpty() }) { "Images are not available with parallel requests." }
     val limit = if (lane == false) parallel.slotContext else checkNotNull(loaded.contextSize) { "Model context size is unknown" }
     val tail = if (parameters.rollingContext) ContextTransport.tail(messages,maximumCharacters=maxOf(1,32000-parameters.clientInstructions.length)) else ContextTail(messages,0,0)
     val selection = try {
         if (parameters.rollingContext) RollingContext.fit(tail.messages,limit,parameters.maximumTokens,cancelled) { input ->
             val encoded = prompt.encode(input)
-            promptTokenIds(encoded.first,encoded.second,prompt.tools,prompt.thinking).size
+            // Image tokens come from the projector's own tokenization, the same chunks the generation evaluates.
+            promptTokenIds(encoded.first,encoded.second,prompt.tools,prompt.thinking).size + vision.imageTokens(prompt.images(input))
         } else null
     } catch (error: IllegalStateException) {
         if (cancelled()) return GenerationOutcome(FinishReason.CANCELLED,0,0)
         throw error
     }
-    val encoded = prompt.encode(selection?.messages ?: messages)
+    val sent = selection?.messages ?: messages
+    val encoded = prompt.encode(sent)
+    val images = prompt.images(sent)
+    check(images.isEmpty() || vision.ready) { "No vision projector is attached to the loaded model." }
     val raw = RawOutputRecord(); val started = System.nanoTime(); val session = if (lane == null) hints else null; val show = raw.tee(onText); val sink = TokenSink(cancelled, { text -> session?.onWork(); show(text) }) { captureMemory() }; android.util.Log.i("NodeLLM", "Generation ${prompt.diagnostic}")
     listOfNotNull(prompt.toolCallOpening?.let { "Tool calls disabled: ${prompt.callBanReason}" }, StructuredGrammarKind.describe(parameters)).forEach { android.util.Log.i("NodeLLM", it) }
     val request = NativeGenerateRequest.of(parameters, prompt.tools, prompt.thinking,
-        ReasoningBudget.tokens(parameters.thinkingEffort,parameters.maximumTokens,prompt.weight,parameters.reasoningReserve,parameters.reasoningStage), prompt.toolCallOpening)
+        ReasoningBudget.tokens(parameters.thinkingEffort,parameters.maximumTokens,prompt.weight,parameters.reasoningReserve,parameters.reasoningStage), prompt.toolCallOpening, images)
     // The decode thread runs at display priority for the request and reports its cadence to the ADPF session (single-sequence path).
     val stats = try { BackgroundThreads.asDecodeThread {
         session?.begin(loadedStreaming)

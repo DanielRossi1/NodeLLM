@@ -1,5 +1,6 @@
 #include "speculative-decoder.hpp"
 #include "decode-meter.hpp"
+#include "positioned-decode.hpp"
 #include "llama-log.hpp"
 #include "sampling-direct.hpp"
 #include "speculative-accept.hpp"
@@ -35,7 +36,7 @@ void SpeculativeDecoder::observe_plain_decode(double ms) { plain_ms_ = plain_ms_
 
 void SpeculativeDecoder::decode_plain(llama_token token) {
     const auto start = std::chrono::steady_clock::now();
-    if (decode_metered(context_, weights_, llama_batch_get_one(&token, 1)) != 0) throw std::runtime_error("Token decode failed");
+    if (decode_tokens(context_, weights_, &token, 1, positions_) != 0) throw std::runtime_error("Token decode failed");
     observe_plain_decode(since(start));  // only this pure one-token decode feeds the plain-step estimate
     fed_.push_back(token);
 }

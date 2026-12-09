@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 #include "projector-file.hpp"
+#include <memory>
+#include "vision-context.hpp"
 
 struct llama_model;
 
@@ -19,6 +21,14 @@ struct ProjectorReport {
     int64_t init_ms = 0;
     int64_t rss_delta_bytes = 0;    // whole-process RssAnon + RssFile growth across init; an estimate, other threads may allocate
 };
+
+/** Image tokens one image may take unless the master configures another cap (dynamic-resolution projectors resize to fit). */
+constexpr int kDefaultImageTokens = 256;
+
+/** Loads the projector next to [model]. With [keep] the context stays attached (the caller owns it and frees it before the model);
+ *  without it the context is freed again (probe). [abort] is polled during encodes. Failures are returned in the report. */
+ProjectorReport open_projector(const std::string &path, llama_model *model, int threads, int max_image_tokens, AbortSignal *abort,
+                               std::unique_ptr<VisionContext> *keep);
 
 /** Single physical inference slot: the caller holds the engine lock, so no decode runs on [model] meanwhile.
  *  Failures are returned in the report; the model is only read, never modified. */

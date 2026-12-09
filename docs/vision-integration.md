@@ -112,3 +112,25 @@ il projector Q8_0 è364664352byte, SHA-256
 `ac9934e8d7966d0d62442c202ec8fdad99a045dea79366c1a4a246a46f5c0533`.
 Questa provenienza riguarda i file consultati, non dimostra un’inferenza vision
 né autorizza ridistribuzione dei pesi senza conservarne i termini applicabili.
+
+## Percorso di generazione con immagini (P3, solo percorso di prova)
+
+`imageInput` resta false nell'API e nella UI pubbliche; il percorso sotto è raggiungibile
+solo da una prova strumentata che costruisce il preparatore con un controllo proprio.
+
+- Il motore possiede un contesto mtmd opzionale (`Engine::vision`), dichiarato dopo il
+  contesto llama: viene liberato prima di contesto e modello. Si aggancia con
+  `VisionRuntime.attach` (errore restituito, mai lanciato: il modello testuale resta usabile)
+  e si perde con il motore. Rifiutato con pesi in streaming, GPU o lane parallele.
+- Un turno con immagini usa un solo slot: KV nuovo, niente speculazione, snapshot di prefisso,
+  riuso della cache né lane. Il turno testuale resta sul codice di prima.
+- Il gateway porta solo ID: `Attachments.expand` risolve le immagini READY del proprietario
+  in `ChatMessage.images`; la selezione del contesto conserva l'immagine con il suo turno.
+  Il testo del prompt contiene un marcatore privato (U+E010) rimosso da ogni testo quando
+  ci sono immagini; il nativo verifica che marcatori e immagini coincidano.
+- Il nativo costruisce i chunk con `mtmd_tokenize_from_parts` (testo fidato/non fidato come
+  per il percorso testuale), controlla il tetto di token immagine prima di ogni encode e
+  valuta un chunk alla volta con `mtmd_helper_eval_chunk_single` sotto il lock del motore.
+  Le posizioni seguono n_pos (M-RoPE), anche per i token generati.
+- Cancellazione: tra i chunk, durante l'encode tramite la callback del grafo del proiettore
+  (fette di 8 nodi) e durante la decodifica tramite l'abort di llama; l'output parziale è scartato.

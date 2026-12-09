@@ -17,6 +17,22 @@ static std::string bytes_field(JNIEnv *env, jobject object, const char *name) {
     return text;
 }
 
+/** NativeGenerateRequest.images: one byte array per image, at most 8 (checked again by prepare_generate_request). */
+static std::vector<std::string> images_field(JNIEnv *env, jobject object) {
+    std::vector<std::string> images;
+    auto values = static_cast<jobjectArray>(env->GetObjectField(object, field(env, object, "images", "[[B")));
+    if (!values) return images;
+    const jsize count = env->GetArrayLength(values);
+    if (count > 8) { env->DeleteLocalRef(values); throw std::runtime_error("At most 8 images per request"); }
+    for (jsize index = 0; index < count; ++index) {
+        auto image = static_cast<jbyteArray>(env->GetObjectArrayElement(values, index));
+        images.push_back(bytes(env, image));
+        env->DeleteLocalRef(image);
+    }
+    env->DeleteLocalRef(values);
+    return images;
+}
+
 GenerateRequest read_generate_request(JNIEnv *env, jobject object) {
     if (!object) throw std::runtime_error("Generation request missing");
     const auto integer = [&](const char *name) { return env->GetIntField(object, field(env, object, name, "I")); };
@@ -29,6 +45,7 @@ GenerateRequest read_generate_request(JNIEnv *env, jobject object) {
     request.thinking = env->GetBooleanField(object, field(env, object, "thinking", "Z"));
     request.prefill_only = env->GetBooleanField(object, field(env, object, "prefillOnly", "Z"));
     request.seed = env->GetLongField(object, field(env, object, "seed", "J"));
+    request.images = images_field(env, object);
     auto &options = request.sampling;
     options.top_k = integer("topK");
     options.min_p = number("minP");

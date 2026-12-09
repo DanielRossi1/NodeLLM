@@ -12,6 +12,7 @@
 #include "draft-selector.hpp"
 #include "speculative-accept.hpp"
 #include "speculative-stats.hpp"
+#include "explicit-positions.hpp"
 #include <cstdint>
 #include <deque>
 #include <memory>
@@ -45,6 +46,9 @@ public:
 
     ~SpeculativeDecoder();  // logs "speculative drafted=… accepted=…" when anything was drafted
 
+    // Plain decodes at explicit positions (image turns: M-RoPE advances by n_pos); null keeps the implicit positions of text.
+    void set_positions(PositionCursor *positions) { positions_ = positions; }
+
     // Per-user corpus of earlier conversations for suffix drafts; must outlive the decoder and be set before next().
     void set_history(SuffixIndex *history) { history_ = history; }
 
@@ -63,6 +67,7 @@ private:
     std::vector<llama_token> &fed_;
     NgramDraftConfig config_;
     SuffixIndex *history_ = nullptr;
+    PositionCursor *positions_ = nullptr;
     std::unique_ptr<DraftSelector> selector_;
     ContextDrafter *drafter_;  // bound draft source (MTP), nullptr when none; preferred over n-gram lookup
     bool recurrent_;

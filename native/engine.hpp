@@ -16,6 +16,7 @@
 #include "mtp-draft.hpp"
 #include "user-history.hpp"
 #include "engine-runtime.hpp"
+#include "vision-context.hpp"
 #include <llama.h>
 #include <memory>
 #include <string>
@@ -31,6 +32,8 @@ struct Engine {
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model{nullptr, llama_model_free};
     // Declared after model: the context is freed before its model.
     std::unique_ptr<llama_context, decltype(&llama_free)> context{nullptr, llama_free};
+    // Declared after context: the projector (mtmd) is freed before the context and the model; failure to attach leaves this null.
+    std::unique_ptr<VisionContext> vision;
     // Declared after context: the MTP draft context mirrors `context` and is freed before it (engine-mtp.hpp).
     std::unique_ptr<MtpDraft> mtp;
     bool mtp_head = false; // the model was loaded with its MTP block (bridge.cpp, gguf_has_mtp_head)

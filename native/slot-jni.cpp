@@ -82,6 +82,7 @@ Java_nodellm_android_NativeBatchJni_nativeGenerateSlot(JNIEnv *env, jobject, jlo
         if (!engine.batch) throw std::runtime_error("Parallel requests are not configured");
         auto &batch = *engine.batch;
         auto request = read_generate_request(env, request_object);
+        if (!request.images.empty()) throw std::runtime_error("Images are not available with parallel requests");
         prepare_generate_request(request, master ? engine.context_size : batch.slot_context());
         if (request.temperature < 0 || request.temperature > 2 || request.top_p <= 0 || request.top_p > 1)
             throw std::runtime_error("Invalid sampling parameters");

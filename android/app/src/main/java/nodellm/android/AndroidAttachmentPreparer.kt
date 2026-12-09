@@ -14,11 +14,12 @@ import nodellm.gateway.PreparedImage
 import java.io.File
 
 /** Android preparation: PDF text with PdfBox and bounded image decoding. Images stay unusable for chat until a vision runtime is verified. */
-class AndroidAttachmentPreparer(context: Context) : AttachmentPreparer {
+class AndroidAttachmentPreparer(context: Context, private val vision: () -> String? = { VISION_UNAVAILABLE }) : AttachmentPreparer {
     private val application = context.applicationContext
     private val initialized by lazy { PDFBoxResourceLoader.init(application) }
 
-    override fun visionUnavailable() = "The active model does not accept images."
+    /** Production keeps the default: images stay unusable until the node offers image input. Only a test passes its own check. */
+    override fun visionUnavailable() = vision()
 
     override fun image(file: File, output: File, limits: ImageLimits): PreparedImage = AndroidImageDecoder.prepare(file, output, limits)
 
@@ -35,4 +36,6 @@ class AndroidAttachmentPreparer(context: Context) : AttachmentPreparer {
             ExtractedText(text, it.numberOfPages)
         }
     }
+
+    companion object { const val VISION_UNAVAILABLE = "The active model does not accept images." }
 }

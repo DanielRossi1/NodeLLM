@@ -78,8 +78,11 @@ data class GenerationParameters(
     }
 }
 
-data class ChatMessage(val role: String, val content: String, val toolCallId: String? = null, val name: String? = null) {
+data class ChatMessage(val role: String, val content: String, val toolCallId: String? = null, val name: String? = null,
+                       /** Prepared images of a user turn, in marker order; they travel with their turn through context selection. */
+                       val images: List<ImageInput> = emptyList()) {
     init {
+        require(images.isEmpty() || (role == "user" && images.size <= ImageMarker.MAXIMUM_PER_MESSAGE)) { "Images belong to user messages, at most ${ImageMarker.MAXIMUM_PER_MESSAGE} per message" }
         require(role in setOf("user", "assistant", "tool") && '\u0000' !in content)
         require(if (role == "tool") !toolCallId.isNullOrBlank() && !name.isNullOrBlank() else toolCallId == null && name == null)
     }

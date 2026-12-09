@@ -12,7 +12,13 @@ void route_projector_log(ggml_log_level level, const char *text, void *) {
     if (level >= GGML_LOG_LEVEL_WARN && text) record_native_log(std::string("mtmd: ") + text);
 }
 
-struct ContextDeleter { void operator()(mtmd_context *context) const { mtmd_free(context); } };
+/** Called by the encoder graph: asks for every 8th node so the graph runs in short slices, and stops it once the request is cancelled.
+ *  A stopped graph leaves partial output: the caller must treat the chunk as cancelled and discard it. */
+bool encode_watch(struct ggml_tensor *, bool ask, void *data) {
+    auto *watch = static_cast<EncodeWatch *>(data);
+    if (ask) return ++watch->nodes % 8 == 0;
+    return !(watch->abort && watch->abort->poll_now());
+}
 struct GgufDeleter { void operator()(gguf_context *context) const { gguf_free(context); } };
 
 uint64_t resident_bytes() {
@@ -32,7 +38,14 @@ void read_metadata(const std::string &path, ProjectorReport &report) {
 }
 }  // namespace
 
+VisionContext::~VisionContext() { if (context) mtmd_free(context); }
+
 ProjectorReport probe_projector(const std::string &path, llama_model *model, int threads) {
+    return open_projector(path, model, threads, 0, nullptr, nullptr);
+}
+
+ProjectorReport open_projector(const std::string &path, llama_model *model, int threads, int max_image_tokens, AbortSignal *abort,
+                               std::unique_ptr<VisionContext> *keep) {
     ProjectorReport report;
     try {
         if (!model) { report.error = "No language model is loaded."; return report; }
@@ -44,17 +57,24 @@ ProjectorReport probe_projector(const std::string &path, llama_model *model, int
         params.print_timings = false;
         params.warmup = false;        // no encode: the smoke proves load, not image output
         params.n_threads = threads;
+        if (max_image_tokens > 0) params.image_max_tokens = max_image_tokens;
+        auto vision = std::make_unique<VisionContext>();
+        vision->watch.abort = abort;
+        if (abort) { params.cb_eval = encode_watch; params.cb_eval_user_data = &vision->watch; }
         const uint64_t before = resident_bytes();
         const auto start = std::chrono::steady_clock::now();
-        std::unique_ptr<mtmd_context, ContextDeleter> context(mtmd_init_from_file(path.c_str(), model, params));
+        vision->context = mtmd_init_from_file(path.c_str(), model, params);
         report.init_ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
         report.rss_delta_bytes = static_cast<int64_t>(resident_bytes()) - static_cast<int64_t>(before);
-        if (!context) { report.error = "The projector does not match this language model or is not a supported GGUF."; return report; }
+        if (!vision->context) { report.error = "The projector does not match this language model or is not a supported GGUF."; return report; }
         report.loaded = true;
-        report.vision = mtmd_support_vision(context.get());
-        report.audio = mtmd_support_audio(context.get());
-        report.mrope = mtmd_decode_use_mrope(context.get());
+        report.vision = mtmd_support_vision(vision->context);
+        report.audio = mtmd_support_audio(vision->context);
+        report.mrope = mtmd_decode_use_mrope(vision->context);
         if (!report.vision) report.error = "The projector loaded but has no vision encoder.";
+        vision->max_image_tokens = max_image_tokens;
+        vision->mrope = report.mrope;
+        if (keep && report.vision) *keep = std::move(vision);
     } catch (const std::exception &error) {
         report.error = error.what();
     } catch (...) {

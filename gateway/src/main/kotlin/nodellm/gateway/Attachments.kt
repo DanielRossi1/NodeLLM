@@ -1,6 +1,7 @@
 package nodellm.gateway
 
 import nodellm.core.ChatMessage
+import nodellm.core.ImageInput
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -102,20 +103,29 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
         }
     }
 
-    /** Inlines owned, usable attachments into their user turns; [budget] characters are shared among them. */
+    /**
+     * Inlines owned, usable documents into their user turns ([budget] characters are shared among them) and attaches READY images
+     * as typed inputs of the same turn. Only IDs cross the API: the node resolves the owner's prepared file, never a client path.
+     */
     fun expand(user: String, request: GenerationRequest, budget: Int): GenerationRequest {
         if (request.attachments.isEmpty()) return request
         val share = maxOf(256, budget / request.attachments.values.sumOf { it.size })
         val messages = request.messages.mapIndexed { index, message ->
             val ids = request.attachments[index] ?: return@mapIndexed message
-            val blocks = ids.map { id ->
+            val metas = ids.map { id ->
                 val meta = store.get(user, id) ?: throw IllegalArgumentException("Attachment not found.")
                 val view = view(meta)
                 require(view["usable"] == true) { "Attachment «${meta.name}» cannot be used: ${view["reason"] ?: "preparing."}" }
-                require(meta.kind == "document") { "Attachment «${meta.name}» cannot be used with this model." }
-                "$ATTACHMENT_ID_PREFIX$id (documents.read can read more prepared text)\n"+AttachmentContext.block(meta.name, meta.pages, AttachmentContext.select(store.prepared(user, id).readText(), message.content, share))
+                meta
             }
-            ChatMessage(message.role, blocks.joinToString("\n\n") + "\n\n" + message.content)
+            val images = metas.filter { it.kind == "image" }.map { meta ->
+                ImageInput(meta.id, meta.width ?: 0, meta.height ?: 0) { store.preparedImage(user, meta.id).readBytes() }
+            }
+            val blocks = metas.filter { it.kind == "document" }.map { meta ->
+                "$ATTACHMENT_ID_PREFIX${meta.id} (documents.read can read more prepared text)\n"+AttachmentContext.block(meta.name, meta.pages, AttachmentContext.select(store.prepared(user, meta.id).readText(), message.content, share))
+            }
+            val text = if (blocks.isEmpty()) message.content else blocks.joinToString("\n\n") + "\n\n" + message.content
+            ChatMessage(message.role, text, images = images)
         }
         return request.copy(messages = messages, attachments = emptyMap())
     }

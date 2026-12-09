@@ -17,12 +17,14 @@ internal class NativeGenerateRequest(
     @JvmField val visualFormat: Int, @JvmField val presencePenalty: Float, @JvmField val frequencyPenalty: Float,
     @JvmField val dryMultiplier: Float, @JvmField val dryBase: Float, @JvmField val dryAllowedLength: Int,
     @JvmField val dryPenaltyLastN: Int, @JvmField val dryBreakers: ByteArray, @JvmField val structuredGrammar: ByteArray,
-    @JvmField val prefillOnly: Boolean, @JvmField val toolCallOpening: ByteArray
+    @JvmField val prefillOnly: Boolean, @JvmField val toolCallOpening: ByteArray,
+    /** Prepared PNG bytes in the order of the image markers of the prompt (native/image-parts.hpp); empty for text-only turns. */
+    @JvmField val images: Array<ByteArray> = emptyArray()
 ) {
     companion object {
         /** Breakers are NUL-terminated items; split_breakers in the native code reverses this encoding. */
         /** [toolCallOpening] is the call opening a SHORT turn bans; null or empty bans nothing. */
-        fun of(parameters: GenerationParameters, tools: ByteArray, thinking: Boolean, reasoningBudget: Int, toolCallOpening: String?) = NativeGenerateRequest(
+        fun of(parameters: GenerationParameters, tools: ByteArray, thinking: Boolean, reasoningBudget: Int, toolCallOpening: String?, images: List<ImageInput> = emptyList()) = NativeGenerateRequest(
             maximumTokens = parameters.maximumTokens, temperature = parameters.temperature.toFloat(), topP = parameters.topP.toFloat(),
             tools = tools, thinking = thinking, topK = parameters.topK, minP = parameters.minP.toFloat(),
             repeatPenalty = parameters.repeatPenalty.toFloat(), repeatLastN = parameters.repeatLastN,
@@ -33,6 +35,7 @@ internal class NativeGenerateRequest(
             dryPenaltyLastN = parameters.dryPenaltyLastN,
             dryBreakers = parameters.sequenceBreakers.joinToString("") { "$it\u0000" }.toByteArray(),
             structuredGrammar = parameters.structuredGrammar.toByteArray(Charsets.UTF_8), prefillOnly = parameters.prefillOnly,
-            toolCallOpening = (toolCallOpening ?: "").toByteArray(Charsets.UTF_8))
+            toolCallOpening = (toolCallOpening ?: "").toByteArray(Charsets.UTF_8),
+            images = images.map { it.png() }.toTypedArray())
     }
 }

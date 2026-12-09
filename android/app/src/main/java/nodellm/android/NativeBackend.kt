@@ -24,7 +24,7 @@ class NativeBackend : InferenceBackend {
     val loadedKv: KvFormat get() = KvFormat(loadedKvCache, loadedValueCache)
     /** Master diagnostic of the last load (see NativeLoadSummary); empty before the first load. */
     @Volatile var loadSummary: Map<String,Any?> = emptyMap(); private set; @Volatile var memorySnapshot: Map<String,Any?> = emptyMap(); private set
-    internal val prefix = PrefixCacheSupport(this); private val waiters = InferenceWaiters() // a warm-up yields while requestWaiting()
+    internal val prefix = PrefixCacheSupport(this); internal val vision = VisionRuntime(this); private val waiters = InferenceWaiters() // a warm-up yields while requestWaiting()
     fun requestWaiting(): Boolean = waiters.waiting
     override val models: List<ModelCapabilities> get() = listOfNotNull(model); init { System.loadLibrary("nodellm") }
     // MTP drafts stay off until the verify cost model is refit on the device (docs/decode-speed.md §8).
@@ -114,7 +114,7 @@ class NativeBackend : InferenceBackend {
     @Synchronized
     override fun close() {
         if (handle != 0L) nativeClose(handle)
-        handle = 0; identity = LoadStamp(null, 0L, ++epochCounter); model = null; loadedDevice = InferenceDevice.CPU; parallel = ParallelPlan(1, 0, 0); memorySnapshot=emptyMap(); prefix.forget()
+        handle = 0; identity = LoadStamp(null, 0L, ++epochCounter); model = null; loadedDevice = InferenceDevice.CPU; parallel = ParallelPlan(1, 0, 0); memorySnapshot=emptyMap(); prefix.forget(); vision.forget()
     }
 
     @Synchronized fun configureGeneration(sampling: SamplingSettings, prompt: String) {

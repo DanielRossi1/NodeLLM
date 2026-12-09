@@ -43,26 +43,36 @@ internal class NativePrompt(systemPrompt: String, parameters: GenerationParamete
         system = (listOf(PromptSpans.strip(systemPrompt), NowContext.systemLine(now), ActionGuidance.TEXT, PromptSpans.untrusted(parameters.personalInstructions)) + context)
             .filter { it.isNotBlank() }.joinToString("\n\n").toByteArray()
     }
-    fun encode(original: List<ChatMessage>): Pair<Array<ByteArray>,Array<ByteArray>> {
+    /** The messages as the prompt renders them (generic tool turns merged, the pending reply appended). */
+    private fun rendered(original: List<ChatMessage>): List<ChatMessage> {
         // The failed draft remains in the run transcript, but must not anchor this one correction to its invented data.
         val grounded = if (visualFormat != VisualOutputFormat.NONE && original.lastOrNull()?.role == "assistant") original.dropLast(1) else original
         val history = if (protocol == ToolProtocols.GENERIC) ToolCallInstructions.genericMessages(grounded) else grounded
         val messages = history + if (userReply.isEmpty()) emptyList() else listOf(ChatMessage("user", userReply))
         // The native reader counts the system message too; both limits come from one constant.
         if (messages.size + 1 > PromptMessageLimit.NATIVE) throw PromptPreparationRejected("The conversation has too many messages for one prompt. Start a new chat or enable rolling context.")
+        return messages
+    }
+    /** Prepared images of [original] in the order of the markers [encode] writes (user turns only, earlier turns first). */
+    fun images(original: List<ChatMessage>): List<ImageInput> = rendered(original).flatMap { it.images }
+    fun encode(original: List<ChatMessage>): Pair<Array<ByteArray>,Array<ByteArray>> {
+        val messages = rendered(original)
+        // Text never carries the image marker itself: with images in the prompt it is removed from every text, system included.
+        val hasImages = messages.any { it.images.isNotEmpty() }
+        fun clean(text: String) = if (hasImages) ImageMarker.strip(text) else text
         val lastUser = messages.indexOfLast { it.role == "user" }
         val contents = messages.mapIndexed { index,message ->
             val body = if (index == lastUser && clientInstructions.isNotBlank())
-                "Client instructions for this request:\n$clientInstructions\n\nUser request:\n${message.content}" else message.content
+                "Client instructions for this request:\n$clientInstructions\n\nUser request:\n${clean(message.content)}" else clean(message.content)
             // Only the latest user turn carries the per-turn tail. Earlier turns render without it, so no tail is repeated in history.
             val tail = if (index == lastUser) currentTail(message.content, TurnComplexity.proposes(messages.take(index).lastOrNull { it.role == "assistant" }?.content)) else null
             // Per-turn notes stay out of the system message: they change between turns, the system prefix must not.
             val notes = if (index == lastUser) turnNotes.takeIf { it.isNotBlank() } else null
-            PromptSpans.strip(listOfNotNull(body, notes, tail).joinToString("\n\n")).toByteArray()
+            PromptSpans.strip(ImageMarker.prefix(message.images.size) + clean(listOfNotNull(body, notes, tail).joinToString("\n\n"))).toByteArray()
         }
         // Templates with a fixed system prompt render it themselves and reject any other system message.
         if (fixedSystem) return messages.map { it.role.toByteArray() }.toTypedArray() to contents.toTypedArray()
-        return (listOf("system")+messages.map { it.role }).map { it.toByteArray() }.toTypedArray() to (listOf(system)+contents).toTypedArray()
+        return (listOf("system")+messages.map { it.role }).map { it.toByteArray() }.toTypedArray() to (listOf(clean(system.decodeToString()).toByteArray())+contents).toTypedArray()
     }
     /** The latest turn's tail is decided from its own text and the reply before it, the same rule as [TurnComplexity.weigh]. */
     private fun currentTail(text: String, afterProposal: Boolean): String? = when (TurnComplexity.of(text, afterProposal)) {
