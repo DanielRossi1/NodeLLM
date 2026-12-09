@@ -42,6 +42,13 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
         /** Descriptor from any byte source (a remote header read on demand); the length is the source's total length. */
         fun inspect(source: GgufByteSource): ModelDescriptor = fromMetadata(GgufMetadata.read(source), source.length)
 
+        /** A looped graph (KV layers beyond block_count, such as nanbeige) runs blocks again: its streamed layout charges the whole mapped file. */
+        private fun streamLayout(data: Map<String, Any>, shape: KvShape?): StreamLayout? {
+            val blocks = (data["${data["general.architecture"]}.block_count"] as? Number)?.toLong()
+            val repeats = shape != null && blocks != null && shape.layers != blocks
+            return (data["tensorInfos"] as? List<*>)?.let { infos -> StreamLayout.from(infos.filterIsInstance<TensorSpan>(), repeats) }
+        }
+
         /** Descriptor from parsed GGUF metadata; pure, so checks can pass synthetic metadata maps. */
         internal fun fromMetadata(data: Map<String, Any>, bytes: Long): ModelDescriptor {
             val architecture = data["general.architecture"] as? String
@@ -59,7 +66,7 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
                 valueDimensions = shape?.full?.valueDimensions, kvHeads = shape?.full?.kvHeads,
                 slidingWindow = shape?.windowSize, slidingLayers = shape?.windowLayers, hybrid = shape?.hybrid,
                 windowKv = shape?.window, keyOnlyCache = shape?.keyOnly ?: false,
-                streamLayout = (data["tensorInfos"] as? List<*>)?.let { infos -> StreamLayout.from(infos.filterIsInstance<TensorSpan>()) })
+                streamLayout = streamLayout(data, shape))
         }
     }
 }

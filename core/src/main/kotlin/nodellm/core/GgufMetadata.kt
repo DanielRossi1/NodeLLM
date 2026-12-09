@@ -26,7 +26,7 @@ object GgufMetadata {
                 name.endsWith(".attention.kv_lora_rank") ||
                 name.endsWith(".attention.sliding_window") || name.endsWith(".attention.sliding_window_pattern") ||
                 name.endsWith(".full_attention_interval") || name.endsWith(".attention.recurrent_layers") ||
-                name.endsWith(".nextn_predict_layers") || name.contains(".ssm.")
+                name.endsWith(".nextn_predict_layers") || name.endsWith(".num_loops") || name.contains(".ssm.")
             val type = reader.uint().toInt(); if (selected) wire[name] = type // Wire type: a consumer can require llama.cpp's exact type.
             if (name == "tokenizer.ggml.tokens") require(type == 9)
             val value = reader.value(type, selected)

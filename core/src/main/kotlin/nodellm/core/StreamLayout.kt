@@ -20,11 +20,16 @@ data class StreamLayout(val fixedBytes: Long, val largestBlockBytes: Long, val n
         private const val ALIGNMENT = 64L
         private val BLOCK = Regex("^blk\\.(\\d+)\\.")
 
-        /** RAM charged to a streamed load: weights plus the native headroom. Null when the layout is unknown. */
-        fun charge(layout: StreamLayout?): Long? = layout?.let { runCatching { Math.addExact(it.requiredWeightsBytes, HEADROOM_BYTES) }.getOrNull() }
+        /** RAM charged to a streamed load: weights plus the native headroom of the ring (a mapped file, largestBlockBytes 0, has none:
+         *  the runtime margin the caller adds is its only reserve, as in native/placement.hpp). Null when the layout is unknown. */
+        fun charge(layout: StreamLayout?): Long? = layout?.let {
+            runCatching { Math.addExact(it.requiredWeightsBytes, if (it.largestBlockBytes == 0L) 0L else HEADROOM_BYTES) }.getOrNull()
+        }
 
-        /** Null when a tensor type is unknown or the model has no transformer blocks: the verdict then stays UNKNOWN. */
-        fun from(tensors: List<TensorSpan>): StreamLayout? {
+        /** Null when a tensor type is unknown or the model has no transformer blocks: the verdict then stays UNKNOWN.
+         *  A graph that repeats its blocks ([repeatsBlocks], nanbeige) cannot use the ring: the loader maps the whole file, so
+         *  every weight byte is charged (native/placement.hpp). */
+        fun from(tensors: List<TensorSpan>, repeatsBlocks: Boolean = false): StreamLayout? {
             var fixed = 0L; var nonExpert = 0L
             val blockTotals = HashMap<Int, Long>()
             for (tensor in tensors) {
@@ -35,6 +40,7 @@ data class StreamLayout(val fixedBytes: Long, val largestBlockBytes: Long, val n
                 if (block == null) fixed += packed else blockTotals[block] = (blockTotals[block] ?: 0L) + packed
             }
             if (blockTotals.isEmpty()) return null
+            if (repeatsBlocks) return StreamLayout(fixed + blockTotals.values.sum(), 0L, nonExpert, false)
             return StreamLayout(fixed, blockTotals.values.maxOf { it }, nonExpert, tensors.any { it.name.endsWith("_exps.weight") })
         }
 

@@ -53,6 +53,19 @@ fun main() {
         "attention.head_count_kv" to 32L, "attention.sliding_window" to 2047L)
     check(kv(phi3, 4096) == 1_610_612_736L) { "phi3 ignores sliding_window" }
 
+    // nanbeige: 22 physical blocks run num_loops = 2 times, each pass with its own KV: 44 * 4096 * (8 heads * 128 * 2 bytes * 2).
+    val nanbeige = model("nanbeige", "block_count" to 22L, "embedding_length" to 3072L, "attention.head_count" to 48L,
+        "attention.head_count_kv" to 8L, "attention.key_length" to 128L, "attention.value_length" to 128L, "num_loops" to 2L)
+    check(kv(nanbeige, 4096) == 738_197_504L) { "nanbeige KV spans block_count * num_loops layers" }
+
+    val loopedWithTable = ModelDescriptor.fromMetadata(meta("nanbeige", "block_count" to 22L, "embedding_length" to 3072L, "attention.head_count" to 48L,
+        "attention.head_count_kv" to 8L, "num_loops" to 2L) + ("tensorInfos" to listOf(TensorSpan("blk.0.attn_q.weight", 0, listOf(64L, 64L)))), 1L)
+    val plainWithTable = ModelDescriptor.fromMetadata(meta("llama", "block_count" to 22L, "embedding_length" to 3072L, "attention.head_count" to 48L,
+        "attention.head_count_kv" to 8L) + ("tensorInfos" to listOf(TensorSpan("blk.0.attn_q.weight", 0, listOf(64L, 64L)))), 1L)
+    check(loopedWithTable.streamLayout?.largestBlockBytes == 0L && plainWithTable.streamLayout?.largestBlockBytes != 0L) { "streamLayout: looped=${loopedWithTable.streamLayout} plain=${plainWithTable.streamLayout}" }
+    check(loopedWithTable.streamLayout?.requiredWeightsBytes == 16_384L) { "a looped model charges the whole mapped file" }
+    check(StreamLayout.charge(loopedWithTable.streamLayout) == 16_384L && StreamLayout.charge(plainWithTable.streamLayout)!! >= StreamLayout.HEADROOM_BYTES) { "no ring headroom for a mapped file" }
+
     // qwen35 hybrid: 24 layers, attention where (i+1) % 4 == 0 => 6 KV layers; 18 recurrent layers.
     val qwen35 = model("qwen35", "block_count" to 24L, "embedding_length" to 1024L, "attention.head_count" to 4L,
         "attention.head_count_kv" to 2L, "full_attention_interval" to 4L, "ssm.conv_kernel" to 4L, "ssm.inner_size" to 2048L,

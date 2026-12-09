@@ -462,3 +462,12 @@ ma non il prefill del repack.
 `KvGrowthGuard` (`native/kv-growth-guard.hpp`), che ferma la generazione con `LOW_MEMORY` prima che la RAM libera scenda sotto 256 MiB.
 Verifica della politica automatica sul telefono (percorso app, APK `da82bcef`): 3638 MiB liberi -> `PLAIN_MMAP` + lettura anticipata, 5,7 token/s già alla prima run; 3361 MiB -> `PLAIN_MMAP` 3,2–4,6; 3158 MiB (zavorra casuale) -> `BLOCK_STREAM` 0,77; Qwen3-4B Q8_0 -> `BLOCK_STREAM` 0,29. Testo greedy identico in tutti i casi.
 Test host: `native/placement-tests.cpp` (numeri del telefono), `StreamingReserveChecks`. Prove complete in `build/x10/placement/`.
+
+## Aggiornamento 9 dicembre: modelli ciclici (Nanbeige4.3-3B, `num_loops` = 2)
+
+Nanbeige4.3-3B (Q4_K_M, 2,60 GiB, `Nanbeige/Nanbeige4.3-3B-GGUF`, Apache-2.0) esegue i 22 blocchi due volte per token con gli
+stessi pesi, ognuno con la propria KV: la KV copre `block_count * num_loops` = 44 strati (`KvShapeReader`, 180 KiB per token in F16).
+Il ring a blocchi percorre i blocchi una volta e in ordine, quindi un grafo ciclico lo rifiuta (`Streaming marker 22 arrived out of
+order`): il caricatore sceglie sempre la mappatura del file (`PLAIN_MMAP`, `graph_repeats_blocks`) e il piano Kotlin addebita il file
+intero senza margine del ring (`StreamLayout.from(..., repeatsBlocks)`). Sul telefono (5,4 GB) servono circa 3524 MiB liberi per
+contesto 2048: carica solo se MemAvailable li raggiunge (3316-3541 MiB nelle prove). Misure complete in `build/x10/nanbeige/REPORT.txt`.

@@ -15,7 +15,8 @@ internal object KvShapeReader {
     private val dense = setOf("llama", "qwen2", "qwen2moe", "qwen3", "qwen3moe", "olmoe", "minicpm5_moe", "granite", "mistral3", "smollm3", "phi3")
     /** Window period of llama.cpp's load_swa_pattern defaults (dense_first = false); a GGUF pattern key overrides it. */
     private val windowPeriod = mapOf("gemma2" to 2L, "gemma3" to 6L, "cohere2" to 4L)
-    val SUPPORTED: Set<String> = dense + windowPeriod.keys + setOf("limite", "deepseek2", "qwen35", "granitehybrid")
+    /** nanbeige (llama.cpp nanbeige graph): dense attention, num_loops passes over the same weights, each pass with its own KV layers. */
+    val SUPPORTED: Set<String> = dense + windowPeriod.keys + setOf("limite", "deepseek2", "qwen35", "granitehybrid", "nanbeige")
     private const val MAX_LAYERS = 4096
 
     fun read(data: Map<String, Any>, architecture: String?): KvShape? {
@@ -40,7 +41,8 @@ internal object KvShapeReader {
         }
 
         fun shape(): KvShape {
-            val layers = positive("block_count")?.toInt() ?: error("block_count missing")
+            val loops = if (arch == "nanbeige") positive("num_loops") ?: 1L else 1L
+            val layers = ((positive("block_count") ?: error("block_count missing")) * loops).toInt()
             require(layers in 1..MAX_LAYERS)
             val headCount = perLayer("attention.head_count", layers, allowZero = false)
             val kvHeads = perLayer("attention.head_count_kv", layers, allowZero = true) ?: headCount ?: error("head counts missing")

@@ -34,6 +34,12 @@ int main() {
     expect(dense_page_cache_plan(dense(q4), room(3600), kPlacementAuto).populate, "a mapping that fits is read ahead at load (no cold start of 4 KiB faults)");
     expect(!dense_page_cache_plan(dense(q4), room(3600), kPlacementPageCache).populate && dense_page_cache_plan(dense(q8), room(3600), kPlacementPageCachePrefetch).populate, "forced variants");
     expect(!dense_page_cache_plan(dense(q8), room(3600), kPlacementAuto).populate, "block streaming never reads the mapping ahead");
+    // Looped graphs (nanbeige): the ring cannot serve a block that runs twice per token, so even a working set that does not fit maps the file.
+    const auto looped = [&](uint64_t free_mib, int placement) { return dense_page_cache_plan(dense(q4), room(free_mib), placement, true); };
+    expect(looped(3750, kPlacementAuto).page_cache && looped(3750, kPlacementAuto).populate, "looped, fits: mapped and read ahead");
+    expect(looped(2400, kPlacementAuto).page_cache && !looped(2400, kPlacementAuto).populate, "looped, does not fit: still mapped, no read ahead");
+    expect(looped(8000, kPlacementBlockRing).page_cache, "a forced block ring is refused for a looped graph");
+    expect(!dense_page_cache_plan(mixture(q4), room(8000), kPlacementAuto, true).page_cache, "looped mixtures keep the expert plan");
     std::puts("placement checks passed");
     return 0;
 }

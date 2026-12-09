@@ -64,7 +64,7 @@ object PlacementTask {
                 report[label] = mapOf("promptTokens" to outcome.promptTokens, "tokens" to outcome.completionTokens, "prefillMs" to t?.prefillMs, "decodeMs" to t?.decodeMs,
                     "reused" to t?.reusedTokens, "decodeTps" to t?.let { (outcome.completionTokens ?: 0) * 1000.0 / maxOf(1, it.decodeMs) },
                     "prefillTps" to t?.let { ((outcome.promptTokens ?: 0) - it.reusedTokens) * 1000.0 / maxOf(1, it.prefillMs) },
-                    "majorFaults" to after["majorFaults"]!! - before["majorFaults"]!!, "memAvailableKb" to after["memAvailableKb"], "textSha" to out.toString().hashCode(), "text" to out.toString().take(120))
+                    "majorFaults" to after["majorFaults"]!! - before["majorFaults"]!!, "memAvailableKb" to after["memAvailableKb"], "textSha" to out.toString().hashCode(), "text" to out.toString().take(600))
                 if (abort.get()) { report["aborted"] = "MemAvailable below $FLOOR_KB kB"; break }
             }
             running.set(false); sampler.join()

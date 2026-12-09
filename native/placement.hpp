@@ -40,10 +40,12 @@ struct PageCachePlan { bool page_cache = false; bool populate = false; };
  * Whether a dense model's weights are left to the page cache and whether the mapping is read ahead at load (MAP_POPULATE: one
  * sequential read instead of a cold start of random 4 KiB faults). A forced placement overrides the measurement; mixtures never take this path.
  */
-inline PageCachePlan dense_page_cache_plan(const std::vector<NamedRange> &tensors, uint64_t room_bytes, int placement) {
+inline PageCachePlan dense_page_cache_plan(const std::vector<NamedRange> &tensors, uint64_t room_bytes, int placement, bool repeats_blocks = false) {
+    const bool fits = weight_bytes(tensors) <= room_bytes + kPageCacheCreditBytes;
+    // A looped graph (nanbeige) runs every block num_loops times per token: the ring sweeps blocks once, in order, so only the mapping can serve it.
+    if (repeats_blocks && !has_expert_tensors(tensors)) return {true, placement == kPlacementPageCachePrefetch || (placement != kPlacementPageCache && fits)};
     if (placement == kPlacementBlockRing || has_expert_tensors(tensors)) return {};
     if (placement == kPlacementPageCache) return {true, false};
     if (placement == kPlacementPageCachePrefetch) return {true, true};
-    const bool fits = weight_bytes(tensors) <= room_bytes + kPageCacheCreditBytes;
     return {fits, fits};
 }

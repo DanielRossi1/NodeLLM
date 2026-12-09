@@ -80,7 +80,7 @@ object ContextChoice {
         val output = outputFor(context, fixed)
         val plan = runCatching { LoadPlanner.plan(descriptor, format, available, total, loaded, false, context, streaming) }
         val resident = plan.getOrNull()?.takeIf { !it.streamed }
-        val kept = StreamLayout.charge(descriptor.streamLayout)?.let { it - StreamLayout.HEADROOM_BYTES }?.coerceIn(0L, descriptor.bytes) ?: 0L
+        val kept = descriptor.streamLayout?.let { runCatching { it.requiredWeightsBytes }.getOrNull() }?.coerceIn(0L, descriptor.bytes) ?: 0L
         val weights = if (resident != null) descriptor.bytes else kept
         val placement = when { plan.isFailure -> Placement.IMPOSSIBLE; resident != null -> Placement.RAM; else -> Placement.STREAMED }
         val budget = (if (placement == Placement.RAM) ResidentBudget.bytes(available, total) else available) + credit

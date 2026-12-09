@@ -40,6 +40,15 @@ int64_t read_graph_block_count(const std::string &path) {
     return total >= predicted ? total - predicted : -1;
 }
 
+bool graph_repeats_blocks(const std::string &path) {
+    auto header = open_header(path);
+    if (!header) return false;
+    const int64_t arch = gguf_find_key(header.get(), "general.architecture");
+    if (arch < 0) return false;
+    const int64_t loops = gguf_find_key(header.get(), (std::string(gguf_get_val_str(header.get(), arch)) + ".num_loops").c_str());
+    return loops >= 0 && gguf_get_val_u32(header.get(), loops) > 1;
+}
+
 std::vector<NamedRange> read_graph_tensor_ranges(const std::string &path) {
     return without_unused_blocks(read_tensor_ranges(path), read_graph_block_count(path));
 }

@@ -17,7 +17,7 @@ fun main() {
                 .map { it.name }.sorted().joinToString(",")
         }
     val digest = MessageDigest.getInstance("SHA-256").digest(shape.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
-    val pinned = mapOf(3 to PINNED_SHAPE_V3, 4 to PINNED_SHAPE_V3) // v4: same fields; minicpm5_moe KV layout is now read
+    val pinned = mapOf(3 to PINNED_SHAPE_V3, 4 to PINNED_SHAPE_V3, 5 to PINNED_SHAPE_V3, 6 to PINNED_SHAPE_V3, 7 to PINNED_SHAPE_V3) // v4: minicpm5_moe KV layout is now read; v5: nanbeige KV layout (num_loops); v7: looped graphs charge the whole mapped file
     check(pinned[ModelRegistry.DESCRIPTOR_VERSION] == digest) {
         "Persisted descriptor fields changed (shape $shape, sha256 $digest). Bump ModelRegistry.DESCRIPTOR_VERSION and pin the new hash here."
     }

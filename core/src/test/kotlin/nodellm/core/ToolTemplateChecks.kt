@@ -72,6 +72,11 @@ fun main() {
     // Partial JSON markers (no tool serialization or call object) stay ambiguous.
     val partialJson = "<tool_call> the field \\\"arguments\\\" is optional</tool_call>"
     check(ToolTemplateClassifier.classify(partialJson).format == ToolCallFormat.AMBIGUOUS) { "partial JSON" }
+    // A template offering XML calls by default and a JSON variant behind tool_call_format (Nanbeige 4.3 layout) is read as XML.
+    val switchable = "{%- if tool_call_format == 'json' %}<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>" +
+        "{%- else %}<tool_call>\n<function=example>\n<parameter=p>\nv\n</parameter>\n</function>\n</tool_call>{%- endif %}{{ tool | tojson }}" +
+        "{%- if enable_thinking is defined and enable_thinking is false %}<think>\n\n</think>{%- else %}<think>\n{%- endif %}"
+    ToolTemplateClassifier.classify(switchable).let { check(it.format == ToolCallFormat.QWEN_XML && it.thinkingSupported) { "switchable XML/JSON template: $it" } }
     // The web reads enum names from /api/capabilities; the JSON of the detection must carry them.
     val json = com.google.gson.Gson().toJson(detect(qwen35Bytes))
     check("\"TEMPLATE_HEURISTIC\"" in json && "\"QWEN_XML\"" in json) { json }
