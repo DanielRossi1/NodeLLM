@@ -24,6 +24,10 @@ export function render(root,memory) {
     const row=document.createElement('tr'),label=document.createElement('th'),cell=document.createElement('td');label.textContent=title;cell.textContent=value;row.append(label,cell);table.append(row);
   }
   root.append(table);
+  const vision=memory?.vision;
+  if(vision){const mib=value=>value==null?'unknown':`${Math.round(value/2**20)} MiB`,line=document.createElement('p');line.className='small';
+    line.textContent=vision.fit==='STREAMED'?'Vision projector: images need resident weights, so the projector stays detached while weights are streamed.':
+      `Vision projector adds about ${mib(vision.extraBytes)} (file ${mib(vision.projectorBytes)} + encoder ${mib(vision.encoderMarginBytes)}); with it the estimate is ${mib(vision.requiredWithProjectorBytes)} against ${mib(vision.budgetBytes)}: ${vision.fit==='LIKELY_FITS'?'fits':vision.fit==='INSUFFICIENT'?'does not fit, the model would load text-only':'cannot be determined'}. Estimate: ${vision.formula}.`;root.append(line);}
   if(memory?.estimatedRequiredBytes!=null&&memory.budgetBytes>0){const meter=document.createElement('meter');meter.min=0;meter.max=memory.budgetBytes;meter.low=meter.max*.7;meter.high=meter.max*.9;meter.optimum=0;meter.value=memory.estimatedRequiredBytes;meter.setAttribute?.('aria-label','Estimated requirement compared with available RAM');root.append(meter);}
   if(memory?.residentKvBytes>0){const allowance=document.createElement('p');allowance.className='small';allowance.textContent=`Current KV buffers: ${bytes(memory.residentKvBytes)}. Unload first to release them; weights are not counted as free RAM twice.`;root.append(allowance);}
   const note = document.createElement('p'); note.className = 'muted small'; note.textContent = (loaded ? 'The running instance is unaffected by this estimate. ' : '') + (memory?.note || (memory ? 'Estimate for the stated context and KV precision. Runtime allowance is not a peak guarantee.' : 'Unknown metadata prevents a reliable fit calculation.')); root.append(note);

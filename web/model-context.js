@@ -19,13 +19,13 @@ export function create(id, client) {
   const title = node('label', 'Context window', 'model-context-label'), value = node('output', '', 'model-context-value'), input = node('input');
   const info = node('button', 'i', 'model-context-info'), note = node('p', '', 'small muted model-context-note');
   const ends = node('div', null, 'model-context-ends'), low = node('span'), high = node('span');
-  const weights = node('p', '', 'small model-context-preview'), memory = node('p', '', 'small muted model-context-preview'), problem = node('p', '', 'small error');
+  const vision = node('p', '', 'small model-context-preview'), weights = node('p', '', 'small model-context-preview'), memory = node('p', '', 'small muted model-context-preview'), problem = node('p', '', 'small error');
   line.type = 'button'; line.setAttribute('aria-expanded', 'false'); line.disabled = true; line.textContent = 'Context …';
   info.type = 'button'; info.setAttribute('aria-label', 'About this context range'); info.setAttribute('aria-expanded', 'false'); note.hidden = true;
   input.type = 'range'; input.min = 0; input.max = 0; input.step = 1; input.disabled = true; input.setAttribute('aria-label', 'Context window');
   title.append(value); ends.append(low, high); panel.hidden = true; problem.hidden = true;
   const head = node('div', null, 'model-context-head'); head.append(title, info);
-  panel.append(head, input, ends, weights, memory, problem, note); root.append(line, panel); root.dataset.contextChoice = id;
+  panel.append(head, input, ends, weights, memory, vision, problem, note); root.append(line, panel); root.dataset.contextChoice = id;
   const state = { data: null, touched: false, fetchedAt: 0, context: null };
   const row = () => state.data?.rows[Number(input.value)] ?? null;
   function show() {
@@ -37,6 +37,9 @@ export function create(id, client) {
     weights.textContent = `${LONG[current.placement] ?? current.placement} · weights ${mib(current.residentWeightsBytes)} in RAM, ${mib(current.streamedWeightsBytes)} streamed`;
     const kv = current.kvBytes == null ? 'KV size unknown' : `KV ${data.kvFormat} ${mib(current.kvBytes)}`;
     memory.textContent = `Estimate: ${kv} · margin ${mib(current.marginBytes)} · RAM budget ${mib(current.budgetBytes)} · answer up to ${tokens(current.maximumTokens)}`;
+    const v = data.vision; vision.hidden = !v;
+    if (v) vision.textContent = !v.usable ? `Vision projector: ${v.reason}` : v.layoutKnown === false ? `Vision projector (+${mib(v.extraBytes)}, estimate): the KV cache of this architecture cannot be sized, so the joint fit is judged on weights only. The load attaches it only when the projector fits; otherwise the model loads text-only.` : !v.fits ? 'Vision projector: it does not fit in RAM at any window now, so the model would load text-only.' :
+      current.context <= v.maxContext ? `Vision projector fits at this window (+${mib(v.extraBytes)}, estimate).` : `Vision projector: above ${tokens(v.maxContext)} the model loads text-only.`;
     problem.hidden = !(current.placement === 'IMPOSSIBLE' && current.reason); problem.textContent = current.reason ?? '';
     api.onChange?.();
   }

@@ -69,7 +69,7 @@ class NodeRuntime(val context: Context) {
     }
     val searchSecret = SearchSecret(context)
     val huggingFaceSecret = EncryptedSecret(context, "huggingface", "nodellm-hf-secret")
-    val attachments=Attachments(AttachmentStore(java.io.File(context.filesDir,"attachments")),AndroidAttachmentPreparer(context))
+    val attachments=Attachments(AttachmentStore(java.io.File(context.filesDir,"attachments")),AndroidAttachmentPreparer(context) { modelStorage.vision.unavailable() })
     val workspace = UserWorkspace(java.io.File(context.filesDir, "workspace"),attachments.store)
     /** Node skills packaged as assets (node-skills/skills); only their index enters prompts. */
     val modelSkills = nodellm.gateway.ModelSkills(java.io.File(context.filesDir, "model-skills"))

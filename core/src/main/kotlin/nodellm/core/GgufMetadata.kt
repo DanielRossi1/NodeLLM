@@ -18,7 +18,8 @@ object GgufMetadata {
             val name = reader.string(256)
             require(seen.add(name)) { "Duplicate GGUF metadata" }
             val selected = name in setOf("general.architecture", "general.name", "general.file_type", "general.license",
-                "tokenizer.ggml.model", "tokenizer.chat_template", "clip.has_vision_encoder", "clip.has_audio_encoder") ||
+                "tokenizer.ggml.model", "tokenizer.chat_template", "clip.has_vision_encoder", "clip.has_audio_encoder",
+                "clip.vision.projection_dim", "clip.projector_type") ||
                 name.endsWith(".block_count") || name.endsWith(".embedding_length") || name.endsWith(".context_length") ||
                 name.contains(".attention.head_count") || name.endsWith(".attention.key_length") || name.endsWith(".attention.value_length") ||
                 name.endsWith(".attention.key_length_swa") || name.endsWith(".attention.value_length_swa") ||

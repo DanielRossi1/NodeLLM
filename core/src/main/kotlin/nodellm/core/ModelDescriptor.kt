@@ -14,10 +14,16 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
                            /** MLA: the cache keeps only the latent key, no V tensor. */
                            val keyOnlyCache: Boolean = false,
                            /** Weights RAM of a streamed load from the tensor table; null when the table is not readable. */
-                           val streamLayout: StreamLayout? = null) {
+                           val streamLayout: StreamLayout? = null,
+                           /** Text models: width of the embeddings; a projector's output width must equal it (see [ProjectorCompatibility]). */
+                           val embeddingLength: Long? = null,
+                           /** Projector (clip) files: output width of the projection and the projector type, both from the header. */
+                           val projectionDim: Long? = null, val projectorType: String? = null) {
+    /** A vision projector (mmproj) is read from the header's architecture, never from the file name. */
+    val isProjector: Boolean get() = architecture == "clip"
     /** Why this GGUF cannot run as a chat model by itself, read from its header (never its file name), or null. */
-    val notLoadable: String? get() = if (architecture == "clip") "This file is a vision projector (mmproj), not a language model. " +
-        "It only works together with its model file and vision support, which this app does not provide yet." else null
+    val notLoadable: String? get() = if (isProjector) "This file is a vision projector (mmproj), not a language model. " +
+        "Associate it with a compatible model in the library to give that model image input." else null
     /** KV cache bytes for [context] tokens, or null when the layout is unknown for this architecture or metadata. */
     fun kvBytes(context: Int, cache: KvCacheMode = KvCacheMode.F16): Long? = kvBytes(context, KvFormat.symmetric(cache))
     /** Same for an asymmetric K/V [format]; [microBatch] and [recurrentSnapshots] are the loaded engine's values when known. */
@@ -66,7 +72,9 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
                 valueDimensions = shape?.full?.valueDimensions, kvHeads = shape?.full?.kvHeads,
                 slidingWindow = shape?.windowSize, slidingLayers = shape?.windowLayers, hybrid = shape?.hybrid,
                 windowKv = shape?.window, keyOnlyCache = shape?.keyOnly ?: false,
-                streamLayout = streamLayout(data, shape))
+                streamLayout = streamLayout(data, shape), embeddingLength = number("embedding_length"),
+                projectionDim = (data["clip.vision.projection_dim"] as? Number)?.toLong()?.takeIf { it > 0 },
+                projectorType = (data["clip.projector_type"] as? String)?.take(64))
         }
     }
 }

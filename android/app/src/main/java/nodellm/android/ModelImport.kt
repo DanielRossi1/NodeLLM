@@ -10,7 +10,7 @@ class ModelImport(private val node: NodeRuntime) {
             node.context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
                 ?.use { if (it.moveToFirst()) it.getString(0) else null }
         }.getOrNull() ?: "GGUF model"
-        run("IMPORTING", "Importing $name…", "Model loaded: $name") { node.modelStorage.import(uri, name) }
+        run("IMPORTING", "Importing $name…", "Model imported: $name") { node.modelStorage.import(uri, name) }
     }
 
     fun reload() = run("LOADING", "Reloading model…", "Model reloaded with the current settings.") {

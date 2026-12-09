@@ -10,7 +10,9 @@ data class ModelDownloadState(val variant: HubVariant? = null, val fileName: Str
                               /** Consecutive failed attempts in the current streak; the UI shows it while a retry is pending. */
                               var failedAttempts: Int = 0, var notice: String? = null,
                               /** True only when the phone went offline during a transfer; a user pause and an app restart leave it false. */
-                              var pausedByNetwork: Boolean = false)
+                              var pausedByNetwork: Boolean = false,
+                              /** Library model the master is downloading this projector for; the finished file is associated with it (see [ModelDownload]). */
+                              val companionFor: String? = null)
 
 /** A download uses the node's foreground service and is resumed only at the master's request. */
 class ModelDownload(private val registry: () -> ModelRegistry, private val http: HubHttp, private val changed: () -> Unit,
@@ -20,7 +22,9 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
                     /** True while a reply is generated: progress journal writes then skip their fsync (see [FsyncCoalescer]). */
                     private val generating: () -> Boolean = { false },
                     /** Run first on the download thread; the Android app lowers its priority behind the decode thread. */
-                    private val onWorkerStart: () -> Unit = {}) {
+                    private val onWorkerStart: () -> Unit = {},
+                    /** Called with the registered file of a projector download; the returned text becomes the download's notice. */
+                    private val onCompanion: (nodellm.core.LocalModel, String) -> String? = { _, _ -> null }) {
     private val lock = Any()
     private val fsync = nodellm.core.FsyncCoalescer()
     private val gson = Gson()
@@ -42,6 +46,7 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
                 require(record.fileName?.matches(Regex("model-[a-f0-9-]+\\.gguf")) == true && variant.bytes > 0 && record.received in 0..variant.bytes) { "Download journal has an invalid file name or size" }
                 require(variant.path.length <= 400 && variant.path.split('/').all { it.isNotEmpty() && it !in setOf(".","..") && '\\' !in it }) { "Download journal has an invalid file path" }
             }
+            record.companionFor?.let { java.util.UUID.fromString(it) }
             if (record.state == "CANCELLING") { record.fileName?.let { File(registry().directory,"$it.partial").delete() }; record = ModelDownloadState() }
             else if (record.state in setOf("DOWNLOADING", "VERIFYING", "PAUSING")) { record.state = "PAUSED"; record.error = "The download stopped when the app closed. Resume it to continue."; record.notice = null; record.pausedByNetwork = false }
         } catch (_: Exception) { record = ModelDownloadState(state="FAILED", error="Invalid download journal. Cancel the download to reset it.") }
@@ -64,10 +69,10 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
         if (notice != null) changed()
     }
     fun view(): ModelDownloadState = synchronized(lock) { restore(); record.copy() }
-    fun start(variant: HubVariant): ModelDownloadState = synchronized(lock) {
+    fun start(variant: HubVariant, companionFor: String? = null): ModelDownloadState = synchronized(lock) {
         restore(); check(worker?.isAlive != true && record.state !in setOf("DOWNLOADING", "VERIFYING", "PAUSED", "FAILED")) { "Finish or cancel the previous download first" }
         require(variant.bytes in 1..maximumBytes()) { nodellm.core.ModelSizeLimit.exceeded(maximumBytes(), variant.bytes) }
-        record = ModelDownloadState(variant, "model-${UUID.randomUUID()}.gguf"); launch(); record.copy()
+        record = ModelDownloadState(variant, "model-${UUID.randomUUID()}.gguf", companionFor = companionFor); launch(); record.copy()
     }
     /** Called when a validated network is back: resumes only a download that network loss paused (see [DownloadAutoResume]). */
     fun networkRestored(serviceRunning: Boolean): Boolean = synchronized(lock) {
@@ -113,9 +118,9 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
             synchronized(lock) {
                 check(!stopped) { "Download paused" }
                 check(partial.renameTo(final)) { "Could not complete the download" }
-                try { registry().register(final, variant.path.substringAfterLast('/'), hash, variant.repository, variant.revision, variant.path, variant.license) }
+                val entry = try { registry().register(final, variant.path.substringAfterLast('/'), hash, variant.repository, variant.revision, variant.path, variant.license) }
                 catch (error: Exception) { final.renameTo(partial); throw error }
-                record.state = "COMPLETED"; save(); worker = null
+                record.state = "COMPLETED"; record.notice = record.companionFor?.let { onCompanion(entry, it) }; save(); worker = null
             }
         } catch (error: Exception) {
             synchronized(lock) {

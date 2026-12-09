@@ -46,5 +46,5 @@ internal class VisionRuntime(private val backend: NativeBackend) {
         }
     }
 
-    companion object { const val DEFAULT_IMAGE_TOKENS = 256 }
+    companion object { const val DEFAULT_IMAGE_TOKENS = nodellm.core.ProjectorMemory.DEFAULT_IMAGE_TOKENS }
 }

@@ -123,8 +123,9 @@ class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Bo
     }
     companion object {
         /** Metadata reader version. Increase it when [ModelDescriptor.inspect] changes what it derives from the same header,
-         *  or when a persisted descriptor field is added (RegistryShapeChecks pins the stored field set to this version). */
-        const val DESCRIPTOR_VERSION = 7
+         *  or when a persisted descriptor field is added (RegistryShapeChecks pins the stored field set to this version).
+         *  v8: embeddingLength, projectionDim and projectorType (vision projector association). */
+        const val DESCRIPTOR_VERSION = 8
         fun digest(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input -> val buffer = ByteArray(262_144); while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) } }

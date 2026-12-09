@@ -134,3 +134,22 @@ solo da una prova strumentata che costruisce il preparatore con un controllo pro
   Le posizioni seguono n_pos (M-RoPE), anche per i token generati.
 - Cancellazione: tra i chunk, durante l'encode tramite la callback del grafo del proiettore
   (fette di 8 nodi) e durante la decodifica tramite l'abort di llama; l'output parziale è scartato.
+
+## Projector nella libreria e capacità pubblica (P4)
+
+- Un file è un projector solo se l'intestazione GGUF dichiara architettura `clip`; il nome del file non conta mai.
+  Il record resta nella libreria come ogni altro file (SHA-256, provenienza, eliminazione fisica) e non è caricabile da solo.
+- L'associazione modello-projector è un atto esplicito del master (`PUT /api/admin/models/{id}/projector`), salvata in
+  `projectors.json` (scrittura atomica) con SHA-256, byte, repository/revisione/percorso e data. Il controllo di compatibilità legge
+  gli header: encoder visivo dichiarato e `clip.vision.projection_dim` uguale a `embedding_length` del modello; un rifiuto
+  riporta i due valori. Un file modificato dopo l'approvazione non viene agganciato. Rimuovere l'associazione, il projector o il
+  modello non tocca gli altri file. Il download del projector dal Hub (`/projector-download`) lo associa al termine, dopo SHA-256 e header.
+- Versione descrittori 8: aggiunge `embeddingLength`, `projectionDim`, `projectorType`; i record esistenti sono riletti dall'header
+  una volta, mantengono id, SHA e provenienza.
+- Stima RAM (non una garanzia): `extra = file projector + 110 MiB + 0,625 MiB x tetto token immagine` (256 per impostazione
+  predefinita: 424 MiB + 110 + 160 = 694 MiB). Ricavata da una sola coppia misurata sul telefono (Qwen3-VL-2B Q4_K_M + mmproj Q8_0,
+  CPU): +335 MiB residenti all'aggancio, VmHWM 2,16 GiB a 256 token e 2,32 GiB a 512, contro 1,57 GiB del solo testo. Il planner
+  carica il projector come pesi residenti; se la coppia non entra, il modello si carica solo testo e il motivo è mostrato.
+- Capacità: `imageInput` è true solo con projector agganciato, autotest di codifica riuscito (immagine 64x64 generata in codice, esito
+  non giudicato sul testo della risposta), pesi residenti, CPU e nessuna lane parallela. Altrimenti false; il master legge il motivo
+  in `imageInputReason` e nella sezione Vision di Models. Nessun pulsante camera o allegato immagine in questa fase.

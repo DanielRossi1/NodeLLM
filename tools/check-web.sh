@@ -42,6 +42,7 @@ node --experimental-vm-modules tools/model_preset_refresh_checks.mjs
 node tools/model_download_checks.mjs
 node tools/model_variant_limit_checks.mjs
 node tools/hub_estimate_checks.mjs
+node tools/model_projector_checks.mjs
 node tools/model_memory_checks.mjs
 node tools/model_credit_checks.mjs
 node tools/model_budget_checks.mjs

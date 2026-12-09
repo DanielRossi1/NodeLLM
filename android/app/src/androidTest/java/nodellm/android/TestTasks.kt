@@ -9,7 +9,7 @@ import android.os.Bundle
  * files/bench/<name>.json and finishes the instrumentation; without "task" the caller uses the smoke path.
  */
 object TestTasks {
-    val names = setOf("bench", "download", "tuning", "device", "verify", "chat", "slider", "poolrace", "knobs", "vision", "imagepreparer", "visiontext", "visionchat")
+    val names = setOf("bench", "download", "tuning", "device", "verify", "chat", "slider", "poolrace", "knobs", "vision", "imagepreparer", "visiontext", "visionchat", "visionlibrary")
 
     fun run(instrumentation: Instrumentation, arguments: Bundle) {
         val task = arguments.getString("task") ?: error("Missing task argument")
@@ -20,7 +20,7 @@ object TestTasks {
             report += when (task) {
                 "bench" -> BenchTask.run(instrumentation, arguments)
                 "download" -> DownloadSmoke.run(instrumentation, arguments)
-                "device" -> when (arguments.getString("mode")) { "stream" -> StreamLoadTask.run(instrumentation, arguments); "placement" -> PlacementTask.run(instrumentation, arguments); else -> DeviceTask.run(instrumentation, arguments) }
+                "device" -> when (arguments.getString("mode")) { "stream" -> StreamLoadTask.run(instrumentation, arguments); "placement" -> PlacementTask.run(instrumentation, arguments); "ramaudit" -> RamAuditTask.run(instrumentation, arguments); else -> DeviceTask.run(instrumentation, arguments) }
                 "tuning" -> TuningWatch.run(instrumentation.targetContext, node, arguments)
                 "verify" -> VerifyCostTask.run(instrumentation, arguments)
                 "chat" -> ChatTask.run(instrumentation, arguments)
@@ -31,6 +31,7 @@ object TestTasks {
                 "imagepreparer" -> ImagePreparerTask.run(instrumentation)
                 "visiontext" -> VisionBaselineTask.run(instrumentation, arguments)
                 "visionchat" -> VisionChatTask.run(instrumentation, arguments)
+                "visionlibrary" -> VisionLibraryTask.run(instrumentation, arguments)
                 else -> error("Unknown task $task; expected one of $names")
             }
             report["passed"] = true

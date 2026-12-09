@@ -1,5 +1,6 @@
 import { editor } from './model-preset.js';
 import * as context from './model-context.js';
+import * as vision from './model-vision.js';
 export const bytes = value => value >= 2**30 ? `${(value/2**30).toFixed(2)} GiB` : `${(value/2**20).toFixed(1)} MiB`;
 /** A one-off notice that clears itself unless something newer replaced it; the progress bar stays the source of truth. */
 export const notice = (node,message,ms=4000) => { node.textContent=message; setTimeout(()=>{ if (node.textContent===message) node.textContent=''; },ms); };
@@ -14,6 +15,7 @@ export function render(root,library,{action,send,working,client,active}) {
   if(!library.models.length)root.append(element('p','No models in the library.','muted'));
   const models=[...library.models].sort((a,b)=>Number(b.id===library.active)-Number(a.id===library.active));
   for(const model of models) {
+    if(model.descriptor.architecture==='clip'){root.append(vision.projectorRow(model,library,{action,send,working}));continue;}
     const loaded=model.id===library.active,card=element('section',null,'model-library-row');card.dataset.libraryModel=model.id;
     const details=element('details',null,'model-library-details'),summary=element('summary');
     const name=element('span',model.displayName,'model-name'),meta=element('span',`${bytes(model.bytes)} · ${model.descriptor.quantization}`,'model-meta');
@@ -27,6 +29,7 @@ export function render(root,library,{action,send,working,client,active}) {
     const provenance=element('details',null,'model-source-details');provenance.append(element('summary','Source and model details'));
     provenance.append(element('p',`Declared inputs: ${model.descriptor.declaredInputs.map(input=>inputs[input]||input).join(', ')||'Not declared'}`),
       element('p',`Source: ${model.repository||'Imported from the phone'}${model.license?` · ${model.license}`:''}`),element('p',`SHA-256: ${model.sha256}`));body.append(provenance);
+    const visionBox=vision.section(model,library,{action,send,working,client,active});body.append(visionBox);
     // Feedback on the row the user pressed: loading, the failure reason, or why the file cannot be a model at all.
     const blocked=library.notLoadable?.[model.id],task=library.task?.modelId===model.id?library.task:null;
     if(blocked){card.dataset.blocked='true';fit.textContent='Not a language model';card.append(element('p',blocked,'small muted model-row-note'));}
@@ -42,7 +45,7 @@ export function render(root,library,{action,send,working,client,active}) {
       remove.className='danger';remove.disabled=working;body.append(remove);
     }
     details.append(body);card.append(details);if(!blocked)card.append(slider.node);if(loaded){const note=context.measured(library);if(note)card.append(note);}root.append(card);
-    const sections=[details,estimate,provenance];kept?.sections.forEach((old,index)=>{sections[index].open=old.open;});
+    const sections=[details,estimate,provenance,visionBox];kept?.sections.forEach((old,index)=>{sections[index].open=old.open;});
     state.rows.set(model.id,{preset,sections,slider});preset.dispatchEvent(new Event('model-preset-refresh'));
   }
   // Moving a kept editor detaches the field being typed in: give back focus and caret (number inputs have no caret).

@@ -37,6 +37,9 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
         data class Typed(val type: AttachmentSniffer.Type) : Verdict
     }
 
+    /** Null when the loaded runtime accepts images (the capability the API publishes); otherwise why not. */
+    fun imageInputReason(): String? = preparer.visionUnavailable()
+
     fun view(meta: AttachmentMeta): Map<String, Any?> {
         val reason = if (meta.kind == "image" && meta.state == "READY") preparer.visionUnavailable() else meta.reason
         return mapOf("id" to meta.id, "name" to meta.name, "kind" to meta.kind, "mime" to meta.mime, "bytes" to meta.bytes,

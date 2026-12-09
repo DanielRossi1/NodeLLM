@@ -47,7 +47,8 @@ export function bind() {
     if(model.toolDetection?.note)details.append(element('p',model.toolDetection.note,'muted small'));
     if(model.thinkingSupported)details.append(element('p','Reasoning: the chat template supports thinking','muted small'));
     if(model.fixedSystemPrompt)details.append(element('p','The model uses fixed instructions: system prompt, personal instructions and skills do not apply','muted small'));
-    if(descriptor?.declaredInputs?.some(input=>input!=='text'))list.append(element('p','The current runtime enables text only.','muted small'));
+    const vision=library?.vision?.[library.active];
+    list.append(element('p',vision?.state==='ATTACHED'?'Vision: image input is on (projector attached, self-test passed).':`Vision: image input is off${vision?.reason?` (${vision.reason})`:vision?.state==='ASSOCIATED'?' (projector associated; it attaches at the next load)':' (no projector associated)'}.`,'muted small model-vision-state'));
     if(!master&&model.defaultGeneration)presets.readOnly(details,model.defaultGeneration,model.contextSize);
     if(master){const measured=element('div');measured.id='runtime-memory';details.append(measured);const tuning=element('div');tuning.id='runtime-threads';list.append(tuning);}
     list.append(details);
@@ -96,8 +97,8 @@ export function bind() {
     try {
       const [caps,data,node] = await Promise.all([client('/api/capabilities'),master ? client('/api/admin/models') : Promise.resolve(null),master ? client('/api/admin/node') : Promise.resolve(null)]); if (!active) return;
       working = data && ['LOADING','IMPORTING'].includes(data.task?.state);
-      const capsStamp = JSON.stringify([caps.models,working]); if (capsStamp !== capabilityStamp) { capabilityStamp = capsStamp; capabilities(caps.models[0]); }
-      if (data) { library = data; const stamp = JSON.stringify([data.models,data.active,working,data.task,data.notLoadable,data.orphans?.bytes]); if (stamp !== libraryStamp) { libraryStamp = stamp; localModels(); } document.querySelectorAll('[data-memory-id]').forEach(row => memory.render(row,data.memory[row.dataset.memoryId])); document.querySelectorAll('[data-library-model]').forEach(row=>fit.apply(row,data.memory[row.dataset.libraryModel],{loaded:row.dataset.libraryModel===data.active,blocked:!!data.notLoadable?.[row.dataset.libraryModel]})); download(data.download); field('model-import').disabled = working; if (working) field('catalog-state').textContent = data.task.message; else if (data.loadNotice) field('catalog-state').textContent = data.loadNotice; }
+      const capsStamp = JSON.stringify([caps.models,working,library?.vision?.[library.active]?.state]); if (capsStamp !== capabilityStamp) { capabilityStamp = capsStamp; capabilities(caps.models[0]); }
+      if (data) { library = data; const stamp = JSON.stringify([data.models,data.active,working,data.task,data.notLoadable,data.orphans?.bytes,data.vision,data.download?.state]); if (stamp !== libraryStamp) { libraryStamp = stamp; localModels(); } document.querySelectorAll('[data-memory-id]').forEach(row => memory.render(row,data.memory[row.dataset.memoryId])); document.querySelectorAll('[data-library-model]').forEach(row=>fit.apply(row,data.memory[row.dataset.libraryModel],{loaded:row.dataset.libraryModel===data.active,blocked:!!data.notLoadable?.[row.dataset.libraryModel]})); download(data.download); field('model-import').disabled = working; if (working) field('catalog-state').textContent = data.task.message; else if (data.loadNotice) field('catalog-state').textContent = data.loadNotice; }
       const measured=field('runtime-memory');if(data&&measured)runtimeMemory.render(measured,data);
       const tuningRow=field('runtime-threads');if(node&&tuningRow)threads.render(tuningRow,node.threadTuning,node.threadsAutomatic,()=>send('/api/admin/model/retune',{}));
     } catch (error) { if (active) field('catalog-state').textContent = error.message; }

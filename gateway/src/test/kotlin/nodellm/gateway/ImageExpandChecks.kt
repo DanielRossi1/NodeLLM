@@ -28,9 +28,11 @@ fun main() {
     val source = png(40, 20)
     val image = upload("owner", "a.png", source); val note = upload("owner", "n.txt", "Revenue 42".toByteArray())
     fun request(vararg ids: String) = GenerationRequest(listOf(ChatMessage("user", "What is this?")), null, GenerationParameters(), attachments = mapOf(0 to ids.toList()))
+    check(service.imageInputReason() == "The active model does not accept images.") { "The published capability carries the reason while vision is off" }
     val refused = runCatching { service.expand("owner", request(image), 1000) }.exceptionOrNull()
     check(refused is IllegalArgumentException && refused.message!!.contains("does not accept images")) { "Vision off keeps the image out: $refused" }
     vision = null
+    check(service.imageInputReason() == null) { "The published capability is on only when the runtime accepts images" }
     val expanded = service.expand("owner", request(image, note), 1000)
     val message = expanded.messages.single()
     check(message.images.size == 1 && message.images[0].id == image && message.images[0].width == 40 && message.images[0].height == 20) { message.images }

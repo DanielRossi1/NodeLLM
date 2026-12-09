@@ -19,6 +19,7 @@ object GgufTestFile {
         for ((key, value) in metadata) {
             string(key)
             when (value) {
+                is Boolean -> { little(7, 4); out.write(if (value) 1 else 0) }
                 is Int -> { little(4, 4); little(value.toLong(), 4) }
                 is Float -> { little(6, 4); little(java.lang.Float.floatToRawIntBits(value).toLong(), 4) }
                 is String -> { little(8, 4); string(value) }

@@ -2,15 +2,14 @@ package nodellm.android
 
 import nodellm.core.AutomaticLimits
 import nodellm.core.KvFormat
-import nodellm.core.KvFormatFilter
-import nodellm.core.LoadPlanner
-import nodellm.core.ModelDescriptor
 import java.io.File
 private val MODEL_FILE = Regex("model-[a-f0-9-]+\\.gguf")
 
 class ModelStorage(internal val node: NodeRuntime) {
     internal val directory = File(node.context.filesDir, "models")
     val registry = nodellm.core.ModelRegistry(directory)
+    val projectors = nodellm.core.ProjectorLinks(directory)
+    internal val vision = VisionNode(node)
     private val swap = nodellm.core.ModelSwap<String>(release = { node.backend.close() })
     private val selection = ModelSelection(node)
     /** Unconfigured models size context and output from free RAM; the stored numbers only seed the editor. */
@@ -56,38 +55,6 @@ class ModelStorage(internal val node: NodeRuntime) {
     }
     /** Warning after the last load attempt when its RAM estimate said the smallest automatic context may not fit; null otherwise. */
     @Volatile var loadNotice: String? = null; internal set
-    /**
-     * Plans a load of [id]. The pre-release plan refuses an impossible target before the resident engine is released;
-     * the returned load plans again with the RAM measured after the release, and its refusal restores the previous model.
-     */
-    private fun plannedLoad(id: String): () -> Unit {
-        val model = registry.get(id); val preset = preset(id)
-        require((model.descriptor.contextLength ?: Long.MAX_VALUE) >= 128) { "This model declares a context length below 128 tokens and cannot be loaded." }
-        // A saved KV format the model no longer supports falls back for this load only; the saved value stays.
-        val format = KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam(), totalRam())
-        format.reason?.let { android.util.Log.w("NodeLLM", "$it; loading ${format.format.label} for this load only") }
-        fun plan(loaded: AutomaticLimits.Loaded?) = nodellm.core.ContextChoice.withReservedOutput(LoadPlanner.plan(model.descriptor, format.format, availableRam(), totalRam(), loaded,
-            preset.automatic, preset.contextSize, preset.streaming), node.fixedPrompt(preset, id, count = false).tokens)
-        val before = plan(loadedEngine(id))
-        android.util.Log.i("NodeLLM", "load ${model.displayName}: planned ${before.context} tokens, streamed=${before.streamed} before release")
-        val threads = threadsOf(id, preset)
-        return { loadNotice = null
-            val now = plan(null)
-            val batch = preset.batchFor(now.streamed) // the planner may stream a preset saved as resident
-            android.util.Log.i("NodeLLM", "load ${model.displayName}: ${now.context} tokens, streamed=${now.streamed}, batch=${batch.batch}/${batch.microBatch}, ${availableRam() shr 20} MiB free after release")
-            check(node.loadMarker.begin(model.fileName, System.currentTimeMillis())) { "Could not record the model load; nothing was loaded." }
-            try {
-                val decision = node.gpu.load(model.sha256, node.gpu.limit(preset, format.format, now.streamed)) { device -> node.backend.load(registry.file(id),model.displayName,now.context,threads.decode,
-                    now.maximumTokens?.let { preset.generation.copy(maximumTokens=it) } ?: preset.generation,preset.systemPrompt,format.format.key,now.streamed,threads.batch,batch,preset.weightsInRam,device,valueCache=format.format.value) }
-                node.backend.enableParallel(if (decision.device == nodellm.core.InferenceDevice.GPU) 1 else ParallelRequestsSetting.read(node.preferences), availableRam()) // docs/continuous-batching.md
-                node.loadMarker.clearInterruptions() // a finished load ends the run of interruptions; a failed write keeps the guard stricter
-            } finally { node.loadMarker.end() }
-            loadNotice = now.notice
-            // The warm-up is marked first: a thread sweep started for this load waits for it (TuningGate "warm-up").
-            node.prefixWarmup.afterLoad()
-            if (preset.automaticThreads && node.backend.loadedDevice == nodellm.core.InferenceDevice.CPU) node.tuning.afterLoad(id) // thread sweeps time the CPU
-        }
-    }
     /** Returns false when no imported model is available to load. */
     @Synchronized
     fun restore(): Boolean {
@@ -104,7 +71,7 @@ class ModelStorage(internal val node: NodeRuntime) {
         }
         if (verdict != null) android.util.Log.i("NodeLLM", "restore retries ${file.name}: the interrupted load was not caused by memory")
         node.operations.requireIdle(insideModelTask = true)
-        node.engine.reconfigure { swap.replace(entry.id, null, ::plannedLoad); node.remembered.remember(entry.fileName) }
+        node.engine.reconfigure { swap.replace(entry.id, null) { plannedLoad(it) }; node.remembered.remember(entry.fileName) }
         return true
     }
 
@@ -117,10 +84,10 @@ class ModelStorage(internal val node: NodeRuntime) {
         node.engine.reconfigure {
             val previous = activeId()?.let { registry.get(it) }
             val rememberedBefore = node.remembered.fileName()
-            swap.replace(id, previous?.id, ::plannedLoad)
+            swap.replace(id, previous?.id) { plannedLoad(it) }
             if (selection.store(model)) return@reconfigure
             // The new model is resident but its choice was not stored: the previous model is loaded again, and the choice follows it.
-            val restored = if (previous == null) { node.backend.close(); false } else runCatching { swap.replace(previous.id, null, ::plannedLoad) }.isSuccess
+            val restored = if (previous == null) { node.backend.close(); false } else runCatching { swap.replace(previous.id, null) { plannedLoad(it) } }.isSuccess
             val choiceRestored = selection.restore(previous.takeIf { restored }, rememberedBefore, model)
             error(when {
                 !restored -> "Selection was not saved: no model is loaded; choose a model again."
@@ -138,8 +105,9 @@ class ModelStorage(internal val node: NodeRuntime) {
     }
     @Synchronized fun remove(id: String) {
         check(id != activeId()) { "Unload the model from memory first" }
+        check(vision.status?.takeIf { it.attached }?.let { projectors.get(it.modelId)?.projectorId } != id) { "Unload the model that uses this projector first" }
         registry.list().find { it.id == id }?.let { node.remembered.forget(it.fileName) }
-        registry.remove(id); node.modelPresets.remove(id)
+        registry.remove(id); node.modelPresets.remove(id); projectors.forget(id)
     }
     private fun currentFile(): File? {
         val name = node.preferences.getString("model-file", null) ?: return null

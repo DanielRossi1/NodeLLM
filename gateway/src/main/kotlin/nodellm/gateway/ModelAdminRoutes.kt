@@ -29,7 +29,7 @@ class ModelAdminRoutes(private val control: NodeControl) {
             }
             path == "/api/admin/models/unload" && method == "POST" -> { JsonFields(body, emptySet()); models.unload(); Reply.json(200, mapOf("unloaded" to true)) }
             path.startsWith("/api/admin/models/") -> {
-                val id = path.removePrefix("/api/admin/models/").removeSuffix("/load").removeSuffix("/preset").removeSuffix("/memory").removeSuffix("/kv-formats").removeSuffix("/context-choice")
+                val id = path.removePrefix("/api/admin/models/").removeSuffix("/load").removeSuffix("/preset").removeSuffix("/memory").removeSuffix("/kv-formats").removeSuffix("/context-choice").removeSuffix("/projector-files").removeSuffix("/projector-download").removeSuffix("/projector")
                 java.util.UUID.fromString(id)
                 when {
                     path.endsWith("/memory") && method == "POST" -> {
@@ -54,6 +54,12 @@ class ModelAdminRoutes(private val control: NodeControl) {
                         if (fields.has("contextSize")) models.loadWithContext(id, fields.int("contextSize")) else models.load(id)
                         Reply.json(202, mapOf("loading" to true))
                     }
+                    // Projector (mmproj): the master associates, downloads and removes the association; model and projector files stay.
+                    path.endsWith("/projector") && method == "PUT" -> { models.linkProjector(id, JsonFields(body, setOf("projectorId")).string("projectorId", 36).also { java.util.UUID.fromString(it) }); Reply.json(200, mapOf("linked" to true)) }
+                    path.endsWith("/projector") && method == "DELETE" -> { models.unlinkProjector(id); Reply.json(200, mapOf("unlinked" to true)) }
+                    path.endsWith("/projector-files") && method == "GET" -> Reply.json(200, models.projectorOffers(id))
+                    path.endsWith("/projector-download") && method == "POST" -> { val fields = JsonFields(body, setOf("repository", "revision", "path"))
+                        Reply.json(202, models.downloadProjector(id, fields.string("repository", 200), fields.string("revision", 40), fields.string("path", 400))) }
                     path == "/api/admin/models/$id" && method == "DELETE" -> { models.remove(id); Reply.json(200, mapOf("removed" to true)) }
                     else -> Reply.error(405, "METHOD_NOT_ALLOWED", "Method not supported")
                 }

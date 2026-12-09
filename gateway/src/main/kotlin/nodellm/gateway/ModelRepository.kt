@@ -13,6 +13,12 @@ interface ModelRepository {
     fun search(query: String): Any
     fun variants(repository: String): Any
     fun download(repository: String, revision: String, path: String): Any
+    /** Downloads a projector file for model [id]; when verified it is associated with that model (master only). */
+    fun downloadProjector(id: String, repository: String, revision: String, path: String): Any { throw UnsupportedOperationException("Projectors unavailable") }
+    fun linkProjector(id: String, projectorId: String) { throw UnsupportedOperationException("Projectors unavailable") }
+    fun unlinkProjector(id: String) { throw UnsupportedOperationException("Projectors unavailable") }
+    /** Projector files offered by the repository the model came from, at the model's pinned revision. */
+    fun projectorOffers(id: String): Any { throw UnsupportedOperationException("Projectors unavailable") }
     fun pauseDownload(): Any
     fun resumeDownload(): Any
     fun cancelDownload(): Any

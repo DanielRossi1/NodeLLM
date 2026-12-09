@@ -10,7 +10,8 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
     private val hub = HubCatalog(http)
     private val importer = ModelImport(node)
     private val downloads = ModelDownload({ node.modelStorage.registry }, http, node::notifyUi, { node.maximumModelBytes() },
-        DownloadRetry(), { NetworkStatus.online(node.context) }, { node.server != null }, { !node.engine.idle() }, BackgroundThreads::lower)
+        DownloadRetry(), { NetworkStatus.online(node.context) }, { node.server != null }, { !node.engine.idle() }, BackgroundThreads::lower) { projector, modelId -> projectors.associate(projector, modelId) }
+    private val projectors = ProjectorAdmin(node, hub)
     /** A validated network resumes a download that network loss paused; a user pause is never resumed here. */
     private val networkWatch = DownloadNetworkWatch(node.context) {
         Thread({ runCatching { downloads.networkRestored(node.server != null) } }, "nodellm-download-resume").apply { isDaemon = true; start() }
@@ -36,8 +37,8 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val memory=nodellm.core.ModelMemory.estimate(descriptor,context,free,true,cache,observedWeights(id, selected),streamed=streaming,credit=if(active) held else released,
             totalBytes=totalRam(), note=if(released>0) nodellm.core.ModelMemory.SWITCH_NOTE else null)
         val view=nodellm.core.ModelFit.assess(memory,loaded)
-        if (released <= 0) return view
-        return view+mapOf("switchFrom" to selected?.displayName,"switchReleasedBytes" to released)
+        val full = if (released <= 0) view else view+mapOf("switchFrom" to selected?.displayName,"switchReleasedBytes" to released)
+        return full + projectors.memory(id, full)
     }
     override fun memory(id: String,context: Int,cache: nodellm.core.KvFormat, streaming: Boolean): Any {
         val descriptor=nodellm.core.ModelDescriptor.inspect(node.modelStorage.registry.file(id))
@@ -65,7 +66,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val descriptor = HubModelHeader(http).inspect(variant)
         val snapshot=node.backend.memorySnapshot
         val resident=if(snapshot["cacheInitialized"]==true || node.backend.loadedKv!=nodellm.core.KvFormat.F16)(snapshot["kvBufferBytes"] as? Number)?.toLong() ?: 0L else 0L
-        return mapOf("descriptor" to descriptor,"notLoadable" to descriptor.notLoadable,"memory" to nodellm.core.ModelFit.assess(nodellm.core.ModelMemory.estimate(descriptor,context,availableRam(),false,totalBytes=totalRam()),residentKvBytes=resident))
+        return projectors.companion(descriptor, availableRam()) + mapOf("descriptor" to descriptor,"notLoadable" to descriptor.notLoadable,"memory" to nodellm.core.ModelFit.assess(nodellm.core.ModelMemory.estimate(descriptor,context,availableRam(),false,totalBytes=totalRam()),residentKvBytes=resident))
     }
     override fun preset(id: String) = node.modelStorage.preset(id)
     override fun performanceCores(): Int = nodellm.core.ThreadPlanning.performanceCores(node.cpuTopology)
@@ -86,7 +87,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         // Read once for the whole listing: every model's assessment compares against the same selected record.
         val selected=node.modelStorage.activeRecord()
         return mapOf("models" to records, "memory" to records.associate { model -> val preset=preset(model.id);val context=if(selected?.id==model.id)node.backend.models.firstOrNull()?.contextSize ?: preset.contextSize else if(preset.automatic)minOf(2048,model.descriptor.contextLength?.toInt() ?: 2048) else preset.contextSize; model.id to memoryAssessment(model.id,model.descriptor,context,preset.kvFormat,memory.availMem,preset.streaming,selected) }, "active" to selected?.id.takeIf { node.backend.models.isNotEmpty() },
-            "loadNotice" to node.modelStorage.loadNotice,
+            "loadNotice" to node.modelStorage.loadNotice, "vision" to projectors.view(records),
             "task" to node.modelTask.view(), "notLoadable" to records.mapNotNull { m -> m.descriptor.notLoadable?.let { m.id to it } }.toMap(), "download" to downloads.view(), "ramAvailableBytes" to memory.availMem,
             "storageFreeBytes" to node.modelStorage.registry.directory.usableSpace,
             "orphans" to node.modelStorage.registry.unregistered().let { files -> mapOf("files" to files.map { mapOf("name" to it.name, "bytes" to it.length()) }, "bytes" to files.sumOf { it.length() }) },
@@ -102,6 +103,12 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
     }
     /** Light state for the 2-second loops (locks, notifications): no library or RAM assessment work. */
     fun downloadView(): Map<String, Any?> = downloads.view().let { mapOf("state" to it.state, "variant" to it.variant?.let { v -> mapOf("path" to v.path) }, "error" to it.error, "failedAttempts" to it.failedAttempts, "notice" to it.notice) }
+    override fun downloadProjector(id: String, repository: String, revision: String, path: String): Any {
+        check(node.server != null) { "Start the node service first" }; node.modelStorage.registry.get(id)
+        return downloads.start(hub.resolve(repository, revision, path), id) }
+    override fun linkProjector(id: String, projectorId: String) = projectors.link(id, projectorId)
+    override fun unlinkProjector(id: String) = projectors.unlink(id)
+    override fun projectorOffers(id: String): Any = projectors.offers(id)
     override fun pauseDownload() = downloads.pause()
     override fun resumeDownload(): Any { check(node.server != null) { "Start the node service first" }; return downloads.resume() }
     override fun cancelDownload() = downloads.cancel()
@@ -115,9 +122,10 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
     override fun contextChoice(id: String): Any {
         val model = node.modelStorage.registry.get(id); val preset = preset(id); val fixed = node.fixedPrompt(preset, id); val isLoaded = node.modelStorage.activeRecord()?.id == id
         val format = nodellm.core.KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam(), totalRam()).format
-        val choice = nodellm.core.ContextChoice.table(model.descriptor, format, availableRam(), totalRam(), node.modelStorage.loadedEngine(id),
+        fun table(descriptor: nodellm.core.ModelDescriptor) = nodellm.core.ContextChoice.table(descriptor, format, availableRam(), totalRam(), node.modelStorage.loadedEngine(id),
             fixed.tokens, preset.contextSize.takeUnless { preset.automatic }, preset.streaming)
-        return mapOf("minimum" to choice.minimum, "maximum" to choice.maximum, "default" to choice.default, "minimumReason" to choice.minimumReason,
+        val choice = table(model.descriptor)
+        return mapOf("vision" to projectors.slider(model, ::table), "minimum" to choice.minimum, "maximum" to choice.maximum, "default" to choice.default, "minimumReason" to choice.minimumReason,
             "maximumReason" to choice.maximumReason, "fixedPromptTokens" to choice.fixedPromptTokens, "fixedPromptEstimated" to !fixed.exact, "loaded" to isLoaded, "loadedContext" to (if (isLoaded) node.backend.models.firstOrNull()?.contextSize else null), "canLoad" to choice.canLoad,
             "kvFormat" to format.label, "savedManual" to !preset.automatic, "availableBytes" to availableRam(), "rows" to choice.rows)
     }

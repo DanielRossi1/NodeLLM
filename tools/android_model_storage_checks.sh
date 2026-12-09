@@ -8,6 +8,7 @@ mkdir -p "$output_dir"
 mapfile -t storage_sources < <(find test-fixtures/android-model-storage-host -type f -name '*.kt' | sort)
 storage_sources+=(android/app/src/main/java/nodellm/android/AndroidModelRepository.kt)
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelStorage.kt)
+storage_sources+=(android/app/src/main/java/nodellm/android/ModelLoadPlan.kt android/app/src/main/java/nodellm/android/ProjectorPair.kt android/app/src/main/java/nodellm/android/ProjectorAdmin.kt) # projector-aware load plan
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelSelection.kt)
 storage_sources+=(android/app/src/main/java/nodellm/android/FixedPromptCount.kt) # result type of the fixed-prompt stand-in
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelAutomaticLimits.kt) # Automatic limits through LoadPlanner
@@ -33,3 +34,5 @@ java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" 
   nodellm.android.RememberedWakeChecksKt "$run_dir/wake"
 java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
   nodellm.android.SelectionRollbackChecksKt "$run_dir/selection"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.ProjectorLoadChecksKt "$run_dir/projector"

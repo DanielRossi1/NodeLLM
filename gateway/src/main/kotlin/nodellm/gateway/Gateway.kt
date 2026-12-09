@@ -87,7 +87,8 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
                     "maximumTokens" to if (native) masterOutputLimit() else keys.requestMaximum(identity)))
             path == "/api/capabilities" && method == "GET" -> Reply.json(200,
                 mapOf("runtimeReady" to engine.models.isNotEmpty(), "models" to engine.models,
-                    "imageInput" to false, "videoInput" to false,"documentInput" to (attachments!=null),
+                    "imageInput" to (attachments?.imageInputReason() == null && attachments != null), "videoInput" to false,
+                    "imageInputReason" to if (native) attachments?.imageInputReason() else null,"documentInput" to (attachments!=null),
                     "tools" to (tools?.definitions(identity)?.filter { it["available"] == true }?.map { it["id"] } ?: emptyList<String>())))
             path == "/api/status" -> if (native && method == "GET") Reply.json(200, nodeInfo())
                 else Reply.error(403, "NATIVE_MASTER_REQUIRED", "Server status is restricted to the app on the phone.")

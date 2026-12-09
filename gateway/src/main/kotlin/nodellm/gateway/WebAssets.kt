@@ -58,7 +58,7 @@ object WebAssets {
         "/chat-shell.css" to "chat-shell.css", "/history-drawer.js" to "history-drawer.js", "/history-hold.js" to "history-hold.js",
         "/status-page.js" to "status-page.js", "/administration.js" to "administration.js",
         "/status-hardware.js" to "status-hardware.js", "/status-hardware.css" to "status-hardware.css",
-        "/model-preset.js" to "model-preset.js", "/model-variants.js" to "model-variants.js", "/model-memory.js" to "model-memory.js", "/model-hub-session.js" to "model-hub-session.js",
+        "/model-preset.js" to "model-preset.js", "/model-variants.js" to "model-variants.js", "/model-vision.js" to "model-vision.js", "/model-memory.js" to "model-memory.js", "/model-hub-session.js" to "model-hub-session.js",
         "/models-page.js" to "models-page.js", "/skills-editor.js" to "skills-editor.js", "/node-skills-ui.js" to "node-skills-ui.js", "/tool-approvals.js" to "tool-approvals.js",
         "/views.js" to "views.js", "/mark.svg" to "mark.svg", "/chat.js" to "chat.js", "/message-markdown.js" to "message-markdown.js", "/message-renderer.js" to "message-renderer.js",
         "/job-session.js" to "job-session.js", "/poll-backoff.js" to "poll-backoff.js", "/admission.js" to "admission.js", "/chat-follow.js" to "chat-follow.js", "/waiting-model.js" to "waiting-model.js", "/conversation-output.js" to "conversation-output.js", "/message-reasoning-split.js" to "message-reasoning-split.js", "/node-state.js" to "node-state.js", "/back-navigation.js" to "back-navigation.js", "/keyboard-viewport.js" to "keyboard-viewport.js", "/message-timings.js" to "message-timings.js",

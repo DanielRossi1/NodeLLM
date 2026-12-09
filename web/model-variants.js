@@ -2,6 +2,7 @@ import {render as memory} from './model-memory.js';
 import {apply as fit} from './model-fit.js';
 import {bytes,element} from './model-library.js';
 let informationId = 0;
+const projectorInfo = projector => { const mib = value => `${Math.round(value / 2 ** 20)} MiB`, node = element('p',`Adds about ${mib(projector.extraBytes)} of RAM when attached: file ${mib(projector.projectorBytes)} + encoder margin ${mib(projector.encoderMarginBytes)} at ${projector.imageTokenCap} image tokens (estimate). Output width ${projector.projectionDim ?? 'unknown'}.`,'small');return node; };
 export function append(root,file,repository,revision,library,client,active,start,schedule=task=>task(),metadata={}) {
   const card=element('section',null,'hub-variant');card.append(element('h4',file.path),element('p',bytes(file.bytes),'muted'));
   const verdict=element('p',null,'model-fit-label');verdict.dataset.fitLabel='';verdict.setAttribute('role','status');card.append(verdict);
@@ -21,7 +22,7 @@ export function append(root,file,repository,revision,library,client,active,start
       ['Declared inputs',descriptor?.declaredInputs?.join(', ')||'Not yet available']]) {
       const row=element('p');row.append(element('strong',`${label}: `),document.createTextNode(String(value)));description.append(row);
     }
-    description.append(element('p','GGUF weights only. This app currently enables text input; declared capabilities do not guarantee runtime support.','small muted'));
+    description.append(element('p','GGUF weights only. Declared capabilities do not guarantee runtime support: image input needs an associated projector and a passing self-test at load.','small muted'));
   }
   describe(null);
   // Regression (23 November, phone): a file above the download limit is explained inline; RAM fit is a separate verdict and never blocks.
@@ -36,7 +37,11 @@ export function append(root,file,repository,revision,library,client,active,start
       const result=await client('/api/admin/models/estimate',{method:'POST',body:JSON.stringify({repository,revision,path:file.path,contextSize:library.defaultContextSize})});
       if(!active()||!card.isConnected||captured!==version)return;
       describe(result.descriptor);
-      // Read from the GGUF header: a vision projector is not a model on its own, so it is not offered as a download.
+      // Read from the GGUF header, never from the name: a vision projector is a companion download. It is not a model on its own and
+      // has no RAM verdict here; it is associated with a model in the library, where the joint verdict is shown.
+      if(result.projector){fit(card,null,{companion:true});info.replaceChildren(projectorInfo(result.projector));
+        note.textContent='Vision projector (companion). Download it, then associate it with a compatible model under Local models. It is verified by SHA-256 and its GGUF header.';
+        download.textContent='Download projector';download.disabled=false;return;}
       if(result.notLoadable){fit(card,null,{blocked:true});note.textContent=result.notLoadable;download.textContent='Download';download.disabled=true;return;}
       memory(info,result.memory);fit(card,result.memory);download.textContent='Download';download.disabled=false;refresh.textContent='Refresh RAM fit';
       note.textContent='Estimate for a new load, including KV cache and runtime allowance. Checksum is verified after downloading.';

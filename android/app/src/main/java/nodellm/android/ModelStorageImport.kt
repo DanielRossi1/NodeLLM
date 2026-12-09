@@ -6,7 +6,8 @@ import nodellm.core.ModelFiles
 import java.io.File
 import java.util.UUID
 
-/** Copies a picked GGUF into the model directory atomically, registers it and loads it; a failed copy leaves no file behind. */
+/** Copies a picked GGUF into the model directory atomically, registers it and loads it; a failed copy leaves no file behind.
+ *  A vision projector (read from its header) is only registered: it is associated with a model by the master, never loaded alone. */
 fun ModelStorage.import(uri: Uri, name: String) = synchronized(this) {
     node.operations.requireIdle(insideModelTask = true)
     check(directory.exists() || directory.mkdirs())
@@ -26,6 +27,6 @@ fun ModelStorage.import(uri: Uri, name: String) = synchronized(this) {
     var registered = false
     try {
         val entry = registry.register(candidate, name); registered = true
-        load(entry.id)
+        if (!entry.descriptor.isProjector) load(entry.id)
     } finally { if (!registered) candidate.delete() }
 }

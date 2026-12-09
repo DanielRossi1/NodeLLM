@@ -6,10 +6,11 @@ import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
 
 /** Persisted metadata failures are not invalid HTTP parameters; never replace them with empty defaults. */
-enum class ModelDataResource { LIBRARY, PRESET }
+enum class ModelDataResource { LIBRARY, PRESET, PROJECTOR }
 class ModelDataUnavailable(val resource: ModelDataResource, cause: Exception) : IOException(
     when(resource) {
         ModelDataResource.LIBRARY -> "The model library metadata cannot be read. Existing files were preserved. Restore a valid library backup before changing it."
+        ModelDataResource.PROJECTOR -> "The projector associations cannot be read. Model files were preserved. Remove the association file or restore a backup."
         ModelDataResource.PRESET -> "A saved model preset cannot be read. Existing data was preserved. Restore a valid preset backup or explicitly replace the preset."
     },cause)
 
