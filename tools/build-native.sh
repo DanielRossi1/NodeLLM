@@ -34,8 +34,8 @@ cmake -S native -B build/native \
 # "all" also builds every ggml-cpu variant, which nothing links to directly.
 cmake --build build/native --parallel "${BUILD_JOBS:-4}"
 out=build/native-libs/arm64-v8a
-rm -f "$out"/libllama.so "$out"/libggml*.so "$out"/libc++_shared.so
-cp build/native/bin/libllama.so build/native/bin/libggml.so build/native/bin/libggml-base.so build/native/bin/libggml-cpu-*.so build/native/bin/libggml-opencl.so "$out"/
+rm -f "$out"/libllama.so "$out"/libmtmd.so "$out"/libggml*.so "$out"/libc++_shared.so
+cp build/native/bin/libllama.so build/native/bin/libmtmd.so build/native/bin/libggml.so build/native/bin/libggml-base.so build/native/bin/libggml-cpu-*.so build/native/bin/libggml-opencl.so "$out"/
 cp "$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$out"/
 cp build/native/libnodellm.so build/native-libs/arm64-v8a/
 cp build/native/libnodellm_sandbox.so build/native-libs/arm64-v8a/

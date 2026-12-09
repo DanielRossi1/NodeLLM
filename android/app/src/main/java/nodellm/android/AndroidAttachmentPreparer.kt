@@ -9,14 +9,18 @@ import nodellm.gateway.AttachmentLimits
 import nodellm.gateway.AttachmentPreparer
 import nodellm.gateway.DocumentRejected
 import nodellm.gateway.ExtractedText
+import nodellm.gateway.ImageLimits
+import nodellm.gateway.PreparedImage
 import java.io.File
 
-/** Android preparation: PDF text with PdfBox. Images stay unusable until a vision runtime is verified. */
+/** Android preparation: PDF text with PdfBox and bounded image decoding. Images stay unusable for chat until a vision runtime is verified. */
 class AndroidAttachmentPreparer(context: Context) : AttachmentPreparer {
     private val application = context.applicationContext
     private val initialized by lazy { PDFBoxResourceLoader.init(application) }
 
     override fun visionUnavailable() = "The active model does not accept images."
+
+    override fun image(file: File, output: File, limits: ImageLimits): PreparedImage = AndroidImageDecoder.prepare(file, output, limits)
 
     override fun pdf(file: File, limits: AttachmentLimits): ExtractedText {
         initialized

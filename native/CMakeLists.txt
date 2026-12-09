@@ -18,6 +18,12 @@ set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+# Vision projectors: only the libmtmd target is built (the checkout adds it standalone under LLAMA_BUILD_MTMD, without
+# the other tools). No video (needs an ffmpeg subprocess; LLAMA_SUBPROCESS stays OFF, which also forces MTMD_VIDEO OFF)
+# and no extra dependencies: stb, miniaudio and the hash helper come from the checkout's vendor directory.
+set(LLAMA_BUILD_MTMD ON CACHE BOOL "" FORCE)
+set(LLAMA_SUBPROCESS OFF CACHE BOOL "" FORCE)
+set(MTMD_VIDEO OFF CACHE BOOL "" FORCE)
 # OpenCL GPU backend (docs/inference-device.md): a loadable module like the CPU variants. It links the Khronos ICD loader
 # stub (never packaged) and is opened only when the master selects the GPU, so CPU runs never touch the driver.
 set(GGML_OPENCL ON CACHE BOOL "" FORCE)
@@ -31,11 +37,11 @@ if(NOT LLAMA_SOURCE_DIR)
 endif()
 add_subdirectory(${LLAMA_SOURCE_DIR} llama-build)
 include(template-sources.cmake)
-add_library(nodellm SHARED bridge.cpp bridge-generate.cpp generate-request-jni.cpp load-request-jni.cpp kv-memory-jni.cpp tokenize.cpp engine-memory.cpp cpu-backend.cpp log-install.cpp generation.cpp gpu-backend.cpp gpu-selftest.cpp gpu-selftest-jni.cpp ngram-draft.cpp suffix-index.cpp draft-selector.cpp mtp-draft.cpp speculative-decoder.cpp speculative-accept.cpp sampling.cpp visual-grammar.cpp thought-grammar.cpp structured-grammar.cpp grammar-after-sampling.cpp grammar-vocab.cpp grammar-drafter.cpp speculative-draft.cpp sampling-probe.cpp token-piece-probe.cpp prompt-template.cpp prompt-tokens.cpp prompt-controls.cpp prompt-count.cpp stream-plan.cpp page-faults.cpp generation-telemetry.cpp decode-meter.cpp stream-reader.cpp stream-ring.cpp stream-weights.cpp streaming-gguf.cpp streaming-setup.cpp streaming-callback.cpp streaming-jni.cpp tuning-jni.cpp runtime-signals-jni.cpp request-runtime.cpp compute-pool.cpp generation-abort.cpp prefix-snapshot-file.cpp prefix-snapshot-llama.cpp prefix-snapshot-engine.cpp prefix-snapshot-jni.cpp prompt-prefill.cpp step-checkpoint-engine.cpp batch-group.cpp batch-step-run.cpp batch-prefix.cpp batch-engine.cpp slot-run.cpp slot-jni.cpp ${NODE_TEMPLATE_SOURCES})
+add_library(nodellm SHARED bridge.cpp bridge-generate.cpp generate-request-jni.cpp load-request-jni.cpp kv-memory-jni.cpp tokenize.cpp engine-memory.cpp cpu-backend.cpp log-install.cpp generation.cpp gpu-backend.cpp gpu-selftest.cpp gpu-selftest-jni.cpp ngram-draft.cpp suffix-index.cpp draft-selector.cpp mtp-draft.cpp speculative-decoder.cpp speculative-accept.cpp sampling.cpp visual-grammar.cpp thought-grammar.cpp structured-grammar.cpp grammar-after-sampling.cpp grammar-vocab.cpp grammar-drafter.cpp speculative-draft.cpp sampling-probe.cpp token-piece-probe.cpp prompt-template.cpp prompt-tokens.cpp prompt-controls.cpp prompt-count.cpp stream-plan.cpp page-faults.cpp generation-telemetry.cpp decode-meter.cpp stream-reader.cpp stream-ring.cpp stream-weights.cpp streaming-gguf.cpp streaming-setup.cpp streaming-callback.cpp streaming-jni.cpp tuning-jni.cpp runtime-signals-jni.cpp request-runtime.cpp compute-pool.cpp generation-abort.cpp prefix-snapshot-file.cpp prefix-snapshot-llama.cpp prefix-snapshot-engine.cpp prefix-snapshot-jni.cpp prompt-prefill.cpp step-checkpoint-engine.cpp batch-group.cpp batch-step-run.cpp batch-prefix.cpp batch-engine.cpp slot-run.cpp slot-jni.cpp projector-file.cpp vision-projector.cpp vision-projector-jni.cpp ${NODE_TEMPLATE_SOURCES})
 target_compile_definitions(nodellm PRIVATE NODE_REUSE_CONTEXT=$<BOOL:${NODE_REUSE_CONTEXT}>)
-target_link_libraries(nodellm PRIVATE llama ggml android log dl)
+target_link_libraries(nodellm PRIVATE llama ggml mtmd android log dl)
 # Keep common before src: both directories have a different unicode.h.
-target_include_directories(nodellm PRIVATE ${LLAMA_SOURCE_DIR}/include ${LLAMA_SOURCE_DIR}/ggml/include ${LLAMA_SOURCE_DIR}/common ${LLAMA_SOURCE_DIR}/vendor ${LLAMA_SOURCE_DIR}/src)
+target_include_directories(nodellm PRIVATE ${LLAMA_SOURCE_DIR}/include ${LLAMA_SOURCE_DIR}/ggml/include ${LLAMA_SOURCE_DIR}/common ${LLAMA_SOURCE_DIR}/vendor ${LLAMA_SOURCE_DIR}/tools/mtmd ${LLAMA_SOURCE_DIR}/src)
 target_link_options(nodellm PRIVATE "-Wl,-z,max-page-size=16384")
 include(sandbox.cmake)
 include(python.cmake)

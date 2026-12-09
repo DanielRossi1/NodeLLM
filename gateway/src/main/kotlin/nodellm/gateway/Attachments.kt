@@ -12,6 +12,8 @@ interface AttachmentPreparer {
     /** Null when the loaded runtime accepts images, otherwise the reason shown to the user. */
     fun visionUnavailable(): String?
     fun pdf(file: File, limits: AttachmentLimits): ExtractedText
+    /** Decodes [file] within [limits] and writes a normalized RGB PNG to [output]; throws [DocumentRejected] when unusable. */
+    fun image(file: File, output: File, limits: ImageLimits): PreparedImage
 }
 
 /** Marks an expanded attachment block; ModelToolCatalog keys the data tools on it. */
@@ -20,6 +22,7 @@ const val ATTACHMENT_ID_PREFIX = "Attachment ID: "
 object TextOnlyPreparer : AttachmentPreparer {
     override fun visionUnavailable() = "The active model does not accept images."
     override fun pdf(file: File, limits: AttachmentLimits): ExtractedText = throw DocumentRejected("PDF reading is unavailable on this server.")
+    override fun image(file: File, output: File, limits: ImageLimits): PreparedImage = throw DocumentRejected("Image preparation is unavailable on this server.")
 }
 
 /** Upload lifecycle, background preparation and expansion of attachment IDs into user turns. */
@@ -37,7 +40,8 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
         val reason = if (meta.kind == "image" && meta.state == "READY") preparer.visionUnavailable() else meta.reason
         return mapOf("id" to meta.id, "name" to meta.name, "kind" to meta.kind, "mime" to meta.mime, "bytes" to meta.bytes,
             "received" to meta.received, "state" to meta.state, "pages" to meta.pages, "characters" to meta.characters,
-            "usable" to (meta.state == "READY" && reason == null), "reason" to reason, "createdAt" to meta.createdAt)
+            "usable" to (meta.state == "READY" && reason == null), "reason" to reason, "createdAt" to meta.createdAt,
+            "width" to meta.width, "height" to meta.height)
     }
 
     fun complete(user: String, id: String): AttachmentMeta {
@@ -79,7 +83,11 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
     private fun prepare(user: String, id: String) {
         val meta = store.get(user, id)?.takeIf { it.state == "PREPARING" } ?: return
         runCatching {
-            if (meta.kind == "image") store.update(user, id) { it.copy(state = "READY") }
+            if (meta.kind == "image") {
+                val image = preparer.image(store.original(user, id), store.preparedImagePartial(user, id), store.limits.image)
+                store.commitImage(user, id)
+                store.update(user, id) { it.copy(state = "READY", width = image.width, height = image.height) }
+            }
             else {
                 val file = store.original(user, id)
                 val extracted = if (meta.mime == "application/pdf") preparer.pdf(file, store.limits)
@@ -88,6 +96,7 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
                 store.update(user, id) { it.copy(state = "READY", characters = extracted.text.length, pages = extracted.pages) }
             }
         }.onFailure { error ->
+            runCatching { store.preparedImagePartial(user, id).delete() }
             val reason = (error as? DocumentRejected)?.message ?: "Document preparation failed."
             runCatching { store.update(user, id) { it.copy(state = "FAILED", reason = reason) } }
         }

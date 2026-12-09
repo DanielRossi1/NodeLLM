@@ -4,6 +4,7 @@ Richiesta dell'utente del 14 ottobre: caricare documenti e immagini, preparati p
 modello solo se il modello li supporta.
 PDF: l'utente ha autorizzato una libreria locale (PdfBox-Android, Apache 2.0).
 Stato: backend implementato e verificato sul telefono (PDF e DOCX reali, 14 ottobre); UI documenti e chat verificate in `build/ui-attachments/`; visione non implementata.
+Fase P1 immagini (preparazione sicura, senza visione): implementata in `ImageLimits`/`ImageHeader`/`ImageExif` (gateway) e `AndroidImageDecoder` (adapter Android); prove in `ImageChecks` (host) e `ImagePreparerTask` (telefono).
 
 Riferimenti: un allegato può essere citato da più chat o rami. Il gateway verifica sempre
 la proprietà prima di risolverlo. Cancellare una chat rimuove solo il suo riferimento
@@ -63,8 +64,21 @@ Compatibilità Chat Completions/Messages (`image_url`, blocchi `image`/`document
   XML senza DTD né entità esterne.
 - PDF (Android): PdfBox-Android con limite di pagine e tempo; PDF senza testo → `FAILED`
   "PDF senza testo selezionabile" (OCR non promesso).
-- Immagini PNG/JPEG/WebP (Android): limiti di pixel prima della decodifica, orientamento
-  EXIF, riduzione alla dimensione richiesta dal proiettore, ricodifica senza metadati.
+- Immagini PNG/JPEG/WebP (Android, `AndroidImageDecoder`), in quest'ordine:
+  1. dimensioni dichiarate lette dai byte del contenitore (`ImageHeader`), senza decodificare:
+     byte ≤ 12 MiB, lato ≤ 16 384 px, ≤ 40 megapixel, altrimenti `FAILED` con il motivo;
+  2. completezza: PNG deve terminare con IEND, JPEG con EOI, WebP con la lunghezza RIFF
+     (Android altrimenti decodifica in silenzio un JPEG troncato);
+  3. controllo con `inJustDecodeBounds` che le dimensioni coincidano con l'intestazione;
+  4. decodifica con `inSampleSize` potenza di due (mai più grande del necessario), orientamento
+     EXIF 1-8 letto da `ImageExif`, trasparenza appiattita su bianco, riduzione del lato lungo a
+     1024 px (`ImageLimits.targetSide`) mantenendo le proporzioni, mai ingrandita;
+  5. copia normalizzata RGB scritta come `prepared.png` (PNG senza metadati, scrittura atomica
+     `.partial` poi rename) nello store del proprietario; l'originale resta com'è.
+  `READY` solo dopo il successo; `width`/`height` della copia compaiono in `GET /api/attachments/{id}`.
+  Finché il modello non dichiara visione l'allegato è `READY` ma `usable: false` con il motivo.
+  Sul server host senza decoder (`TextOnlyPreparer`) le immagini diventano `FAILED`.
+  I limiti sono in `AttachmentLimits.image`; non ancora configurabili da UI.
 
 ## Limiti iniziali (configurabili dal master in seguito)
 

@@ -359,3 +359,4 @@ nodellm.core.ContextChoiceChecksKt
 nodellm.gateway.ContextChoiceRouteChecksKt
 nodellm.gateway.ApiEnglishChecksKt
 nodellm.gateway.McpSessionExpiryChecksKt
+nodellm.gateway.ImageChecksKt

@@ -10,12 +10,15 @@ private val SHA256_HEX = Regex("[0-9a-f]{64}")
 data class AttachmentLimits(val fileBytes: Long = 16L shl 20, val userBytes: Long = 64L shl 20, val userFiles: Int = 64,
                             val chunkBytes: Int = AttachmentRoutes.RAW_CHUNK_BYTES, val characters: Int = 400_000, val pages: Int = 200,
                             /** An upload declared but not completed within this time is deleted and stops counting. */
-                            val uploadMillis: Long = 60L * 60_000)
+                            val uploadMillis: Long = 60L * 60_000,
+                            val image: ImageLimits = ImageLimits())
 
 data class AttachmentMeta(val id: String, val name: String, val bytes: Long, val received: Long = 0, val sha256: String? = null,
                           val state: String = "UPLOADING", val kind: String? = null,
                           val mime: String? = null, val pages: Int? = null, val characters: Int? = null,
-                          val usable: Boolean = false, val reason: String? = null, val createdAt: Long = System.currentTimeMillis())
+                          val usable: Boolean = false, val reason: String? = null, val createdAt: Long = System.currentTimeMillis(),
+                          /** Prepared image size after EXIF orientation and downscale; null for documents. */
+                          val width: Int? = null, val height: Int? = null)
 
 enum class AttachmentQuotaReason { FILE_SIZE, STORAGE }
 class AttachmentQuota(message: String, val reason: AttachmentQuotaReason = AttachmentQuotaReason.STORAGE) : IllegalStateException(message)
@@ -33,6 +36,15 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
     private fun folder(user: String, id: String): File { UUID.fromString(id); return user(user).resolve(id) }
     fun original(user: String, id: String) = folder(user, id).resolve("original.bin")
     fun prepared(user: String, id: String) = folder(user, id).resolve("prepared.txt")
+    /** Normalized RGB PNG of a prepared image; the preparer writes [preparedImagePartial], then [commitImage] publishes it. */
+    fun preparedImage(user: String, id: String) = folder(user, id).resolve("prepared.png")
+    fun preparedImagePartial(user: String, id: String) = folder(user, id).resolve("prepared.png.partial")
+
+    @Synchronized fun commitImage(user: String, id: String) {
+        val meta = get(user, id) ?: throw NoSuchElementException("Attachment was deleted during preparation")
+        check(meta.state == "PREPARING") { "Preparation is not active" }
+        check(preparedImagePartial(user, id).renameTo(preparedImage(user, id))) { "Could not save the prepared image." }
+    }
 
     @Synchronized fun get(user: String, id: String): AttachmentMeta? = runCatching { folder(user, id) }.getOrNull()
         ?.resolve("meta.json")?.takeIf { it.isFile }?.let { gson.fromJson(it.readText(), AttachmentMeta::class.java) }

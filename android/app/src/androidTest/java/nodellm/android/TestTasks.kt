@@ -9,7 +9,7 @@ import android.os.Bundle
  * files/bench/<name>.json and finishes the instrumentation; without "task" the caller uses the smoke path.
  */
 object TestTasks {
-    val names = setOf("bench", "download", "tuning", "device", "verify", "chat", "slider", "poolrace", "knobs")
+    val names = setOf("bench", "download", "tuning", "device", "verify", "chat", "slider", "poolrace", "knobs", "vision", "imagepreparer")
 
     fun run(instrumentation: Instrumentation, arguments: Bundle) {
         val task = arguments.getString("task") ?: error("Missing task argument")
@@ -27,6 +27,8 @@ object TestTasks {
                 "slider" -> SliderLoadTask.run(instrumentation, arguments)
                 "poolrace" -> PoolRaceTask.run(instrumentation, arguments)
                 "knobs" -> KnobsTask.run(instrumentation, arguments)
+                "vision" -> VisionTask.run(instrumentation, arguments)
+                "imagepreparer" -> ImagePreparerTask.run(instrumentation)
                 else -> error("Unknown task $task; expected one of $names")
             }
             report["passed"] = true
