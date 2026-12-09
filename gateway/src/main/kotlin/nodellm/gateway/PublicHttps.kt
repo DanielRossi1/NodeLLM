@@ -15,7 +15,9 @@ import javax.net.ssl.SSLSocketFactory
 class PublicHttps {
     data class Response(val url: String,val status: Int,val headers: Map<String,String>,val body: ByteArray)
     /** With [follow] false a redirect is returned as is, so a caller that owns the page address can navigate each hop itself. */
-    fun get(url: String,cancelled: ()->Boolean = {false},follow: Boolean = true): Response {
+    fun get(url: String,cancelled: ()->Boolean = {false},follow: Boolean = true,headers: Map<String,String> = emptyMap()): Response {
+        require(headers.all { (name,value) -> name.matches(Regex("[A-Za-z0-9-]{1,64}")) && value.length<=2048 && value.none { it<' ' } }) { "Invalid request header" }
+        val extra=headers.entries.joinToString("") { "${it.key}: ${it.value}\r\n" }
         var current=url
         val deadline=System.nanoTime()+20_000_000_000L
         repeat(4) {
@@ -30,7 +32,7 @@ class PublicHttps {
                     socket.sslParameters=socket.sslParameters.apply { endpointIdentificationAlgorithm="HTTPS";if(!host.contains(':')&&!host.matches(Regex("[0-9.]+")))serverNames=listOf(SNIHostName(host)) }
                     socket.startHandshake()
                     val target=(uri.rawPath?.ifEmpty { "/" } ?: "/")+(uri.rawQuery?.let { "?$it" } ?: "")
-                    socket.outputStream.write(("GET $target HTTP/1.1\r\nHost: $host\r\nUser-Agent: NodeLLM/0.1\r\nAccept: text/html,application/xhtml+xml,text/plain,application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n").toByteArray(Charsets.US_ASCII));socket.outputStream.flush()
+                    socket.outputStream.write(("GET $target HTTP/1.1\r\nHost: $host\r\nUser-Agent: NodeLLM/0.1\r\nAccept: text/html,application/xhtml+xml,text/plain,application/json\r\nAccept-Encoding: identity\r\n${extra}Connection: close\r\n\r\n").toByteArray(Charsets.US_ASCII));socket.outputStream.flush()
                     read(socket.inputStream,current) { cancelled() || System.nanoTime()>=deadline }
                 }
             } finally { raw.close() }

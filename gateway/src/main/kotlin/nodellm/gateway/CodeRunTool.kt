@@ -81,7 +81,7 @@ object CodeRunTool {
             "language" to language,
             "path".takeIf { inWork }?.let { "path" to "Project file path exactly as listed in the project files. Never send code with it; language is optional." },
             "stdin" to "Leave empty: no language reads standard input yet.")
-        return ModelTool(NAME, description, "code", "Source code, at most 32 KiB. Pass it with language, not with path.", more,
+        return ModelTool(NAME, description, "code", "Source code, at most ${sourceLimits()}. Pass it with language, not with path.", more,
             optional = if (inWork) setOf("code", "language", "path", "stdin") else setOf("stdin"))
     }
 
@@ -92,6 +92,17 @@ object CodeRunTool {
     fun definitions(): List<ToolDefinition> {
         val reason = if (SandboxLanguages.available().isEmpty()) "No sandbox language is turned on" else "Available"
         return listOf(ToolDefinition(NAME, "Code execution", SandboxLanguages.available().isNotEmpty(), reason))
+    }
+
+    /** The real per-language source limits: one figure when they agree, otherwise one per language. */
+    internal fun sourceLimits(): String {
+        val limits = SandboxLanguages.available().associate { it.id to it.limits.sourceBytes }
+        fun size(bytes: Int) = if (bytes % 1024 == 0) "${bytes / 1024} KiB" else "$bytes bytes"
+        return when (limits.values.toSet().size) {
+            0 -> "the limit of the language"
+            1 -> size(limits.values.first())
+            else -> limits.entries.joinToString(", ") { "${size(it.value)} for ${it.key}" }
+        }
     }
 
     fun listing(): String = SandboxLanguages.available().joinToString(", ") { it.id }.ifEmpty { "none" }

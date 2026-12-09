@@ -3,6 +3,7 @@ package nodellm.gateway
 import nodellm.core.Identity
 import nodellm.core.ModelTool
 import nodellm.core.SkillRegistryInvalid
+private val SKILL_NAME = Regex("[a-z][a-z0-9-]{0,47}")
 
 /**
  * Skills shipped with the node (`node-skills/skills`), and each user's own copies of them. Only a short index enters the
@@ -14,7 +15,7 @@ class BuiltinSkills(private val learned: ModelSkills? = null, private val overri
     data class Skill(val name: String, val description: String, val body: String, val owner: String? = null)
 
     private val indexNames: List<String> by lazy {
-        (read("skills/index.txt") ?: "").lines().map { it.trim() }.filter { it.matches(Regex("[a-z][a-z0-9-]{0,47}")) }
+        (read("skills/index.txt") ?: "").lines().map { it.trim() }.filter { it.matches(SKILL_NAME) }
     }
     /** The packaged guides as shipped. Users see their own copies through [packaged]. */
     val skills: List<Skill> by lazy { indexNames.take(LISTED).mapNotNull { name -> read("skills/$name.md")?.let { parse(name, it) } } }

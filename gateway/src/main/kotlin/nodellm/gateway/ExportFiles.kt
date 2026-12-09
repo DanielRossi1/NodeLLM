@@ -1,6 +1,7 @@
 package nodellm.gateway
 
 import com.google.gson.JsonObject
+private val UNSAFE_NAME = Regex("[^\\p{L}\\p{N} _-]+")
 
 /**
  * A file the page made for the user to keep (a chart as PNG, an HTML block): validated before the phone saves it with
@@ -26,7 +27,7 @@ object ExportFiles {
     }
     /** Plain name with the type's extension: no path separators, control characters or leading dots. */
     fun name(raw: String, extension: String): String {
-        val stem = raw.substringBeforeLast('.').replace(Regex("[^\\p{L}\\p{N} _-]+"), "").trim().take(80).ifBlank { "nodellm" }
+        val stem = raw.substringBeforeLast('.').replace(UNSAFE_NAME, "").trim().take(80).ifBlank { "nodellm" }
         return "$stem.$extension"
     }
     private val PNG = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A)

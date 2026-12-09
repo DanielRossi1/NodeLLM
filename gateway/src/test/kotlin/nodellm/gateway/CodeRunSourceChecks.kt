@@ -62,5 +62,10 @@ fun main() {
     check(runCatching { broker.submit(alice, tool, sameText) }.isSuccess) { "broker admits the file run with its own text" }
     check("exactly one" in refused { broker.submit(alice, tool, differs) }) { "broker refuses different code with a path" }
     broker.close()
+    // Regression: the advertised source size was a fixed "32 KiB"; it now comes from the real per-language limits.
+    val advertised = CodeRunTool.schema().argumentDescription
+    val real = SandboxLanguages.available().map { it.limits.sourceBytes }.toSet()
+    check(real.size != 1 || advertised.contains("at most ${real.first() / 1024} KiB")) { "advertised limit must match the real one: $advertised" }
+    check(real.size == 1 || SandboxLanguages.available().all { advertised.contains("for ${it.id}") }) { "limits differ per language: $advertised" }
     println("Code run from project files passed: path run, unknown path, language agreement, exactly one of code or path, chat refusal")
 }

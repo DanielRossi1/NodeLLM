@@ -5,6 +5,9 @@ import com.google.gson.JsonObject
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
+private val SNAPSHOT = Regex("[a-f0-9]{64}")
+
+private val MARKS = Regex("\\p{M}")
 
 internal class ChatSearchChanged : RuntimeException()
 
@@ -26,7 +29,7 @@ internal class ChatSearch(private val storage: UserWorkspace) {
         val snapshot=stamp(chats);var index=0;var row=0
         if(cursor!=null) {
             val fields=JsonFields(cursor.toString().toByteArray(),setOf("snapshot","index","row"))
-            require(fields.string("snapshot",64).matches(Regex("[a-f0-9]{64}")))
+            require(fields.string("snapshot",64).matches(SNAPSHOT))
             if(fields.string("snapshot",64)!=snapshot)throw ChatSearchChanged()
             index=fields.int("index");row=fields.int("row")
             require(index in 0..chats.size && row in 0..2048 && (index<chats.size || row==0))
@@ -53,5 +56,5 @@ internal class ChatSearch(private val storage: UserWorkspace) {
         return mapOf("matches" to matches,"next" to next,"scannedChats" to index,"totalChats" to chats.size)
     }
     private fun fold(value: String)=Normalizer.normalize(value,Normalizer.Form.NFKD)
-        .replace(Regex("\\p{M}"),"").lowercase(Locale.ROOT).trim()
+        .replace(MARKS,"").lowercase(Locale.ROOT).trim()
 }

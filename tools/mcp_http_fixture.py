@@ -31,6 +31,7 @@ class Handler(BaseHTTPRequestHandler):
         if method == 'notifications/initialized': return self.reply(202,None)
         if method not in ['tools/list','tools/call']: return self.reply(400,{})
         if count > 32: return self.reply(508,{'error':'Fixture safety ceiling'})
+        if mode == 'expired-session' and count == 1: return self.reply(404,{'error':'Session expired'})
         if mode == 'redirect':
             self.send_response(307);self.send_header('Location','/must-not-follow')
             self.send_header('Content-Length','0');self.end_headers();return
@@ -53,6 +54,12 @@ class Handler(BaseHTTPRequestHandler):
             except (BrokenPipeError,ConnectionResetError): pass
             return
         return self.reply(200,message)
+
+    def do_DELETE(self):
+        with LOCK:
+            key = (self.path.strip('/'),'DELETE'); COUNTS[key] = COUNTS.get(key,0)+1
+        if self.headers.get('Authorization') != 'Bearer '+TOKEN: return self.reply(401,{})
+        return self.reply(200 if self.headers.get('Mcp-Session-Id') == SESSION else 404,None)
 
     def reply(self,status,data,session=False):
         payload = b'' if data is None else data if isinstance(data,bytes) else json.dumps(data).encode()

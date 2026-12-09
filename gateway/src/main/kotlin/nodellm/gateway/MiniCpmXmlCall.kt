@@ -9,6 +9,7 @@ import org.w3c.dom.Node
 import org.xml.sax.InputSource
 import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
+private val TOOL_NAME = Regex("[a-z][a-z0-9_.]{0,63}")
 
 /** The strict XML reading of one MiniCPM call region (a single `<function name=…>` with its `<param>` values). */
 internal object MiniCpmXmlCall {
@@ -50,7 +51,7 @@ internal object MiniCpmXmlCall {
             if (function.tagName != "function" || function.attributes.length != 1 || !function.hasAttribute("name"))
                 throw ToolProtocolError("Invalid function name or attributes")
             val name = function.getAttribute("name")
-            if (!name.matches(Regex("[a-z][a-z0-9_.]{0,63}"))) throw ToolProtocolError("Invalid tool name")
+            if (!name.matches(TOOL_NAME)) throw ToolProtocolError("Invalid tool name")
             val parameters = elements(function)
             // A complete call with no arguments is valid: the schema gate still refuses a tool that needs some (Work listing takes none).
             if (parameters.size > 4) throw ToolProtocolError("At most four string arguments are allowed")

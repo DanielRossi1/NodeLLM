@@ -30,6 +30,7 @@ object GpuSelfTestVerdict {
         val failure = when {
             raw.cpu.error != null -> "the CPU reference run failed (${raw.cpu.error})"
             raw.gpu.error != null -> "the GPU run failed (${raw.gpu.error})"
+            raw.decodeTokens <= 0 -> "the GPU decode produced no tokens to compare"
             !raw.firstTopMatch -> "the first token differs between CPU and GPU"
             raw.maxLogitDiff > MAX_LOGIT_DIFF -> "first-step logits differ by %.2f (limit %.1f)".format(raw.maxLogitDiff, MAX_LOGIT_DIFF)
             raw.agreeingTokens < Math.ceil(raw.decodeTokens * MIN_AGREEMENT) -> "only ${raw.agreeingTokens} of ${raw.decodeTokens} greedy tokens agree"

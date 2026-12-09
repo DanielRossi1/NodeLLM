@@ -1,4 +1,5 @@
 package nodellm.gateway
+private val SENTENCE_BREAK = Regex("(?<=[.!?])\\s+|\\n+")
 
 /** A successful tool result of this run, kept for the claim check: the tool, the paths it named (source and target for a move),
  *  its order among the run's progress events and, for a code run, the tail of its output. */
@@ -71,7 +72,7 @@ internal object ConversationEvidence {
     fun countProblems(progress: RunProgress, text: String): List<String> {
         val output = actions(progress).lastOrNull { it.tool in WorkKind.TESTS.tools }?.output.orEmpty()
         val executed = executedCount(output) ?: return emptyList()
-        return text.split(Regex("(?<=[.!?])\\s+|\\n+")).filterNot(ClaimTestLexicon::claimsPassed).flatMap { sentence ->
+        return text.split(SENTENCE_BREAK).filterNot(ClaimTestLexicon::claimsPassed).flatMap { sentence ->
             STATED_COUNT.findAll(sentence).map { it.groupValues[1].toInt() }.filter { it != executed }.map { stated ->
                 "Not verified: the answer states $stated tests, but the last run executed $executed." }
         }.distinct()

@@ -31,7 +31,7 @@ android {
         targetSdk = 35
         // The CI sign step reads this literal; -Pnodellm.versionName / -Pnodellm.versionCode override it below.
         versionCode = providers.gradleProperty("nodellm.versionCode").map { it.toInt() }.getOrElse(1)
-        versionName = "1.0.0"
+        versionName = "1.1.0"
         testInstrumentationRunner = providers.gradleProperty("nodellm.testRunner")
             .getOrElse("nodellm.android.SmokeInstrumentation")
         ndk { abiFilters += listOf("arm64-v8a") }

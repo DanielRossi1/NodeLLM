@@ -28,8 +28,8 @@ int main(int argc,char **argv) {
     test("print(6*7)\nprint('è 🚀')",0,"42\nè 🚀");
     test("print([i*i for i in range(4)])",0,"[0, 1, 4, 9]");
     test("import os",1,"ImportError");test("open('/etc/passwd')",1,"File access is not available");
-    test("while True: pass",1,"Tempo massimo");
-    test("try:\n while True: pass\nexcept BaseException:\n while True: pass",1,"Tempo massimo");
+    test("while True: pass",1,"time limit exceeded");
+    test("try:\n while True: pass\nexcept BaseException:\n while True: pass",1,"time limit exceeded");
     test("a=bytearray(40*1024*1024)",1,"MemoryError");
     test("for i in range(10000): print('x'*100)",1,"Output");
     test("saved=237",0,"");test("print(saved)",1,"NameError");
@@ -40,7 +40,7 @@ int main(int argc,char **argv) {
     test("print('a')\nraise SystemExit(1)",1,"a\n");
     test("import time",1,"ImportError");test("import socket",1,"ImportError");test("import sys",1,"ImportError");
     test("def f():\n raise ValueError('boom')\nf()",1,"ValueError: boom");
-    test("import re\nre.match('(a+)+$', 'a'*28+'!')",1,"Tempo massimo");
+    test("import re\nre.match('(a+)+$', 'a'*28+'!')",1,"time limit exceeded");
     project("tests/test_somma.py","import utils\nprint(utils.somma(2,3))",0,"5\n","utils.py","def somma(a,b):\n    return a+b\n",NULL);
     project("tests/test_x.py","import helper\nprint(helper.V)",0,"4\n","tests/helper.py","V=4\n",NULL);
     project("main.py","import pkg.sub\nfrom pkg.sub import Y\nimport pkg\nprint(pkg.X, pkg.sub.Y, Y)",0,"7 8 8\n","pkg/__init__.py","X=7\n","pkg/sub.py","Y=8\n",NULL);
@@ -79,7 +79,7 @@ int main(int argc,char **argv) {
     project("main.py","import sibling\n",1,"ImportError","other/sibling.py","V=1\n",NULL);
     project("main.py","import math\nprint(math.sqrt(9))",0,"3.0\n",NULL);
     /* An abort inside a project import leaves no stale jump callbacks for the next run (it used to hang on the next exception). */
-    project("main.py","from helper import V\n",1,"Tempo massimo","helper.py","while True:\n    pass\n",NULL);
+    project("main.py","from helper import V\n",1,"time limit exceeded","helper.py","while True:\n    pass\n",NULL);
     project("main.py","from helper import V\n",1,"ValueError: x","helper.py","raise ValueError('x')\n",NULL);
     project("tests/test_after_abort.py","import unittest\ntry:\n    import broken\nexcept ValueError:\n    print('caught')\nclass TestAfter(unittest.TestCase):\n    def test_ok(self):\n        self.assertTrue(True)\n",0,"caught\nPASSED TestAfter.test_ok\n1 passed, 0 failed\n","broken.py","raise ValueError('bad')\n",NULL);
     /* unittest in the entry, in a project module loaded first, via `from unittest import`, at the root, and in another frame file. */

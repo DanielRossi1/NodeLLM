@@ -33,3 +33,6 @@ docs/upstream/
 vault/
 __pycache__/
 *.pyc
+
+# Note di revisione locali
+BUG-HUNTING.txt

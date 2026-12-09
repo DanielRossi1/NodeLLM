@@ -5,6 +5,7 @@ import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import kotlin.math.ln
+private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 
 /**
  * Per-user document library: a private copy of each added document's extracted text (independent of chats and
@@ -69,7 +70,7 @@ class KnowledgeBase(private val root: File?, private val attachments: Attachment
         }.sortedByDescending { it.score }.take(limit)
     }
 
-    private fun words(value: String) = ChatSearchTool.fold(value).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
+    private fun words(value: String) = ChatSearchTool.fold(value).split(NON_WORD).filter { it.length >= 2 }
     private fun atomic(target: File, bytes: ByteArray) {
         check(target.parentFile.isDirectory || target.parentFile.mkdirs())
         val partial = File(target.parentFile, "${target.name}.partial")

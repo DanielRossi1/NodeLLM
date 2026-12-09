@@ -8,10 +8,10 @@ import java.io.InputStream
 fun main() {
     // Paging: a repeated cursor stops, endless distinct cursors fail at the page limit, tools are capped at 256.
     var calls = 0
-    check(McpClient.pages { calls++; JsonParser.parseString("""{"tools":[],"nextCursor":"same"}""").asJsonObject }.isEmpty() && calls == 2) { "repeated cursor: $calls pages" }
-    calls = 0; check(runCatching { McpClient.pages { calls++; JsonParser.parseString("""{"tools":[],"nextCursor":"c$calls"}""").asJsonObject } }.isFailure && calls == 32)
+    check(McpToolPages.list { calls++; JsonParser.parseString("""{"tools":[],"nextCursor":"same"}""").asJsonObject }.isEmpty() && calls == 2) { "repeated cursor: $calls pages" }
+    calls = 0; check(runCatching { McpToolPages.list { calls++; JsonParser.parseString("""{"tools":[],"nextCursor":"c$calls"}""").asJsonObject } }.isFailure && calls == 32)
     val many = (1..300).joinToString(",") { """{"name":"t$it"}""" }
-    check(McpClient.pages { JsonParser.parseString("""{"tools":[$many]}""").asJsonObject }.size == 256)
+    check(McpToolPages.list { JsonParser.parseString("""{"tools":[$many]}""").asJsonObject }.size == 256)
 
     // SSE: the reply is returned as soon as it arrives, past notifications and other ids; the stream may stay open.
     val events = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/progress\"}\n\n" +

@@ -2,6 +2,7 @@ package nodellm.gateway
 
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
+private val INTEGER_LITERAL = Regex("-?(0|[1-9][0-9]*)")
 
 /** Scalar `enum`/`const` values as exact JSON text, each checked against the sibling `type` (or any listed type). */
 object SchemaEnum {
@@ -26,7 +27,7 @@ object SchemaEnum {
         "boolean" -> item.isJsonPrimitive && item.asJsonPrimitive.isBoolean
         "null" -> item.isJsonNull
         "number" -> item.isJsonPrimitive && item.asJsonPrimitive.isNumber
-        "integer" -> item.isJsonPrimitive && item.asJsonPrimitive.isNumber && Regex("-?(0|[1-9][0-9]*)").matches(item.asString)
+        "integer" -> item.isJsonPrimitive && item.asJsonPrimitive.isNumber && INTEGER_LITERAL.matches(item.asString)
         else -> false
     }
 }

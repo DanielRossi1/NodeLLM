@@ -5,6 +5,11 @@ import nodellm.core.Identity
 import nodellm.core.ModelTool
 import java.text.Normalizer
 import java.util.Locale
+private val MARKS = Regex("\\p{M}")
+
+private val WHITESPACE = Regex("\\s+")
+
+private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 
 /**
  * search_conversation: lexical search in the archive of the current chat (bound by the server, owner-checked),
@@ -24,7 +29,7 @@ class ChatSearchTool(private val workspace: UserWorkspace) : NodeTool {
 
     override fun execute(identity: Identity, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution {
         validate(arguments)
-        val terms = fold(arguments.getValue("query")).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }.distinct().take(12)
+        val terms = fold(arguments.getValue("query")).split(NON_WORD).filter { it.length >= 2 }.distinct().take(12)
         require(terms.isNotEmpty()) { "Use at least one word of two or more letters" }
         val hits = ChatArchiveMessages.read(workspace, identity.userId, arguments.getValue("chat"), cancelled).mapIndexedNotNull { index, message ->
             val text = message.get("text")?.takeIf { it.isJsonPrimitive }?.asString ?: return@mapIndexedNotNull null
@@ -36,7 +41,7 @@ class ChatSearchTool(private val workspace: UserWorkspace) : NodeTool {
         for ((index, message, _) in hits.sortedBy { it.first }) {
             val text = message.get("text").asString; val folded = fold(text)
             val at = terms.map { folded.indexOf(it) }.filter { it >= 0 }.minOrNull()?.let { originalIndex(text, it) } ?: 0
-            val excerpt = text.substring(maxOf(0, at - 160), minOf(text.length, at + 340)).replace(Regex("\\s+"), " ").trim()
+            val excerpt = text.substring(maxOf(0, at - 160), minOf(text.length, at + 340)).replace(WHITESPACE, " ").trim()
             val line = "\n#${index + 1} ${message.get("type")?.asString ?: "message"}: ${if (at > 160) "…" else ""}$excerpt${if (at + 340 < text.length) "…" else ""}\n"
             if (output.length + line.length > ToolText.MODEL_CHARACTERS - 200) break
             output.append(line)
@@ -48,7 +53,7 @@ class ChatSearchTool(private val workspace: UserWorkspace) : NodeTool {
         const val NAME = "chat.search"
         private const val MAX_RESULTS = 6
         private fun count(text: String, term: String): Int { var at = text.indexOf(term); var n = 0; while (at >= 0 && n < 50) { n++; at = text.indexOf(term, at + term.length) }; return n }
-        internal fun fold(value: String) = Normalizer.normalize(value, Normalizer.Form.NFKD).replace(Regex("\\p{M}"), "").lowercase(Locale.ROOT)
+        internal fun fold(value: String) = Normalizer.normalize(value, Normalizer.Form.NFKD).replace(MARKS, "").lowercase(Locale.ROOT)
 
         /** Maps a folded UTF-16 position to the original code point that produced it. */
         internal fun originalIndex(text: String, foldedIndex: Int): Int {

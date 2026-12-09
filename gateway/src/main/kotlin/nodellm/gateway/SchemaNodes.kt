@@ -4,6 +4,7 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+private val DEF_NAME = Regex("[A-Za-z0-9_-]{1,64}")
 
 /** Compiles one schema node to a rule name. Object and array shapes live in [SchemaContainers]. */
 class SchemaNodes(private val rules: SchemaRules) {
@@ -85,7 +86,7 @@ class SchemaNodes(private val rules: SchemaRules) {
     private fun reference(schema: JsonObject, value: JsonElement, depth: Int): String {
         SchemaKeywords.siblingsWithin(schema, "\$ref", emptySet())
         val pointer = string(value, "\$ref")
-        val name = pointer.removePrefix("#/\$defs/").takeIf { pointer.startsWith("#/\$defs/") && Regex("[A-Za-z0-9_-]{1,64}").matches(it) }
+        val name = pointer.removePrefix("#/\$defs/").takeIf { pointer.startsWith("#/\$defs/") && DEF_NAME.matches(it) }
             ?: throw SchemaError("UNSUPPORTED_SCHEMA", "Only local \"#/\$defs/<name>\" references are supported.")
         if (rules.definitions.containsKey(name)) return rules.definitions[name]
             ?: throw SchemaError("UNSUPPORTED_SCHEMA", "Recursive \"\$ref\" is not supported.")

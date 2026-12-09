@@ -92447,8 +92447,8 @@ static int vdbeRecordCompareInt(
     ** so that the final results is also negative.  All modern C
     ** compilers work this way as long as the LHS is a signed integer
     ** (which is why the unsigned result from sqlite3Get8byte() is cast
-    ** into i64), but it is not defined by the C standards, or so Claude
-    ** tells me.  That the correct result is obtained is verified by the
+    ** into i64), but it is not defined by the C standards.
+    ** That the correct result is obtained is verified by the
     ** following assert() and testcase() macros:
     */
     assert( 0<=(i64)sqlite3Get8byte(aKey) || lhs<0 );

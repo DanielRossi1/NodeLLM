@@ -9,7 +9,8 @@ import java.net.SocketTimeoutException
  * counted), released when serve() returns. Checked before and after every read, so a blocking read cannot extend it.
  */
 class RequestDeadline(private val millis: Long = ConnectionLimits.REQUEST_READ_MILLIS,
-                      private val clock: () -> Long = System::currentTimeMillis) {
+                      /** Monotonic milliseconds, so NTP or manual clock changes cannot reopen or cut a request's budget. */
+                      private val clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private var armedAt = NOT_ARMED
 
     fun arm() { if (armedAt == NOT_ARMED) armedAt = clock() }
@@ -23,10 +24,8 @@ class RequestDeadline(private val millis: Long = ConnectionLimits.REQUEST_READ_M
 
 /** Wraps the socket input so NanoHTTPD's reads obey [deadline]; I/O failures lose their message (no paths leak). */
 class DeadlineInput(private val input: InputStream, val deadline: RequestDeadline = RequestDeadline()) : InputStream() {
-    override fun read(): Int {
-        val single = ByteArray(1)
-        return if (read(single, 0, 1) < 0) -1 else single[0].toInt() and 0xff
-    }
+    private val single = ByteArray(1) // One connection reads from one thread, so the buffer is reused.
+    override fun read(): Int = if (read(single, 0, 1) < 0) -1 else single[0].toInt() and 0xff
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         deadline.check()
         val count = try { input.read(buffer, offset, length) }

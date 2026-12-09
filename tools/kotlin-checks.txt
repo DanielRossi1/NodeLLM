@@ -356,3 +356,5 @@ nodellm.gateway.HtmlPreambleChecksKt
 nodellm.core.PlannerScopeChecksKt
 nodellm.core.ContextChoiceChecksKt
 nodellm.gateway.ContextChoiceRouteChecksKt
+nodellm.gateway.ApiEnglishChecksKt
+nodellm.gateway.McpSessionExpiryChecksKt

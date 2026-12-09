@@ -33,15 +33,15 @@ static void __attribute__((noreturn)) abort_execution(const char *reason) {
     longjmp(state.escape,1); // Timeout/output limits cannot be caught by Python code.
 }
 void nodellm_python_check(void) {
-    if (state.active && milliseconds()>=state.deadline) abort_execution("Tempo massimo Python superato");
+    if (state.active && milliseconds()>=state.deadline) abort_execution("Python time limit exceeded");
 }
 void mp_hal_stdout_tx_strn_cooked(const char *text,size_t length) {
     if (!state.active) return;
-    if (length>state.limit-state.size) abort_execution("Output Python oltre il limite");
+    if (length>state.limit-state.size) abort_execution("Output limit exceeded (Python)");
     memcpy(state.output+state.size,text,length);state.size+=length;
 }
 void gc_collect(void) { gc_collect_start();nodellm_python_modules_mark();gc_helper_collect_regs_and_stack();gc_collect_end(); }
-void nlr_jump_fail(void *value) { (void)value;abort_execution("Errore interno Python"); }
+void nlr_jump_fail(void *value) { (void)value;abort_execution("Internal Python error"); }
 // MICROPY_PY_IO is enabled only for in-memory io.StringIO/BytesIO (json needs them); io.open is denied.
 mp_obj_t mp_builtin_open(size_t n_args,const mp_obj_t *args,mp_map_t *kwargs) { (void)n_args;(void)args;(void)kwargs;mp_raise_msg(&mp_type_OSError,MP_ERROR_TEXT("File access is not available in the sandbox")); }
 MP_DEFINE_CONST_FUN_OBJ_KW(mp_builtin_open_obj,1,mp_builtin_open);

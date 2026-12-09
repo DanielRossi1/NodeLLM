@@ -9,6 +9,8 @@ fun main() {
     check(PublicHttps.publicAddress(InetAddress.getByName("2606:4700:4700::1111")))
     for(url in listOf("file:///etc/passwd","http://example.com","https://user:password@example.com","https://example.com:8080/","https://example.com/\r\nx","https://example.com/\\foo"))check(runCatching { PublicHttps.validate(url) }.isFailure)
     check(PublicHttps.validate("https://example.com/page#section").host=="example.com")
+    for(bad in listOf("X\r\nInjected: 1","Bad Name"))check(runCatching { PublicHttps().get("https://example.com/",headers=mapOf(bad to "v")) }.exceptionOrNull() is IllegalArgumentException) { bad }
+    check(runCatching { PublicHttps().get("https://example.com/",headers=mapOf("X-Key" to "a\r\nb")) }.exceptionOrNull() is IllegalArgumentException)
     fun read(value: String,cancelled: ()->Boolean={false})=PublicHttps.read(ByteArrayInputStream(value.toByteArray()),"https://example.com",cancelled)
     check(read("HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello").body.toString(Charsets.UTF_8)=="hello")
     check(read("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n").body.toString(Charsets.UTF_8)=="hello")

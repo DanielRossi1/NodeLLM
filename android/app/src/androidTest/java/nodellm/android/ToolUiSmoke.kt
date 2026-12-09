@@ -6,7 +6,7 @@ object ToolUiSmoke {
         evaluate("document.querySelector('#composer-plus').click()")
         waitFor("!document.querySelector('#composer-menu').hidden && !document.querySelector('#chat-effort').disabled")
         check(evaluate("Array.from(document.querySelectorAll('.chat-tool-options button')).map(x=>x.dataset.tool).join(',')") ==
-            "\"web.search,deep.research,code.run,web.images,mcp.call\"")
+            "\"web.search,deep.research,code.run,web.images,mcp.call,browser.open\"")
         check(evaluate("document.querySelector('#chat-effort').max === '3' && document.querySelector('#chat-approvals').max === '2'") == "true")
         val profile = probe.json("/api/profile")
         val efforts = listOf("auto","low","medium","high")

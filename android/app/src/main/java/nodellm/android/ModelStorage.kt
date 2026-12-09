@@ -6,6 +6,7 @@ import nodellm.core.KvFormatFilter
 import nodellm.core.LoadPlanner
 import nodellm.core.ModelDescriptor
 import java.io.File
+private val MODEL_FILE = Regex("model-[a-f0-9-]+\\.gguf")
 
 class ModelStorage(internal val node: NodeRuntime) {
     internal val directory = File(node.context.filesDir, "models")
@@ -14,7 +15,7 @@ class ModelStorage(internal val node: NodeRuntime) {
     private val selection = ModelSelection(node)
     /** Unconfigured models size context and output from free RAM; the stored numbers only seed the editor. */
     fun fallbackPreset() = nodellm.core.ModelPreset(node.contextSize,node.threads,
-        node.preferences.getString("system-prompt", NativeBackend.DEFAULT_SYSTEM_PROMPT)!!,
+        node.preferences.getString("system-prompt", null) ?: NativeBackend.DEFAULT_SYSTEM_PROMPT,
         nodellm.core.SamplingSettings(maximumTokens=minOf(512,node.contextSize-1)),automatic=true,automaticThreads=node.preferences.getInt("threads",-1) < 0)
     /** Effective decode/prompt thread counts for model [id]: automatic presets use the stored tuning result when one matches this device. */
     fun threadsOf(id: String, preset: nodellm.core.ModelPreset): nodellm.core.ThreadSettings = (if (preset.automaticThreads) node.tuning.tunedThreads(id) else null)
@@ -92,7 +93,7 @@ class ModelStorage(internal val node: NodeRuntime) {
     fun restore(): Boolean {
         val file = currentFile() ?: return false
         if (!file.isFile) return false
-        val name = node.preferences.getString("model-name", file.name)!!
+        val name = node.preferences.getString("model-name", null) ?: file.name
         val entry = registry.byFile(file.name) ?: registry.register(file, name)
         val verdict = interruptedLoadVerdict(file.name, node.loadMarker, node.exitHistory)
         if (verdict?.skipsLoad == true) {
@@ -142,7 +143,7 @@ class ModelStorage(internal val node: NodeRuntime) {
     }
     private fun currentFile(): File? {
         val name = node.preferences.getString("model-file", null) ?: return null
-        require(name.matches(Regex("model-[a-f0-9-]+\\.gguf"))) { "Invalid model path" }
+        require(name.matches(MODEL_FILE)) { "Invalid model path" }
         return File(directory, name)
     }
 }

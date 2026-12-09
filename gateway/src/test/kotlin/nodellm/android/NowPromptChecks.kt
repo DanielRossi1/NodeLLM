@@ -31,7 +31,7 @@ fun main() {
     check(first.second.first().toString(Charsets.UTF_8).contains(ActionGuidance.TEXT)) { "language and no-claim rules are always present" }
     check(ActionGuidance.TEXT.contains("Reply in the user's language") && ActionGuidance.TEXT.contains("a tool call in this turn returned success"))
     val clientNote = NativePrompt("SYSTEM", base.copy(clientInstructions = "Be brief"), now = morning).encode(messages).second.last().toString(Charsets.UTF_8)
-    check(clientNote.startsWith("Istruzioni del client") && clientNote.endsWith("The node's local time is 09:05 (Europe/Rome). ${TurnTail.LANGUAGE}"))
+    check(clientNote.startsWith("Client instructions") && clientNote.endsWith("The node's local time is 09:05 (Europe/Rome). ${TurnTail.LANGUAGE}"))
     // Exact weekday line: English weekday, ISO date and IANA zone, so the model never has to translate a date.
     check(NowContext.systemLine(morning) == "Current date: 2026-11-22 (Sunday), time zone Europe/Rome. The date is the node's local date.")
     // A new chat has other messages but the same system bytes; the prefix stays identical for the owner's KV cache.

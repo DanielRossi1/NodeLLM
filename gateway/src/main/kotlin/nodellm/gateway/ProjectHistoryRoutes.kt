@@ -3,6 +3,7 @@ package nodellm.gateway
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.net.URLDecoder
+private val VERSION = Regex("[0-9]{1,9}")
 
 /**
  * Undo routes for project files, all under the owner lock of the caller's project (see ProjectRoutes):
@@ -51,6 +52,6 @@ internal class ProjectHistoryRoutes(private val catalog: ProjectCatalog) {
     private fun path(query: Map<String, String>): String = (query["path"] ?: throw IllegalArgumentException("Use a path query parameter"))
         .also { require(isProjectPath(it)) { "Use a relative project path without .. or special characters" } }
 
-    private fun number(query: Map<String, String>): Long = query["version"]?.takeIf { it.matches(Regex("[0-9]{1,9}")) }?.toLong()
+    private fun number(query: Map<String, String>): Long = query["version"]?.takeIf { it.matches(VERSION) }?.toLong()
         ?: throw IllegalArgumentException("Use a version query parameter with a version number")
 }

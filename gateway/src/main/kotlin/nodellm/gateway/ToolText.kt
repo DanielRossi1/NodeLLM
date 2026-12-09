@@ -1,4 +1,5 @@
 package nodellm.gateway
+private val OFFSET = Regex("[0-9]{1,7}")
 
 /** Serialized pages fit the orchestrator's delivery limit, including JSON escaping and metadata. */
 object ToolText {
@@ -6,7 +7,7 @@ object ToolText {
     private val gson=ModelJson.gson
     fun offset(arguments: Map<String,String>): Int {
         val value=arguments["offset"] ?: "0"
-        require(value.matches(Regex("[0-9]{1,7}"))) { "Use a decimal character offset, starting at 0" }
+        require(value.matches(OFFSET)) { "Use a decimal character offset, starting at 0" }
         return value.toInt()
     }
     fun page(content: String,offset: Int,total: Int,fields: Map<String,Any> = emptyMap(), limit: Int = MODEL_CHARACTERS): String {

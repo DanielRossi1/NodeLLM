@@ -23,7 +23,7 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
 
     @Synchronized fun add(name: String, url: String, token: String?): Server {
         require(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9 _-]{0,39}"))) { "Name: 1–40 letters, digits, spaces, - or _" }
-        McpClient.validated(url); val servers = list(); require(servers.size < 8) { "At most 8 MCP servers" }
+        McpEndpoint.validated(url); val servers = list(); require(servers.size < 8) { "At most 8 MCP servers" }
         require(servers.none { it.name.equals(name, true) }) { "A server with this name exists" }
         val server = Server(UUID.randomUUID().toString(), name, url.trim(), hasToken = !token.isNullOrBlank())
         if (!token.isNullOrBlank()) vault.save("mcp-${server.id}", token.trim())
@@ -47,7 +47,7 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
     fun tools(id: String, refresh: Boolean = false): List<McpClient.Tool> {
         val server = synchronized(this) { list().find { it.id == id } } ?: throw NoSuchElementException("MCP server unavailable")
         synchronized(this) { cache[id]?.takeIf { !refresh && clock() - it.first < 600_000 }?.let { return it.second } }
-        val tools = client(server.url, if (server.hasToken) vault.read("mcp-$id") else null).tools()
+        val tools = client(server.url, if (server.hasToken) vault.read("mcp-$id") else null).use { it.tools() }
         synchronized(this) { cache[id] = clock() to tools }; return tools
     }
     /** Enabled tools of enabled servers, as "server/tool" with their metadata, for the model's search. */
@@ -57,7 +57,7 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
     fun call(serverName: String, tool: String, arguments: com.google.gson.JsonObject): Pair<String, Boolean> {
         val server = list().find { it.name == serverName && it.enabled } ?: throw IllegalArgumentException("MCP server unavailable: $serverName")
         require(tool !in server.disabledTools && tools(server.id).any { it.name == tool }) { "Tool $tool is not available on $serverName" }
-        return client(server.url, if (server.hasToken) vault.read("mcp-${server.id}") else null).call(tool, arguments)
+        return client(server.url, if (server.hasToken) vault.read("mcp-${server.id}") else null).use { it.call(tool, arguments) }
     }
     private fun write(servers: List<Server>) {
         val target = file ?: run { memory = servers; return }

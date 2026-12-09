@@ -79,9 +79,9 @@ static void execute(lua_State *L, const char *code, size_t length) {
 
 // Reports the limit that stopped the script, if any, without another abort.
 static void describeStop(NodeLuaContext *context) {
-    const char *text = context->result->timedOut ? "Tempo massimo Lua superato\n"
-                     : context->result->truncated ? "Output Lua oltre il limite\n"
-                     : "Limite di memoria o sandbox Lua superato\n";
+    const char *text = context->result->timedOut ? "Lua time limit exceeded\n"
+                     : context->result->truncated ? "Output limit exceeded (Lua)\n"
+                     : "Lua memory or sandbox limit exceeded\n";
     size_t length = strlen(text);
     NodeLuaBuffer *buffer = &context->result->stderrBuffer;
     size_t room = context->outputLimit - buffer->length;

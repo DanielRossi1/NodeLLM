@@ -1,6 +1,7 @@
 package nodellm.gateway
 
 import java.net.InetAddress
+private val IPV4_LITERAL = Regex("[0-9.]+")
 
 /**
  * Address rules for every request a browsed page makes, applied before the network layer resolves anything.
@@ -17,7 +18,7 @@ object BrowserEgress {
         val host = uri.host.trim('[', ']').lowercase().trimEnd('.')
         require(host.contains('.') || host.contains(':')) { "Local network names are unavailable" }
         require(localSuffixes.none { host.endsWith(it) } && host != "localhost") { "Local network names are unavailable" }
-        if (host.contains(':') || host.matches(Regex("[0-9.]+")))
+        if (host.contains(':') || host.matches(IPV4_LITERAL))
             require(runCatching { PublicHttps.publicAddress(InetAddress.getByName(host)) }.getOrDefault(false)) { "Private or reserved network destinations are unavailable" }
     }
 }

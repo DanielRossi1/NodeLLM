@@ -21,7 +21,10 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
     private val admissions = AdmissionRoutes()
     private val completions = ChatCompletions(engine, completionTimeoutMillis, personalize = personal::personalize)
     private val tokens = TokenRoutes(engine, personal::personalize)
+    private val promptRoutes = PromptRoutes(prompts); private val toolRoutes = ToolRoutes(tools); private val knowledgeRoutes = KnowledgeRoutes(knowledge)
+    private val attachmentRoutes = AttachmentRoutes(attachments); private val conversationRoutes by lazy { ConversationRoutes(conversations, personal, knowledge, ::expand, skills) }
     companion object {
+        private val OBSERVED_PATH = Regex("/api/(?:jobs|conversations/runs)/([0-9a-f-]{36})")
         /** `Authorization: Bearer …`, or the `x-api-key` header sent by Messages API SDKs; Authorization wins. */
         fun credential(authorization: String?, apiKey: String?): String? = authorization ?: apiKey?.let { "Bearer $it" }
     }
@@ -39,9 +42,8 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
     fun dispatch(method: String, path: String, authorization: String?,
                  contentType: String?, body: ByteArray = byteArrayOf(), allowStreaming: Boolean = true): Reply {
         rejection(authorization)?.let { return it }
-        val secret = authorization!!.removePrefix("Bearer ")
-        val identity = keys.authenticate(secret)
-            ?: return Reply.error(401, "UNAUTHORIZED", "Missing, invalid or revoked key.")
+        val secret = authorization?.removePrefix("Bearer ") ?: return Reply.error(401, "UNAUTHORIZED", "Missing, invalid or revoked key.")
+        val identity = keys.authenticate(secret) ?: return Reply.error(401, "UNAUTHORIZED", "Missing, invalid or revoked key.")
         if (identity.role != Role.MASTER) budget(method, path).take(secret)?.let { return Reply.rateLimited(it) }
         return route(identity, method, path, contentType, body, allowStreaming, false)
     }
@@ -52,10 +54,8 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
     private fun masterOutputLimit() = engine.models.firstOrNull()?.contextSize?.let { (it - 1).coerceIn(1, RuntimeLimits.MAX_OUTPUT) } ?: 2048
     /** The native watch reads a job by ID outside route(): it counts as the owner having the correlation. */
     fun observed(identity: Identity, id: String) = admissions.observed(identity, id)
-    fun nativeDispatch(identity: Identity, method: String, path: String, contentType: String?,
-                       body: ByteArray = byteArrayOf()): Reply {
-        check(Access.mayAdminister(identity, Channel.NATIVE))
-        return route(identity, method, path, contentType, body, false, true)
+    fun nativeDispatch(identity: Identity, method: String, path: String, contentType: String?, body: ByteArray = byteArrayOf()): Reply {
+        check(Access.mayAdminister(identity, Channel.NATIVE)); return route(identity, method, path, contentType, body, false, true)
     }
     private fun route(identity: Identity, method: String, path: String, contentType: String?,
                       received: ByteArray, allowStreaming: Boolean, native: Boolean): Reply {
@@ -64,21 +64,21 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         admissions.handle(identity, method, path, contentType, received) { clean ->
             route(identity, method, path, contentType, clean, allowStreaming, native)
         }?.let { return it }
-        if (method == "GET") Regex("/api/(?:jobs|conversations/runs)/([0-9a-f-]{36})").matchEntire(path)?.let { admissions.observed(identity, it.groupValues[1]) }
+        if (method == "GET") OBSERVED_PATH.matchEntire(path)?.let { admissions.observed(identity, it.groupValues[1]) }
         // A saved preset only supplies default parameters; explicit ones in the request win.
         val body = if (method == "POST" && path == "/api/jobs") // Tool runs: not yet, until the chat shows the preset.
             try { prompts.applyPreset(identity.userId, received) } catch (error: PresetChanged) {
-                return Reply.error(409, "PRESET_CHANGED", error.message!!)
+                return Reply.error(409, "PRESET_CHANGED", error.message ?: "The preset changed.")
             } catch (error: IllegalArgumentException) {
                 return Reply.error(400, "PRESET_UNAVAILABLE", error.message ?: "Invalid preset.") }
             else received
-        (PromptRoutes(prompts).handle(identity, method, path, contentType, body) ?: skills?.handle(identity, method, path, contentType, body))?.let { return it }
+        (promptRoutes.handle(identity, method, path, contentType, body) ?: skills?.handle(identity, method, path, contentType, body))?.let { return it }
         personal.handle(identity, method, path, contentType, body)?.let { return it }
-        ToolRoutes(tools).handle(identity, native, method, path, contentType, body)?.let { return it }
+        toolRoutes.handle(identity, native, method, path, contentType, body)?.let { return it }
         tokens.handle(identity, method, path, contentType, body)?.let { return it }
-        AttachmentRoutes(attachments).handle(identity, method, path, contentType, body)?.let { return it }
-        KnowledgeRoutes(knowledge).handle(identity, method, path, body)?.let { return it }
-        ConversationRoutes(conversations, personal, knowledge, ::expand, skills).handle(identity, method, path, contentType, body)?.let { return it }
+        attachmentRoutes.handle(identity, method, path, contentType, body)?.let { return it }
+        knowledgeRoutes.handle(identity, method, path, body)?.let { return it }
+        conversationRoutes.handle(identity, method, path, contentType, body)?.let { return it }
         return when {
             path == "/api/activity" && method == "GET" -> ActivityRoutes.view(identity, activity, workspace, attachments?.store)
             path == "/api/session" && method == "GET" -> Reply.json(200,
@@ -108,8 +108,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
 
     private fun job(method: String, path: String, identity: Identity): Reply {
         val id = path.removePrefix("/api/jobs/")
-        if (method == "DELETE") return if (engine.cancel(identity, id))
-            Reply.json(200, mapOf("cancelled" to true)) else missing()
+        if (method == "DELETE") return if (engine.cancel(identity, id)) Reply.json(200, mapOf("cancelled" to true)) else missing()
         if (method != "GET") return missing()
         return engine.result(identity, id)?.let { Reply.json(200, it) } ?: missing()
     }
@@ -143,7 +142,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         return try { Reply.json(202, engine.admission(engine.submit(identity, personal.personalize(identity, expanded), timeoutMillis = submission.timeoutMillis))) }
         catch (error: QueueFull) { Reply.error(429, "QUEUE_FULL", error.message ?: "The queue is full. Try again later.") }
         catch (error: UsageLimit) { return Reply.error(429, "TOKEN_BUDGET_EXCEEDED", error.message ?: "Token budget exhausted.") }
-        catch (error: ContextBudgetExceeded) { Reply.error(400, "CONTEXT_LIMIT", error.message!!) }
+        catch (error: ContextBudgetExceeded) { Reply.error(400, "CONTEXT_LIMIT", error.message ?: "The request exceeds the context limit.") }
         catch (_: IllegalArgumentException) { Reply.error(400, "MODEL_UNAVAILABLE", ChatCompletions.MODEL_UNAVAILABLE) }
         catch (_: Exception) { Reply.error(503, "ENGINE_UNAVAILABLE", "Engine or personal preferences unavailable.") }
     }

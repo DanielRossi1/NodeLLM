@@ -1,6 +1,7 @@
 package nodellm.gateway
 
 import nodellm.core.ChatMessage
+private val NON_LETTERS = Regex("[^\\p{L}]+")
 
 /**
  * Whether the latest user turn asks to delete a file. Only then is [ProjectDeleteTool] offered, because its schema costs prompt
@@ -17,6 +18,6 @@ object ProjectDeleteRequest {
 
     fun asked(messages: List<ChatMessage>): Boolean {
         val latest = messages.lastOrNull { it.role == "user" }?.content ?: return false
-        return latest.lowercase().split(Regex("[^\\p{L}]+")).any { it in WORDS }
+        return latest.lowercase().split(NON_LETTERS).any { it in WORDS }
     }
 }

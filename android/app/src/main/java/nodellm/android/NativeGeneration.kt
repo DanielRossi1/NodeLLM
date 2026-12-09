@@ -12,7 +12,7 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
     val loaded = checkNotNull(loadedModel?.takeIf { handle != 0L && it.id == model }) { "Model unavailable" }
     check(parameters.tools.isEmpty() || loaded.tools) { "Tool template is not supported" }
     val prompt = NativePrompt(systemPrompt,parameters,loaded.fixedSystemPrompt,loaded.toolProtocol, turnMessages = messages)
-    val limit = if (lane == false) parallel.slotContext else loaded.contextSize!!
+    val limit = if (lane == false) parallel.slotContext else checkNotNull(loaded.contextSize) { "Model context size is unknown" }
     val tail = if (parameters.rollingContext) ContextTransport.tail(messages,maximumCharacters=maxOf(1,32000-parameters.clientInstructions.length)) else ContextTail(messages,0,0)
     val selection = try {
         if (parameters.rollingContext) RollingContext.fit(tail.messages,limit,parameters.maximumTokens,cancelled) { input ->

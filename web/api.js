@@ -20,6 +20,10 @@ export function savedAccessChanged(event) {
 }
 export function connected() { return nativeConnected || token.length > 0; }
 export function sessionClient() { const secret = token; return (path, options) => request(path, options, secret); }
+/** A reply body that is not JSON (a bridge or proxy error page) becomes a message, never a SyntaxError. */
+function parseBody(text, status) {
+  try { return JSON.parse(text); } catch { return { message: text.trim().slice(0, 200) || `HTTP error ${status}` }; }
+}
 export async function request(path, options = {}, secret = token) {
   const controller = new AbortController();
   const historyTransfer=path.startsWith('/api/history/');
@@ -29,7 +33,7 @@ export async function request(path, options = {}, secret = token) {
   try {
     if (native.available()) {
       const reply = await native.request(options.method || 'GET', path, options.body || '', historyTransfer||path === '/api/admin/models/estimate' ? 120000 : 15000);
-      const data = JSON.parse(reply.body);
+      const data = parseBody(reply.body, reply.status);
       if (reply.status >= 400) throw new RequestError(data.message || `HTTP error ${reply.status}`,reply.status,data.code,null,data);
       return data;
     }
@@ -38,7 +42,7 @@ export async function request(path, options = {}, secret = token) {
       headers: { 'Content-Type': 'application/json',
         ...(secret ? { Authorization: `Bearer ${secret}` } : {}), ...options.headers },
     });
-    const data = await response.json();
+    const data = await response.json().catch(() => ({ message: `HTTP error ${response.status}` }));
     if (!response.ok) throw new RequestError(data.message || `HTTP error ${response.status}`,response.status,data.code,response.headers.get('Retry-After'),data);
     return data;
   } catch (error) {

@@ -25,6 +25,7 @@ node tools/visual_json_syntax_checks.mjs
 node tools/diagram_checks.mjs
 node tools/preview_port_checks.mjs
 node tools/html_preview_checks.mjs
+node tools/api_body_preview_checks.mjs
 node tools/unexecuted_call_checks.mjs
 python3 tools/web_asset_serving_checks.py
 python3 tools/html_preview_browser_checks.py

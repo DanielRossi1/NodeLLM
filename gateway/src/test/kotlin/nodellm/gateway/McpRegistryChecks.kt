@@ -23,7 +23,7 @@ fun main() {
     val weather = servers.add("weather", "https://mcp.example/mcp", "secret-token-123")
     check(secrets["mcp-${weather.id}"] == "secret-token-123" && weather.hasToken) { "the token is stored in the vault" }
     check(runCatching { servers.add("weather", "https://other/mcp", null) }.isFailure && runCatching { servers.add("x", "file:///etc/passwd", null) }.isFailure)
-    check(runCatching { McpClient.validated("https://user:pass@host/mcp") }.isFailure) { "credentials in URLs are refused" }
+    check(runCatching { McpEndpoint.validated("https://user:pass@host/mcp") }.isFailure) { "credentials in URLs are refused" }
 
     // Discovery is cached for ten minutes; the token reaches the connection, never the listing.
     check(servers.tools(weather.id).size == 2 && servers.tools(weather.id).size == 2 && listings == 1 && opened.single().second == "secret-token-123")

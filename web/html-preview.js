@@ -7,8 +7,8 @@ export function renderHtmlPreview(source) {
   box.setAttribute('aria-label', 'HTML preview');
   const actions = element('div', null, 'actions'), note = element('p', 'Preview is stopped.', 'small muted');
   note.setAttribute('role', 'status');
-  let frame = null;
-  const stop = button('Stop preview', () => { frame?.remove(); frame = null; stop.hidden = true; run.disabled = false; note.textContent = 'Preview stopped.'; });
+  let frame = null, release = () => {};
+  const stop = button('Stop preview', () => { release(); frame?.remove(); frame = null; stop.hidden = true; run.disabled = false; note.textContent = 'Preview stopped.'; });
   stop.hidden = true;
   const run = button('Run preview', () => {
     if (frame || source.length > MAXIMUM_CHARACTERS) return;
@@ -26,7 +26,7 @@ export function renderHtmlPreview(source) {
       current.contentWindow.postMessage({ type: 'nodellm:html-preview', source }, '*');
       note.textContent = 'Preview running. Stop it when finished.';
     };
-    window.addEventListener('message', onReady);
+    window.addEventListener('message', onReady); release = () => { window.removeEventListener('message', onReady); clearTimeout(timer); };
     timer = setTimeout(() => {
       if (frame !== current) return;
       window.removeEventListener('message', onReady); current.remove(); frame = null; stop.hidden = true; run.disabled = false;

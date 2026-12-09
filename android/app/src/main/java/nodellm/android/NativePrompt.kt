@@ -53,7 +53,7 @@ internal class NativePrompt(systemPrompt: String, parameters: GenerationParamete
         val lastUser = messages.indexOfLast { it.role == "user" }
         val contents = messages.mapIndexed { index,message ->
             val body = if (index == lastUser && clientInstructions.isNotBlank())
-                "Istruzioni del client per questa richiesta:\n$clientInstructions\n\nRichiesta dell'utente:\n${message.content}" else message.content
+                "Client instructions for this request:\n$clientInstructions\n\nUser request:\n${message.content}" else message.content
             // Only the latest user turn carries the per-turn tail. Earlier turns render without it, so no tail is repeated in history.
             val tail = if (index == lastUser) currentTail(message.content, TurnComplexity.proposes(messages.take(index).lastOrNull { it.role == "assistant" }?.content)) else null
             // Per-turn notes stay out of the system message: they change between turns, the system prefix must not.

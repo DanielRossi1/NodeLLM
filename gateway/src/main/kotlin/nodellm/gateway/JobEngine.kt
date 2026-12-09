@@ -94,7 +94,7 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
             val model = data.request.model ?: models.first().id
             data.measurement.start(model, job.endpoint == Endpoints.CHAT_COMPLETIONS); generationStarted = true
             // The KV prefix may be kept only for this same user's next request (tool-loop steps reuse it).
-            val outcome = backend!!.generateInLane(job.master, model, data.request.messages, data.request.parameters.copy(cacheOwner = PromptCacheOwner.of(data.identity)),
+            val outcome = checkNotNull(backend) { "Inference backend unavailable" }.generateInLane(job.master, model, data.request.messages, data.request.parameters.copy(cacheOwner = PromptCacheOwner.of(data.identity)),
                 { closed.get() || !authorized(data.identity) || !scheduler.live(job.id) }) { text ->
                 synchronized(lock) {
                     if (!scheduler.live(job.id)) return@synchronized

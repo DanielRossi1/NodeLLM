@@ -1,4 +1,6 @@
 package nodellm.gateway
+private val SPACES = Regex("[ \\t\\r\\u00a0]+")
+private val BLANK_LINES = Regex(" ?\n[ \n]*")
 
 /**
  * Turns a page snapshot into compact model text: reading-order lines where interactive elements read "[12] link: Pricing".
@@ -13,7 +15,7 @@ internal object BrowserPageText {
 
     fun clean(text: String, limit: Int): String =
         text.replace('\t', ' ').filter { Character.getType(it).let { type -> type != Character.CONTROL.toInt() && type != Character.FORMAT.toInt() || it == '\n' } }
-            .replace('[', '(').replace(']', ')').replace(Regex("[ \\t\\r\\u00a0]+"), " ").replace(Regex(" ?\n[ \n]*"), "\n").trim().takeCodePoints(limit)
+            .replace('[', '(').replace(']', ')').replace(SPACES, " ").replace(BLANK_LINES, "\n").trim().takeCodePoints(limit)
 
     fun render(entries: List<BrowserEntry>): Rendered {
         val lines = entries.flatMap { entry ->

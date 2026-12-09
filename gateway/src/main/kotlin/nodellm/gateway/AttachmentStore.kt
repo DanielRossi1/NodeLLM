@@ -5,6 +5,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.UUID
+private val SHA256_HEX = Regex("[0-9a-f]{64}")
 
 data class AttachmentLimits(val fileBytes: Long = 16L shl 20, val userBytes: Long = 64L shl 20, val userFiles: Int = 64,
                             val chunkBytes: Int = AttachmentRoutes.RAW_CHUNK_BYTES, val characters: Int = 400_000, val pages: Int = 200,
@@ -21,8 +22,11 @@ class AttachmentQuota(message: String, val reason: AttachmentQuotaReason = Attac
 
 /** Private per-user attachment files: original bytes, prepared text and an atomically replaced manifest. */
 class AttachmentStore(private val root: File, val limits: AttachmentLimits = AttachmentLimits(),
-                      private val clock: () -> Long = System::currentTimeMillis) {
+                      private val clock: () -> Long = System::currentTimeMillis,
+                      /** Monotonic milliseconds: upload expiry must not follow wall-clock jumps ([clock] only labels creation). */
+                      private val ticks: () -> Long = { System.nanoTime() / 1_000_000 }) {
     private val gson = Gson()
+    private val uploadStarted = HashMap<String, Long>()
 
     private fun user(user: String) = root.resolve(MessageDigest.getInstance("SHA-256").digest(user.toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) })
@@ -38,14 +42,14 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
 
     @Synchronized fun create(user: String, name: String, bytes: Long, sha256: String?): AttachmentMeta {
         require(name.isNotBlank() && name.length <= 128 && name.none { it < ' ' || it == '/' || it == '\\' })
-        require(sha256 == null || sha256.matches(Regex("[0-9a-f]{64}")))
+        require(sha256 == null || sha256.matches(SHA256_HEX))
         if (bytes !in 1..limits.fileBytes) throw AttachmentQuota("The file exceeds the ${limits.fileBytes shr 20} MiB limit.", AttachmentQuotaReason.FILE_SIZE)
         expireAbandoned(user)
         val existing = list(user)
         if (existing.size >= limits.userFiles || existing.sumOf { it.bytes } + bytes > limits.userBytes)
             throw AttachmentQuota("Attachment storage is full: delete old attachments.")
         val meta = AttachmentMeta(UUID.randomUUID().toString(), name, bytes, sha256 = sha256, createdAt = clock())
-        save(user, meta)
+        save(user, meta); uploadStarted[meta.id] = ticks()
         return meta
     }
 
@@ -74,7 +78,11 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
 
     /** Uploads still UPLOADING after [AttachmentLimits.uploadMillis] are removed with their bytes, freeing quota. */
     private fun expireAbandoned(user: String) {
-        list(user).filter { it.state == "UPLOADING" && clock() - it.createdAt > limits.uploadMillis }.forEach { delete(user, it.id) }
+        val now = ticks() // An upload from before a restart has no start tick: its budget begins when first seen.
+        list(user).forEach { meta ->
+            if (meta.state != "UPLOADING") uploadStarted.remove(meta.id)
+            else if (now - uploadStarted.getOrPut(meta.id) { now } > limits.uploadMillis) delete(user, meta.id)
+        }
     }
 
     /** Deletes every attachment folder of one user, including the manifests. */
@@ -82,6 +90,7 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
 
     @Synchronized fun delete(user: String, id: String): Boolean {
         val folder = runCatching { folder(user, id) }.getOrNull() ?: return false
+        uploadStarted.remove(id)
         return folder.isDirectory && folder.deleteRecursively()
     }
 

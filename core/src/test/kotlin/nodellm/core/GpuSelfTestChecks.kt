@@ -28,6 +28,9 @@ fun main() {
         val verdict = GpuSelfTestVerdict.judge(NativeSelfTest.parse(good(from to to)), key.id(), 1L)
         check(!verdict.passed && !verdict.reason.isNullOrBlank()) { from }
     }
+    // Regression: with no decoded tokens the agreement gate (0 < 0) was vacuous and the verdict passed.
+    val empty = GpuSelfTestVerdict.judge(NativeSelfTest.parse(good("\"agreeingTokens\":32" to "\"agreeingTokens\":0", "\"decodeTokens\":32" to "\"decodeTokens\":0")), key.id(), 1L)
+    check(!empty.passed && empty.reason!!.contains("no tokens")) { "decodeTokens=0 must fail: ${empty.reason}" }
     check(GpuSelfTestVerdict.judge(NativeSelfTest.parse(good("\"agreeingTokens\":32" to "\"agreeingTokens\":24")), key.id(), 1L).passed) // exactly 75%
 
     val available = GpuProbe(true, "Adreno", "E031.38", 6L shl 30)

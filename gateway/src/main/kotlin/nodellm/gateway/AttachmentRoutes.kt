@@ -6,8 +6,9 @@ import java.util.Base64
 /** `/api/attachments…` for the caller's own files; identical on HTTPS and the native channel. */
 class AttachmentRoutes(private val attachments: Attachments?) {
     companion object {
+        private val CHUNK_PATH = Regex("/api/attachments/[0-9a-f-]{36}/content/\\d{1,12}")
         /** Chunk uploads are the only requests allowed above the usual 64 KiB body limit. */
-        fun isChunk(method: String, path: String) = method == "PUT" && Regex("/api/attachments/[0-9a-f-]{36}/content/\\d{1,12}").matches(path)
+        fun isChunk(method: String, path: String) = method == "PUT" && CHUNK_PATH.matches(path)
         /** A base64 chunk of at most 64 KiB of data (87 400 characters) plus its JSON wrapper fits in a 128 KiB body. */
         const val BASE64_CHARACTERS = 87_400
         const val CHUNK_BODY_BYTES = 131_072
@@ -42,7 +43,7 @@ class AttachmentRoutes(private val attachments: Attachments?) {
                 parts.size == 2 && parts[1] == "complete" && method == "POST" -> Reply.json(202, service.view(service.complete(user, parts[0])))
                 else -> Reply.error(405, "METHOD_NOT_ALLOWED", "Unsupported attachment operation.")
             }
-        } catch (error: AttachmentQuota) { Reply.error(if (error.reason == AttachmentQuotaReason.FILE_SIZE) 413 else 507, "ATTACHMENT_QUOTA", error.message!!)
+        } catch (error: AttachmentQuota) { Reply.error(if (error.reason == AttachmentQuotaReason.FILE_SIZE) 413 else 507, "ATTACHMENT_QUOTA", error.message ?: "Attachment quota exceeded.")
         } catch (_: NoSuchElementException) { missing()
         } catch (error: IllegalStateException) { Reply.error(409, "ATTACHMENT_STATE", error.message ?: "Invalid attachment state.")
         } catch (error: IllegalArgumentException) { Reply.error(400, "INVALID_ATTACHMENT", error.message ?: "Invalid request.") }

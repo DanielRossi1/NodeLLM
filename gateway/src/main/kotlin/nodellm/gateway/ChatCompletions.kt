@@ -35,7 +35,7 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
     fun handle(method: String, identity: Identity, type: String?, body: ByteArray, allowStreaming: Boolean, api: Api = Chat): Reply {
         if (method != "POST") return Reply.error(405, "METHOD_NOT_ALLOWED", "Use POST to generate a response.")
         if (!identity.scopes.containsAll(setOf("inference:submit", "jobs:read", "jobs:cancel")))
-            return Reply.error(403, "SCOPE_REQUIRED", "Sono richiesti inference:submit, jobs:read e jobs:cancel.")
+            return Reply.error(403, "SCOPE_REQUIRED", "The key needs the inference:submit, jobs:read and jobs:cancel scopes.")
         if (type?.substringBefore(';') != "application/json") return Reply.error(415, "JSON_REQUIRED", "JSON is required.")
         if (body.size > 65_536) return Reply.error(413, "BODY_TOO_LARGE", "Request exceeds the 64 KiB limit.")
         val request = try { api.parse(body) } catch (error: SchemaError) {
@@ -57,7 +57,7 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
             val job = try { engine.submit(identity, personalize(identity, request.generation).also { personalized = it }, Endpoints.CHAT_COMPLETIONS) }
                 catch (error: QueueFull) { return Reply.error(429, "QUEUE_FULL", error.message ?: "The queue is full. Try again later.") }
                 catch (error: UsageLimit) { return Reply.error(429, "TOKEN_BUDGET_EXCEEDED", error.message ?: "Token budget exhausted.") }
-                catch (error: ContextBudgetExceeded) { return Reply.error(400, "CONTEXT_LIMIT", error.message!!) }
+                catch (error: ContextBudgetExceeded) { return Reply.error(400, "CONTEXT_LIMIT", error.message ?: "The request exceeds the context limit.") }
                 catch (_: IllegalArgumentException) { return Reply.error(400, "MODEL_UNAVAILABLE", MODEL_UNAVAILABLE) }
                 catch (_: IllegalStateException) { return Reply.error(503, "ENGINE_UNAVAILABLE", "Engine unavailable.") }
             ownedJob = job

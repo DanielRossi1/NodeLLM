@@ -4,6 +4,7 @@ import org.xml.sax.Attributes
 import org.xml.sax.helpers.DefaultHandler
 import java.io.File
 import java.util.zip.ZipFile
+private val BLANK_RUN = Regex("\n{3,}")
 
 data class ExtractedText(val text: String, val pages: Int? = null)
 class DocumentRejected(message: String) : IllegalArgumentException(message)
@@ -47,6 +48,6 @@ object DocumentText {
                 }
             }
             input.use { SafeXml.parse(it, handler) }
-            output.toString().lines().joinToString("\n") { it.trimEnd() }.replace(Regex("\n{3,}"), "\n\n")
+            output.toString().lines().joinToString("\n") { it.trimEnd() }.replace(BLANK_RUN, "\n\n")
         }
 }

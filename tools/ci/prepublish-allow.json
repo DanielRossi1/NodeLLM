@@ -325,12 +325,6 @@
       "contains": "copilot-instructions.md"
     },
     {
-      "path": "native/third_party/sqlite/sqlite3.c",
-      "rule": "ai-trace",
-      "reason": "Upstream SQLite source comment, third-party text kept unmodified; not a project trace.",
-      "contains": "so Claude"
-    },
-    {
       "path": "native/grammar-drafter.cpp",
       "rule": "secret-assignment",
       "reason": "C++ local named token holds a llama vocabulary id from the sampler, not a credential.",

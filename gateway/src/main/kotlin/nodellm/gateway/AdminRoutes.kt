@@ -19,9 +19,9 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
         return try {
             clients.handle(master, method, path, body) ?: ModelAdminRoutes(control).handle(method, path, body) ?: SkillAdminRoutes(control.skillLibrary, control) { control.builtinSkills }.handle(method, path, body) ?:
                 McpAdminRoutes(control.mcpServers).handle(method, path, body) ?: SandboxAdminRoutes.handle(method, path, body) ?: node(master, method, path, body)
-        } catch (error: ModelDataUnavailable) { Reply.error(503,"MODEL_STORAGE_UNAVAILABLE",error.message!!) }
-        catch (error: NodeBusy) { Reply.error(409, "NODE_BUSY", error.message!!) }
-        catch (error: UsageLimit) { Reply.error(400, "INVALID_SETTINGS", error.message!!) }
+        } catch (error: ModelDataUnavailable) { Reply.error(503,"MODEL_STORAGE_UNAVAILABLE",error.message ?: "Model storage is unavailable.") }
+        catch (error: NodeBusy) { Reply.error(409, "NODE_BUSY", error.message ?: "The node is busy.") }
+        catch (error: UsageLimit) { Reply.error(400, "INVALID_SETTINGS", error.message ?: "Invalid settings.") }
         catch (_: IllegalArgumentException) { Reply.error(400, "INVALID_SETTINGS", "Invalid values: check the highlighted fields.") }
         catch (error: IllegalStateException) { Reply.error(409, "NODE_STATE", error.message ?: "This operation is not possible now.") }
         catch (_: Exception) { Reply.error(503, "ADMIN_STORAGE_FAILED", "Could not save configuration on the phone.") }

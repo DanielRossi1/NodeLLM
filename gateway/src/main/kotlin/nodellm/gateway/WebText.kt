@@ -1,4 +1,9 @@
 package nodellm.gateway
+private val BLOCK_BREAK = Regex("(?i)</(?:p|div|h[1-6]|li|tr|section|article|br)\\s*>|<br\\s*/?>")
+private val SPACE_RUN = Regex("[\\t \\r]+")
+private val LINE_PADDING = Regex(" *\n *")
+private val BLANK_RUN = Regex("\n{3,}")
+private val ENTITY = Regex("&(#x[0-9a-fA-F]{1,6}|#[0-9]{1,7}|amp|quot|apos|lt|gt|nbsp);")
 
 
 /** Extracts inert text, never executes page markup. Results remain untrusted input to the model. */
@@ -9,10 +14,10 @@ object WebText {
     /** Linear in the page size: unclosed tags cannot trigger backtracking (see [HtmlScan]). */
     fun text(html: String): String {
         val main=HtmlScan.mainContent(html)
-        val lines=HtmlScan.removeDropped(main).replace(Regex("(?i)</(?:p|div|h[1-6]|li|tr|section|article|br)\\s*>|<br\\s*/?>"),"\n")
-        return entities(HtmlScan.removeTags(lines)).replace(Regex("[\\t \\r]+")," ").replace(Regex(" *\n *"),"\n").replace(Regex("\n{3,}"),"\n\n").trim()
+        val lines=HtmlScan.removeDropped(main).replace(BLOCK_BREAK,"\n")
+        return entities(HtmlScan.removeTags(lines)).replace(SPACE_RUN," ").replace(LINE_PADDING,"\n").replace(BLANK_RUN,"\n\n").trim()
     }
-    fun entities(value: String): String = value.replace(Regex("&(#x[0-9a-fA-F]{1,6}|#[0-9]{1,7}|amp|quot|apos|lt|gt|nbsp);")) { match ->
+    fun entities(value: String): String = value.replace(ENTITY) { match ->
         val entity=match.groupValues[1]
         val code=when { entity.startsWith("#x")->entity.drop(2).toIntOrNull(16);entity.startsWith('#')->entity.drop(1).toIntOrNull();else->mapOf("amp" to 38,"quot" to 34,"apos" to 39,"lt" to 60,"gt" to 62,"nbsp" to 32)[entity] }
         code?.takeIf { it in 1..0x10ffff && it !in 0xd800..0xdfff }?.let { String(Character.toChars(it)) } ?: " "

@@ -68,9 +68,12 @@ private fun rateLimitChecks() {
 private fun uploadExpiryChecks() {
     val root = File(System.getProperty("java.io.tmpdir"), "attachment-expiry-checks").apply { deleteRecursively(); mkdirs() }
     try {
-        var now = 1_000L
-        val store = AttachmentStore(root, AttachmentLimits(uploadMillis = 1_000)) { now }
+        var now = 1_000L; var wall = 1_000_000L
+        val store = AttachmentStore(root, AttachmentLimits(uploadMillis = 1_000), clock = { wall }, ticks = { now })
         val abandoned = store.create("expiry-user", "a.txt", 10, null)
+        // Regression: a wall-clock jump forward must not expire a live upload, and one backward must not keep an abandoned one.
+        wall += 86_400_000L; check(store.append("expiry-user", abandoned.id, 0, ByteArray(5)).received == 5L) { "a wall-clock jump expired a live upload" }
+        wall -= 172_800_000L
         now += 1_500
         val fresh = store.create("expiry-user", "b.txt", 10, null)
         check(store.get("expiry-user", abandoned.id) == null) { "an abandoned upload is still counted" }

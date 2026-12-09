@@ -1,6 +1,7 @@
 package nodellm.gateway
 
 import nodellm.core.ModelTool
+private val OFFSET = Regex("[0-9]{1,7}")
 
 /** Reads a bounded portion of prepared text belonging to the requester. Never a filesystem path. */
 object DocumentReadTool {
@@ -10,7 +11,7 @@ object DocumentReadTool {
         "id","Exact attachment UUID supplied with the document.",listOf("offset" to "Character offset as a decimal string, starting at 0. Use nextOffset from the result for another part."), types = mapOf("offset" to nodellm.core.ArgumentType.Integer(0, 9_999_999)))
     fun validate(arguments: Map<String,String>) {
         require(arguments.keys==setOf("id","offset"));java.util.UUID.fromString(arguments.getValue("id"))
-        require(arguments.getValue("offset").matches(Regex("[0-9]{1,7}")))
+        require(arguments.getValue("offset").matches(OFFSET))
     }
     fun read(store: AttachmentStore,user: String,arguments: Map<String,String>): ToolExecution {
         validate(arguments)

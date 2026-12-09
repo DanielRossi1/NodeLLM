@@ -19,6 +19,11 @@ fun main(args: Array<String>) {
         result.getOrNull()?.let { check(it.isEmpty()) }
         check("508" !in result.exceptionOrNull()?.message.orEmpty()) { "Reached fixture safety ceiling instead of client pagination bounds" }
     }
+    // HTTP 404 on a request with a session id: a new initialize without the old id, then the request is retried once; close() deletes.
+    client("expired-session").use { expired ->
+        check(expired.tools().map { it.name } == listOf("echo")) { "the expired session is restarted" }
+        check(expired.call("echo", JsonObject()) == ("owned fixture reply" to false))
+    }
     check(runCatching { client("oversized").tools() }.isFailure)
     check(runCatching { client("redirect").tools() }.isFailure)
     check(runCatching { client("rpc-error").tools() }.exceptionOrNull()?.message?.contains("Synthetic fixture error") == true)

@@ -3,6 +3,7 @@ package nodellm.gateway
 import com.google.gson.JsonObject
 import nodellm.core.Identity
 import nodellm.core.ModelTool
+private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 
 /** MCP tool search: finds tools of the master's MCP servers by words, with their arguments; read-only. */
 class McpFindTool(private val servers: McpServers) : NodeTool {
@@ -13,7 +14,7 @@ class McpFindTool(private val servers: McpServers) : NodeTool {
     override fun validate(arguments: Map<String, String>) = require(arguments.keys == setOf("query") && arguments.getValue("query").length in 1..200)
     override fun execute(identity: Identity, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution {
         validate(arguments)
-        val words = ChatSearchTool.fold(arguments.getValue("query")).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.length >= 2 }
+        val words = ChatSearchTool.fold(arguments.getValue("query")).split(NON_WORD).filter { it.length >= 2 }
         val all = servers.usable()
         if (all.isEmpty()) return ToolExecution("No MCP server is connected or enabled on this node.")
         val ranked = all.map { (server, tool) -> Triple(server, tool, words.count { it in ChatSearchTool.fold("${tool.name} ${tool.description}") }) }

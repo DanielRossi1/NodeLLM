@@ -131,7 +131,7 @@ class NodeRuntime(val context: Context) {
 
     init {
         NodePreferences.migratePort(preferences)
-        backend.systemPrompt = preferences.getString("system-prompt", backend.systemPrompt)!!
+        backend.systemPrompt = preferences.getString("system-prompt", null) ?: backend.systemPrompt
     }
 
     fun notifyUi() { uiListener?.invoke() }
@@ -142,7 +142,7 @@ class NodeRuntime(val context: Context) {
 
     fun addresses(): List<String> = Collections.list(NetworkInterface.getNetworkInterfaces())
         .flatMap { Collections.list(it.inetAddresses) }
-        .filter { !it.isLoopbackAddress && it is Inet4Address }.map { it.hostAddress!! }.distinct()
+        .filter { !it.isLoopbackAddress && it is Inet4Address }.mapNotNull { it.hostAddress }.distinct()
 
     fun urls(): List<String> = server?.let { instance ->
         addresses().map { "https://$it:${instance.listeningPort}" }

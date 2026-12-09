@@ -7,7 +7,7 @@ extern "C" JNIEXPORT jstring JNICALL
 Java_nodellm_android_SandboxNative_run(JNIEnv *env, jobject, jbyteArray bytes, jbyteArray frameBytes) {
     try {
     const auto size = env->GetArrayLength(bytes);
-    if (size > 32768) return env->NewStringUTF("ERROR\nCodice oltre 32 KiB");
+    if (size > 32768) return env->NewStringUTF("ERROR\nCode is over 32 KiB");
     std::string source(size, '\0');
     env->GetByteArrayRegion(bytes, 0, size, reinterpret_cast<jbyte *>(source.data()));
     const auto frameSize = frameBytes ? env->GetArrayLength(frameBytes) : 0;

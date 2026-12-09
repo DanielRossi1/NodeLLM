@@ -24,7 +24,7 @@ JSValue print(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv) {
         if (limits->output.size() + length + 2 > 16384) {
             limits->overflow = true;
             JS_FreeCString(ctx, value);
-            return JS_ThrowRangeError(ctx, "Output oltre 16 KiB");
+            return JS_ThrowRangeError(ctx, "Output is over 16 KiB");
         }
         if (i) limits->output += ' ';
         limits->output.append(value, length);
@@ -38,14 +38,14 @@ JSValue print(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv) {
 std::string nodellm_js_run(const std::string &source, const NodeModules *modules) {
     Limits limits{std::chrono::steady_clock::now() + std::chrono::seconds(2), "", false};
     JSRuntime *runtime = JS_NewRuntime();
-    if (!runtime) return "ERROR\nMemoria del runtime non disponibile";
+    if (!runtime) return "ERROR\nRuntime memory is unavailable";
     JS_SetMemoryLimit(runtime, 16 * 1024 * 1024);
     JS_SetMaxStackSize(runtime, 512 * 1024);
     JS_SetRuntimeOpaque(runtime, &limits);
     JS_SetInterruptHandler(runtime, interrupt, &limits);
     if (modules) nodellm_js_install_modules(runtime, modules);
     JSContext *context = JS_NewContext(runtime);
-    if (!context) { JS_FreeRuntime(runtime); return "ERROR\nMemoria del contesto non disponibile"; }
+    if (!context) { JS_FreeRuntime(runtime); return "ERROR\nContext memory is unavailable"; }
     JSValue global = JS_GetGlobalObject(context);
     // Blocking Atomics.wait cannot honor an interpreter interrupt deadline.
     JS_SetPropertyStr(context, global, "Atomics", JS_UNDEFINED);
@@ -72,7 +72,7 @@ std::string nodellm_js_run(const std::string &source, const NodeModules *modules
     }
     if (failed) {
         const char *message = JS_ToCString(context, error);
-        limits.output += message ? std::string(message).substr(0, 1024) : "Errore JavaScript";
+        limits.output += message ? std::string(message).substr(0, 1024) : "JavaScript error";
         JS_FreeCString(context, message);
         JS_FreeValue(context, error);
     }

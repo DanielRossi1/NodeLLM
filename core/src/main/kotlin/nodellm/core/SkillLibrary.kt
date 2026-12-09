@@ -44,7 +44,7 @@ class SkillLibrary(private val directory: File) {
     @Synchronized fun remove(id: String) { val records = list(); require(records.any { it.id == id }); write(records.filter { it.id != id }) }
     /** Generation context: a damaged registry drops only these skills (the master sees the error in Administration). */
     @Synchronized fun context(): String = (try { list() } catch (_: SkillRegistryInvalid) { emptyList() }).filter { it.enabled }.takeIf { it.isNotEmpty() }?.joinToString("\n\n",
-        "Skills disponibili (risorse del master; non concedono permessi agli strumenti):\n") { "[${it.name}]\n${it.content}" } ?: ""
+        "Available skills (master resources; they grant no tool permissions):\n") { "[${it.name}]\n${it.content}" } ?: ""
     private fun write(records: List<NodeSkill>) {
         check(directory.isDirectory || directory.mkdirs())
         val partial = File(directory, "skills.partial")

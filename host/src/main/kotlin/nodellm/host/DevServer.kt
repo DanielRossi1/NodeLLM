@@ -36,7 +36,7 @@ fun main(arguments: Array<String>) {
     server.createContext("/") { exchange ->
         try { route(exchange, authority, config, api) }
         catch (_: Exception) {
-            runCatching { Responses.error(exchange, 500, "INTERNAL_ERROR", "Errore interno del nodo.") }
+            runCatching { Responses.error(exchange, 500, "INTERNAL_ERROR", "Internal node error.") }
         } finally { exchange.close() }
     }
     Runtime.getRuntime().addShutdownHook(Thread {
