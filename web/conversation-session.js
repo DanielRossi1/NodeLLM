@@ -1,3 +1,4 @@
+import { request as skillRequest } from './skill-selection.js';
 import * as admission from './admission.js';
 import * as native from './native.js';
 import {isTerminal} from './request-state.js';
@@ -42,7 +43,7 @@ export class ConversationSession {
     const project = body.tools?.some(tool=>tool.startsWith('project.')) ? projectId() : null;
     // The saved chat lets the node search its own archive (chat.search); the server checks that it is the caller's.
     const chat = body.tools?.length ? versions().id : null;
-    const run = await admission.submit(this,'/api/conversations/runs',{...body,...(project?{project}:{}),...(chat?{chat}:{})});
+    const run = await admission.submit(this,'/api/conversations/runs',{...body,skills:skillRequest(),...(project?{project}:{}),...(chat?{chat}:{})});
     this.id = run.id;
     if (typeof run.reasoningPrefilled === 'boolean') this.reasoningPrefilled = run.reasoningPrefilled;
     if (this.cancelRequested) await this.cancel();

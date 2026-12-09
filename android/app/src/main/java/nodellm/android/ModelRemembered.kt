@@ -11,4 +11,10 @@ class PreferenceStore(private val preferences: SharedPreferences) : RememberedMo
         if (value == null) editor.remove(key) else editor.putString(key, value)
         return editor.commit()
     }
+    /** One editor, one commit: the entries become visible together or not at all. */
+    override fun writeAll(values: Map<String, String?>): Boolean {
+        val editor = preferences.edit()
+        values.forEach { (key, value) -> if (value == null) editor.remove(key) else editor.putString(key, value) }
+        return editor.commit()
+    }
 }

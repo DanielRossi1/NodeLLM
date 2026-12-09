@@ -34,8 +34,9 @@ internal object ConversationGuards {
         return if (failed) previous + 1 else 0
     }
 
-    /** Identical results close tools only when they failed: an unchanged file read again is progress in Work, not a loop. */
-    fun closesTools(run: ConversationRun, repeats: Int, failed: Boolean): Boolean = repeats >= 2 && (run.project == null || failed)
+    /** Identical results close tools only after [RepeatedResults.CLOSE_AT] occurrences, and in Work only when they failed: an unchanged
+     *  file read again is progress in Work, not a loop. */
+    fun closesTools(run: ConversationRun, repeats: Int, failed: Boolean): Boolean = RepeatedResults.closes(repeats) && (run.project == null || failed)
 
     /** Checks the project at most once per second per run, so a deleted project stops its run promptly. */
     fun projectRemoved(run: ConversationRun, alive: (Identity, String) -> Boolean): Boolean {

@@ -3,6 +3,7 @@
 #include "grammar-after-sampling.hpp"
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <stdexcept>
 
 namespace {
@@ -70,6 +71,11 @@ llama_sampler *clone(const llama_sampler *sampler) {
 }
 
 void release(llama_sampler *sampler) { delete static_cast<State *>(sampler->ctx); }
+}
+
+llama_sampler *grammar_stage(llama_sampler *sampler) {
+    if (!sampler || std::strcmp(llama_sampler_name(sampler), "nodellm-grammar-after-sampling") != 0) return nullptr;
+    return state(sampler).grammar.get();
 }
 
 Sampler grammar_after_sampling(Sampler chain, Sampler grammar) {

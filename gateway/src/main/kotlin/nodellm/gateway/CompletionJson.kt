@@ -26,6 +26,7 @@ object CompletionJson {
     private fun reason(outcome: GenerationOutcome?) = when (outcome?.reason) {
         FinishReason.STOP -> "stop"; FinishReason.LENGTH -> "length"
         FinishReason.REPETITION -> "length" // incomplete output: stopped while repeating itself
+        FinishReason.LOW_MEMORY -> "length" // incomplete output: the node stopped before the cache outgrew free memory
         else -> error("Completion did not terminate successfully")
     }
     private fun usage(outcome: GenerationOutcome?): Map<String, Int>? {

@@ -1,5 +1,6 @@
 #include "json.hpp"
 #include "report.hpp"
+#include "thermal_gate.hpp"
 
 namespace prof {
 
@@ -9,7 +10,7 @@ const char * const kOpTimingNote =
 
 static void summary(JsonWriter & w, const std::string & k, const Summary & s) {
     w.key(k).begin_object().field("n", (unsigned long long) s.n).field("mean", s.mean)
-        .field("median", s.median).field("p90", s.p90).field("p99", s.p99)
+        .field("p50", s.p50).field("p90", s.p90).field("p99", s.p99)
         .field("min", s.min).field("max", s.max).end_object();
 }
 
@@ -90,6 +91,16 @@ std::string to_json(const Results & r, const Sampler & s) {
         ops(w, "prefill", r.ops_prefill, r.ops_prefill_total_ms);
         ops(w, "decode", r.ops_decode, r.ops_decode_total_ms);
         w.end_object();
+    }
+    if (a.thermal_gate) {
+        auto gate = [&](const char * k, const ThermalGate & g) {
+            w.key(k).begin_object().field("readable", g.readable).field("passes", gate_passes(g))
+                .field("thermal_status", g.status).field("battery_c", g.battery_c).field("reason", gate_reason(g)).end_object();
+        };
+        w.key("thermal_gate").begin_object();
+        gate("start", r.gate_start);
+        gate("end", r.gate_end);
+        w.field("refused", r.gate_refused).end_object();
     }
     strings(w, "thermal_zones", s.sources().thermal_zones());
     strings(w, "unavailable", s.sources().unavailable());

@@ -18,7 +18,7 @@ data class PrefixSignature(
         personalInstructions = personalInstructions, skillContext = skillContext, tools = tools, cacheOwner = owner, prefillOnly = true)
 
     companion object {
-        private const val VERSION = "prefix-signature-1"
+        private const val VERSION = "prefix-signature-2"
         /** Kind of a plain chat turn (no work tool offered); other kinds are named by their tool set. */
         const val CHAT = "chat"
 
@@ -44,13 +44,13 @@ data class PrefixSignature(
 
         private fun encodeTool(tool: ModelTool): String = FieldCodec.encode(listOf(tool.name, tool.description,
             tool.argument, tool.argumentDescription, FieldCodec.encode(tool.more.flatMap { listOf(it.first, it.second) }),
-            FieldCodec.encode(tool.optional.sorted())))
+            FieldCodec.encode(tool.optional.sorted()), FieldCodec.encode(ArgumentTypeCodec.encode(tool.types))))
 
         private fun decodeTool(text: String): ModelTool {
             val f = FieldCodec.decode(text)
-            require(f.size == 6) { "Malformed tool in prefix signature" }
+            require(f.size == 7) { "Malformed tool in prefix signature" }
             val more = FieldCodec.decode(f[4]).chunked(2).map { it[0] to it[1] }
-            return ModelTool(f[0], f[1], f[2], f[3], more, FieldCodec.decode(f[5]).toSet())
+            return ModelTool(f[0], f[1], f[2], f[3], more, FieldCodec.decode(f[5]).toSet(), ArgumentTypeCodec.decode(FieldCodec.decode(f[6])))
         }
     }
 }

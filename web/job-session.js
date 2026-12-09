@@ -3,23 +3,43 @@ import * as native from './native.js';
 import {isTerminal} from './request-state.js';
 import {throttleDelay, pause} from './poll-backoff.js';
 
+/** Streamed text reaches the page at most this often; the first and the terminal delta are never held back. */
+export const COALESCE_MS = 50;
+
 /**
  * Turns native push deltas into job snapshots. A queued delta carries no model status, so it re-reads the job:
  * otherwise a request parked for a model would show only "Queued…" instead of the waiting notice.
+ * Running deltas are coalesced to one repaint per [COALESCE_MS]: the text of skipped deltas is kept and shown by the
+ * next repaint (a trailing timer), so no token is lost and a fast stream does not re-render the page per token.
  */
-export function pushUpdates(read, update, active = () => true) {
-  let output = '', chain = Promise.resolve();
+export function pushUpdates(read, update, active = () => true, clock = { now: () => Date.now(), set: setTimeout, clear: clearTimeout }) {
+  let output = '', chain = Promise.resolve(), lastPaint = null, held = null, timer = null;
+  const paint = (state, shown) => {
+    lastPaint = clock.now();
+    chain = chain.then(() => { if (active()) update({ state, output: shown }); }).catch(() => {});
+  };
+  const flush = () => {
+    if (timer !== null) { clock.clear(timer); timer = null; }
+    if (held !== null) { const state = held; held = null; paint(state, output); }
+  };
   const receive = delta => {
     output += delta.text || '';
-    const shown = output; // Each delta keeps its own text: a later delta must not change an earlier, still pending update.
-    chain = chain.then(async () => {
-      if (!active()) return;
-      if (delta.state !== 'QUEUED') { update({ state: delta.state, output: shown }); return; }
-      const result = await read();
-      if (active()) update({ ...result, output: shown });
-    }).catch(() => {}); // A failed re-read keeps the last shown status; polling continues once the channel closes.
+    const shown = output; // Each queued delta keeps its own text: a later delta must not change an earlier, still pending update.
+    if (delta.state === 'QUEUED') {
+      flush();
+      chain = chain.then(async () => {
+        if (!active()) return;
+        const result = await read();
+        if (active()) update({ ...result, output: shown });
+      }).catch(() => {}); // A failed re-read keeps the last shown status; polling continues once the channel closes.
+      return;
+    }
+    held = delta.state;
+    const wait = lastPaint === null || isTerminal(delta.state) ? 0 : COALESCE_MS - (clock.now() - lastPaint);
+    if (wait <= 0) { flush(); return; }
+    if (timer === null) timer = clock.set(() => { timer = null; flush(); }, wait);
   };
-  return { receive, settled: () => chain };
+  return { receive, settled: () => { flush(); return chain; } };
 }
 
 // The client captures credentials when the request starts, including deferred cancellation.

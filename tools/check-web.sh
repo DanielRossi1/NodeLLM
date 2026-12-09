@@ -10,6 +10,7 @@ node tools/work_layout_checks.mjs
 node tools/work_run_checks.mjs && node tools/project_archive_checks.mjs && node tools/work_session_checks.mjs && node --experimental-vm-modules tools/work_switch_checks.mjs
 node tools/file_viewer_checks.mjs
 node tools/tool_detail_snapshot_checks.mjs
+node tools/skill_selection_checks.mjs
 node tools/approval_outcome_checks.mjs
 node tools/sandbox_languages_checks.mjs
 node tools/code_highlight_checks.mjs
@@ -35,6 +36,7 @@ node tools/model_notice_checks.mjs
 node tools/model_threads_checks.mjs
 node tools/checkbox_row_checks.mjs
 node tools/model_library_checks.mjs
+node tools/model_context_checks.mjs
 node --experimental-vm-modules tools/model_preset_refresh_checks.mjs
 node tools/model_download_checks.mjs
 node tools/model_variant_limit_checks.mjs
@@ -51,6 +53,7 @@ node tools/model_cache_checks.mjs
 node tools/model_kv_format_checks.mjs
 node tools/model_runtime_checks.mjs
 node tools/parallel_settings_checks.mjs
+node tools/inference_device_checks.mjs
 node tools/continue_checks.mjs
 node tools/continuation_fallback_checks.mjs
 node tools/activity_checks.mjs
@@ -77,6 +80,7 @@ node tools/work_back_checks.mjs
 node tools/preset_revision_checks.mjs
 node tools/job_recovery_checks.mjs
 node tools/job_native_recovery_checks.mjs
+node tools/job_coalesce_checks.mjs
 node --experimental-vm-modules tools/job_watch_end_checks.mjs
 node --experimental-vm-modules tools/conversation_output_checks.mjs
 node tools/chat_recovery_checks.mjs

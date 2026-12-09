@@ -53,7 +53,7 @@ internal object WorkspaceMessage {
             timings.keySet().firstOrNull { it !in timingKeys }?.let { FieldRules.fail("timings.$it", "unknown counter") }
             timings.keySet().forEach { FieldRules.number(timings, it, 0, Int.MAX_VALUE.toLong(), "timings") }
         }
-        if (message.has("finishReason")) FieldRules.check(FieldRules.text(message, "finishReason", 16) in setOf("STOP", "LENGTH", "CANCELLED", "REPETITION"), "finishReason", "unknown finish reason")
+        if (message.has("finishReason")) FieldRules.check(FieldRules.text(message, "finishReason", 16) in setOf("STOP", "LENGTH", "CANCELLED", "REPETITION", "LOW_MEMORY"), "finishReason", "unknown finish reason")
         if (message.has("contextWindow")) validateWindow(FieldRules.obj(message, "contextWindow"))
     }
 

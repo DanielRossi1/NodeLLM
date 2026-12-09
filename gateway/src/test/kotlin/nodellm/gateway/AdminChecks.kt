@@ -14,6 +14,8 @@ internal class FakeControl : NodeControl {
     override fun pickModel() { calls += "pick" }
     override fun reloadModel() { calls += "reload" }
     override fun setParallelRequests(value: Int) { if (busy) throw NodeBusy("Wait for running requests."); calls += "parallel:$value" }
+    override fun setInferenceDevice(device: String) { if (busy) throw NodeBusy("Wait for running requests."); calls += "device:$device" }
+    override fun runGpuSelfTest() { calls += "selftest" }
 }
 
 /** Administration exists only on the native channel; HTTP keys never reach NodeControl. */
@@ -37,7 +39,7 @@ fun main() {
         val secret = json(created).get("secret").asString
         val id = json(created).get("id").asString
         check(keys.priority(id) == PriorityLevel.HIGH)
-        for (path in listOf("/api/admin/node", "/api/admin/clients", "/api/admin/queue", "/api/admin/engine", "/api/admin/model/pick", "/api/admin/parallel")) {
+        for (path in listOf("/api/admin/node", "/api/admin/clients", "/api/admin/queue", "/api/admin/engine", "/api/admin/model/pick", "/api/admin/parallel", "/api/admin/inference-device")) {
             for (method in listOf("GET", "POST", "PUT")) {
                 val reply = gateway.dispatch(method, path, "Bearer $secret", "application/json", "{}".toByteArray())
                 check(reply.status == 403) { "$method $path leaked admin: ${reply.status}" }
@@ -74,7 +76,13 @@ fun main() {
         check(native("PUT", "/api/admin/parallel", """{"parallelRequests":3}""").status == 200 && "parallel:3" in control.calls)
         for (bad in listOf("""{"parallelRequests":0}""", """{"parallelRequests":5}""", """{"parallelRequests":"2"}""", "{}"))
             check(native("PUT", "/api/admin/parallel", bad).status == 400) { bad }
+        check(native("PUT", "/api/admin/inference-device", """{"device":"gpu"}""").status == 200 && "device:gpu" in control.calls)
+        for (bad in listOf("""{"device":"npu"}""", """{"device":1}""", "{}", """{"device":"cpu","extra":1}"""))
+            check(native("PUT", "/api/admin/inference-device", bad).status == 400) { bad }
+        check(native("POST", "/api/admin/inference-device/selftest", "{}").status == 202 && "selftest" in control.calls)
+        check(native("POST", "/api/admin/inference-device/selftest", """{"x":1}""").status == 400)
         control.busy = true
+        check(native("PUT", "/api/admin/inference-device", """{"device":"cpu"}""").status == 409)
         check(native("PUT", "/api/admin/engine", """{"contextSize":2048,"threads":2}""").status == 409)
         check(native("PUT", "/api/admin/parallel", """{"parallelRequests":2}""").status == 409)
         check(native("PUT", "/api/admin/port", """{"port":80}""").status == 400)
@@ -85,7 +93,7 @@ fun main() {
         check(node.status == 200 && !node.body.contains("provider-token")) { node.body }
         check(json(node).getAsJsonObject("toolRules").get("code.run").asString == "ALLOW")
         check(json(node).getAsJsonObject("endpoints").get("chat").asString == "NORMAL")
-        check(control.calls == listOf("engine:4096:4", "parallel:3", "port:8444", "search:provider-token", "pick")) { control.calls.toString() }
+        check(control.calls == listOf("engine:4096:4", "parallel:3", "device:gpu", "selftest", "port:8444", "search:provider-token", "pick")) { control.calls.toString() }
         check(json(native("GET", "/api/admin/clients")).getAsJsonArray("clients").single().asJsonObject.get("level").asString == "LOW")
         check(native("DELETE", "/api/admin/clients/$id").status == 200 && keys.authenticate(secret) == null)
         check(json(native("GET", "/api/admin/clients")).getAsJsonArray("clients").single().asJsonObject["status"].asString == "REVOKED")

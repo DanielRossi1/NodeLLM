@@ -2,6 +2,7 @@ import * as api from './api.js';
 import * as skills from './skills-editor.js';
 import * as approvals from './tool-approvals.js';
 import * as mcp from './mcp-ui.js';
+import * as inferenceDevice from './inference-device.js';
 
 let section = 'network';
 /** Opens a given section the next time the node settings page is shown. */
@@ -22,6 +23,7 @@ export function bind() {
   document.querySelectorAll('[data-node-section]').forEach(button => button.onclick = () => { section = button.dataset.nodeSection; show(); });
   show();
   const cleanupSkills = skills.bind(), cleanupApprovals = approvals.bind(), cleanupMcp = mcp.bind(client);
+  const paintDevice = inferenceDevice.bind((method, path, body, done) => send(method, path, body, done));
   for (const [form, inputs] of [['port-form', ['node-port']], ['model-limit-form', ['node-model-limit']], ['parallel-form', ['node-parallel']]])
     inputs.forEach(id => field(id).addEventListener('input', () => dirty.add(form)));
 
@@ -62,6 +64,7 @@ export function bind() {
   });
 
   function paint(tools) {
+    paintDevice(state);
     field('node-fingerprint').textContent = state.fingerprint || 'Certificate is not available yet';
     field('node-battery-state').textContent = state.batteryUnrestricted ? 'Allowed' : 'Limited by Android'; field('node-battery').hidden = !!state.batteryUnrestricted;
     field('node-port-note').textContent = state.listeningPort && state.listeningPort !== state.port

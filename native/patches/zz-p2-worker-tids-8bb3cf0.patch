@@ -1,0 +1,94 @@
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp c/ggml/include/ggml-cpu.h b/ggml/include/ggml-cpu.h
+--- a/ggml/include/ggml-cpu.h	2026-12-07 19:07:41.466636839 +0100
++++ b/ggml/include/ggml-cpu.h	2026-12-07 19:07:41.744634142 +0100
+@@ -58,6 +58,9 @@
+     GGML_BACKEND_API struct ggml_threadpool *      ggml_threadpool_new           (struct ggml_threadpool_params  * params);
+     GGML_BACKEND_API void                          ggml_threadpool_free          (struct ggml_threadpool * threadpool);
+     GGML_BACKEND_API int                           ggml_threadpool_get_n_threads (struct ggml_threadpool * threadpool);
++    // Kernel thread ids of the pool's threads, for the platform hint API (0 = not started yet, or no OS thread ids).
++    // Index 0 is the thread of the latest graph compute. Returns the number written (<= max_tids).
++    GGML_BACKEND_API int                           ggml_threadpool_get_tids      (struct ggml_threadpool * threadpool, int32_t * tids, int max_tids);
+     GGML_BACKEND_API void                          ggml_threadpool_pause         (struct ggml_threadpool * threadpool);
+     GGML_BACKEND_API void                          ggml_threadpool_resume        (struct ggml_threadpool * threadpool);
+ 
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp c/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
+--- a/ggml/src/ggml-cpu/ggml-cpu.c	2026-12-07 19:07:41.474454947 +0100
++++ b/ggml/src/ggml-cpu/ggml-cpu.c	2026-12-07 19:07:41.745268762 +0100
+@@ -18,6 +18,14 @@
+ #include "cpu-pin.h"
+ #include "solo-ops.h"
+ 
++#if defined(__linux__) || defined(__ANDROID__)
++#    include <sys/syscall.h>
++#    include <unistd.h>
++static inline int ggml_cpu_current_tid(void) { return (int) syscall(SYS_gettid); }
++#else
++static inline int ggml_cpu_current_tid(void) { return 0; }
++#endif
++
+ #if defined(_MSC_VER) || defined(__MINGW32__)
+ #include <malloc.h> // using malloc.h with MSC/MINGW
+ #elif !defined(__FreeBSD__) && !defined(__NetBSD__) && !defined(__OpenBSD__)
+@@ -516,6 +524,7 @@
+     bool cpumask[GGML_MAX_N_THREADS];
+     struct ggml_threadpool * threadpool;
+     int ith;
++    int tid;  // kernel thread id of the worker (0 until it has started); worker 0 is the thread calling graph_compute
+ };
+ 
+ // Helpers for polling loops
+@@ -3294,6 +3303,7 @@
+     struct ggml_compute_state * state = (struct ggml_compute_state *) data;
+     struct ggml_threadpool * threadpool = state->threadpool;
+ 
++    __atomic_store_n(&state->tid, ggml_cpu_current_tid(), __ATOMIC_RELEASE);
+     ggml_thread_apply_priority(threadpool->prio);
+     if (ggml_thread_cpumask_is_valid(state->cpumask)) {
+         ggml_thread_apply_affinity(state->cpumask);
+@@ -3435,6 +3445,18 @@
+     return threadpool;
+ }
+ 
++int ggml_threadpool_get_tids(struct ggml_threadpool * threadpool, int32_t * tids, int max_tids) {
++    const int n = threadpool->n_threads < max_tids ? threadpool->n_threads : max_tids;
++    for (int i = 0; i < n; i++) {
++#ifdef GGML_USE_OPENMP
++        tids[i] = 0;
++#else
++        tids[i] = __atomic_load_n(&threadpool->workers[i].tid, __ATOMIC_ACQUIRE);
++#endif
++    }
++    return n;
++}
++
+ struct ggml_threadpool * ggml_threadpool_new(struct ggml_threadpool_params * tpp) {
+     return ggml_threadpool_new_impl(tpp, NULL, NULL);
+ }
+@@ -3499,6 +3521,8 @@
+         n_threads = threadpool->n_threads;
+     }
+ 
++    __atomic_store_n(&threadpool->workers[0].tid, ggml_cpu_current_tid(), __ATOMIC_RELEASE);
++
+     // Kick all threads to start the new graph
+     ggml_graph_compute_kickoff(threadpool, n_threads);
+ 
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp c/ggml/src/ggml-cpu/ggml-cpu.cpp b/ggml/src/ggml-cpu/ggml-cpu.cpp
+--- a/ggml/src/ggml-cpu/ggml-cpu.cpp	2026-12-07 19:07:41.733791191 +0100
++++ b/ggml/src/ggml-cpu/ggml-cpu.cpp	2026-12-07 19:07:41.746022499 +0100
+@@ -696,6 +696,15 @@
+     if (strcmp(name, "ggml_threadpool_free") == 0) {
+         return (void *)ggml_threadpool_free;
+     }
++    if (strcmp(name, "ggml_threadpool_pause") == 0) {
++        return (void *)ggml_threadpool_pause;
++    }
++    if (strcmp(name, "ggml_threadpool_resume") == 0) {
++        return (void *)ggml_threadpool_resume;
++    }
++    if (strcmp(name, "ggml_threadpool_get_tids") == 0) {
++        return (void *)ggml_threadpool_get_tids;
++    }
+     if (strcmp(name, "ggml_backend_cpu_set_threadpool") == 0) {
+         return (void *)ggml_backend_cpu_set_threadpool;
+     }

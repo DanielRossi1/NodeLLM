@@ -24,6 +24,7 @@ class NodeService : Service() {
         startForeground(1, notification)
         notifier = EventNotifier(this, node).also { it.start() }
         locks = WorkLocks(this, node).also { it.start() }
+        node.thermal.start()   // publishes the thermal band to the native decode loop
         Thread({
             try {
                 val tls = TlsIdentity(node)
@@ -62,7 +63,7 @@ class NodeService : Service() {
     }
     override fun onBind(intent: Intent?): IBinder? = null
     override fun onDestroy() {
-        notifier?.close(); locks?.close()
+        notifier?.close(); locks?.close(); node.thermal.close()
         node.control.modelRepository.pauseDownload()
         synchronized(this) { stopped = true; node.server?.stop(); node.server = null }
         node.status = "Server stopped"

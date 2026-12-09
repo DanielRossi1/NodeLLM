@@ -18,6 +18,8 @@ class NodeRuntime(val context: Context) {
     val loadMarker = nodellm.core.LoadMarker(PreferenceStore(preferences))
     /** Recent exits of this app, used to tell an interrupted load apart from a memory kill (API 30+). */
     val exitHistory = ProcessExitHistory(context)
+    /** Inference device choice (CPU, or GPU after the on-device self-test); docs/inference-device.md. */
+    val gpu = GpuDevice(this)
     val queuePolicy = QueuePolicy(keys::priority, NodePreferences.endpointLevels(preferences)) { levels ->
         check(NodePreferences.saveEndpointLevels(preferences, levels)) { "Could not save priorities" }
     }
@@ -25,10 +27,16 @@ class NodeRuntime(val context: Context) {
     val toolPolicy = ToolPolicy(masterOnly = setOf(nodellm.gateway.McpFindTool.NAME, nodellm.gateway.McpCallTool.NAME),
         initialRules = mapOf(nodellm.gateway.CodeRunTool.NAME to Decision.ASK, "web.search" to Decision.ALLOW, "web.fetch" to Decision.ALLOW, nodellm.gateway.UserQuestion.NAME to Decision.ALLOW, nodellm.gateway.CsvTool.NAME to Decision.ALLOW, nodellm.gateway.DocumentReadTool.NAME to Decision.ALLOW, nodellm.gateway.ProjectWriteTool.NAME to Decision.ASK, nodellm.gateway.ProjectWriteTool.READ to Decision.ALLOW, nodellm.gateway.ProjectListTool.NAME to Decision.ALLOW, nodellm.gateway.ProjectDeleteTool.NAME to Decision.ASK, nodellm.gateway.ProjectMoveTool.NAME to Decision.ASK, nodellm.gateway.BuiltinSkills.NAME to Decision.ALLOW,
         nodellm.gateway.ProjectEditTool.NAME to Decision.ASK, nodellm.gateway.ChatSearchTool.NAME to Decision.ALLOW, nodellm.gateway.ModelSkills.CREATE to Decision.ASK,
-        nodellm.gateway.KnowledgeSearchTool.NAME to Decision.ALLOW, nodellm.gateway.McpFindTool.NAME to nodellm.gateway.McpFindTool.DEFAULT_DECISION, nodellm.gateway.McpCallTool.NAME to Decision.ASK, nodellm.gateway.DeepResearch.NAME to Decision.ALLOW) + NodePreferences.toolRules(preferences)) { rules ->
+        nodellm.gateway.KnowledgeSearchTool.NAME to Decision.ALLOW, nodellm.gateway.McpFindTool.NAME to nodellm.gateway.McpFindTool.DEFAULT_DECISION, nodellm.gateway.McpCallTool.NAME to Decision.ASK, nodellm.gateway.DeepResearch.NAME to Decision.ALLOW) +
+        nodellm.gateway.BrowserTool.NAMES.associateWith { if (it == "browser.type") Decision.ASK else Decision.ALLOW } + NodePreferences.toolRules(preferences)) { rules ->
         check(NodePreferences.saveToolRules(preferences, rules)) { "Could not save tool policies" }
     }
     val backend = NativeBackend().also { CpuBackend.prepare(context); it.prefix.directory = java.io.File(context.filesDir, "prompt-cache") }
+    /** Thermal band for the native decode loop (started by the service) and the ADPF hint session of the single-sequence path. */
+    val thermal by lazy { ThermalGovernor(context) }
+    private val trimmer by lazy { EngineTrim(backend) { engine.idle() } }
+    init { backend.hints = AdpfHints(context, { backend.handle.takeIf { it != 0L }?.let(NativeRuntimeJni::nativeWorkerTids) ?: IntArray(0) }) { thermal.band } }
+    fun trimMemory(level: Int) = trimmer.onTrimMemory(level)
     private val active: (Identity) -> Boolean = { it == master || keys.active(it) }
     val activity = ActivityStore(java.io.File(context.filesDir,"activity"))
     /** Wakes the remembered model for master requests parked without a model; every outcome is logged or reported to them. */
@@ -65,12 +73,15 @@ class NodeRuntime(val context: Context) {
     val workspace = UserWorkspace(java.io.File(context.filesDir, "workspace"),attachments.store)
     /** Node skills packaged as assets (node-skills/skills); only their index enters prompts. */
     val modelSkills = nodellm.gateway.ModelSkills(java.io.File(context.filesDir, "model-skills"))
-    val builtinSkills = nodellm.gateway.BuiltinSkills(modelSkills) { name -> runCatching { context.assets.open(name).use { it.readBytes().decodeToString() } }.getOrNull() }
+    val skillOverrides = NodeSkillStores.overrides(context)
+    val builtinSkills = nodellm.gateway.BuiltinSkills(modelSkills, skillOverrides) { name -> runCatching { context.assets.open(name).use { it.readBytes().decodeToString() } }.getOrNull() }
     val knowledge = nodellm.gateway.KnowledgeBase(java.io.File(context.filesDir, "knowledge"), attachments.store)
     val mcp = nodellm.gateway.McpServers(java.io.File(context.filesDir, "mcp"), McpSecretCodec(context))
+    /** Model browser: an offscreen WebView in the :browser process; one live session for the whole node. */
+    val browserSessions = nodellm.gateway.BrowserSessions({ AndroidBrowserEngine(context) })
     private val nodeTools = listOf(nodellm.gateway.ProjectEditTool(workspace), nodellm.gateway.ProjectListTool(workspace), nodellm.gateway.ProjectDeleteTool(workspace), nodellm.gateway.ProjectMoveTool(workspace), nodellm.gateway.ChatSearchTool(workspace),
         modelSkills.CreateTool(builtinSkills::reserved), nodellm.gateway.KnowledgeSearchTool(knowledge),
-        nodellm.gateway.McpFindTool(mcp), nodellm.gateway.McpCallTool(mcp))
+        nodellm.gateway.McpFindTool(mcp), nodellm.gateway.McpCallTool(mcp)) + nodellm.gateway.BrowserTool.all(browserSessions)
     val toolBroker = ToolBroker(toolPolicy, AndroidTools(context, searchSecret), active, projects = workspace, skills = builtinSkills, documents = attachments.store, nodeTools = nodeTools)
     // Tool conversations span several long model turns plus an approval wait (measured 2–5 min per turn on the phone).
     val conversationStore = ConversationStore(java.io.File(context.filesDir, "conversations"))
@@ -86,12 +97,15 @@ class NodeRuntime(val context: Context) {
         .onFailure { android.util.Log.w("NodeLLM", "Orphan run sweep failed: ${it.javaClass.simpleName}: ${it.message}") } }, "nodellm-run-sweep").apply { isDaemon = true; start() } }
     val control = AndroidNodeControl(this)
     val prompts = PromptStore(java.io.File(context.filesDir, "prompts"))
+    /** Each chat's selected guides, and the owner-keyed copies of packaged guides (see NodeSkillStores). */
+    val chatSkills = NodeSkillStores.chats(context)
+    val skillRoutes = NodeSkillStores.routes(builtinSkills, modelSkills, skillOverrides, chatSkills, workspace)
+    /** The skill text of a master or client turn: the master's instructions, then the guides [selected] allows (null: all). */
+    val skillText: (Identity, Set<String>?) -> String = { identity, selected -> listOf(skills.context(), skillRoutes.index(identity, selected)).filter { it.isNotBlank() }.joinToString("\n\n") }
     /** Erases one client's data on "forget with data"; built from the same stores the gateway serves. */
-    val userData = nodellm.gateway.UserDataEraser(workspace, attachments.store, knowledge, prompts, activity, conversationStore, modelSkills)
-    /** The skill text of a master or client turn; the prefix warm-up reads the same text. */
-    val skillText: (Identity) -> String = { identity -> listOf(skills.context(), builtinSkills.index(identity)).filter { it.isNotBlank() }.joinToString("\n\n") }
+    val userData = nodellm.gateway.UserDataEraser(workspace, attachments.store, knowledge, prompts, activity, conversationStore, modelSkills, skillOverrides, chatSkills)
     val gateway = Gateway(keys, engine, workspace = workspace,
-        tools = toolBroker, conversations = conversations, skillContext = skillText,
+        tools = toolBroker, conversations = conversations, skillContext = skillText, skills = skillRoutes,
         admin = AdminRoutes(keys, engine, queuePolicy, toolPolicy, control, userData, conversations),
         attachments = attachments, activity = activity, prompts = prompts, knowledge = knowledge,
         nodeInfo = { diagnostics.snapshot() })

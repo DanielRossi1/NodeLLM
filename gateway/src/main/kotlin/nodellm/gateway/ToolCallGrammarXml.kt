@@ -8,20 +8,24 @@ internal object ToolCallGrammarXml {
     fun qwen(tools: List<ModelTool>): String {
         val branches = tools.joinToString(" | ") { tool ->
             GbnfText.literal("<function=${tool.name}>\n") + " " + ToolCallRules.sequence(tool, "") { arg ->
-                GbnfText.literal("<parameter=$arg>\n") + " tc-value " + GbnfText.literal("\n</parameter>\n")
+                GbnfText.literal("<parameter=$arg>\n") + ArgumentGrammar.xml(tool, arg) + GbnfText.literal("\n</parameter>\n")
             } + " " + GbnfText.literal("</function>\n")
         }
         return "answer ::= " + GbnfText.literal("<tool_call>\n") + " ($branches) " + GbnfText.literal("</tool_call>") + "\n" +
-            ToolCallRules.valueRules("</parameter>")
+            ToolCallRules.valueRules("</parameter>") + jsonRules(tools)
     }
 
     /** MiniCPM's parser closes a value at `</param>` or `</parameter>`; any value containing `</param` is therefore refused. */
     fun minicpm(tools: List<ModelTool>): String {
         val branches = tools.joinToString(" | ") { tool ->
             GbnfText.literal("<function name=\"${tool.name}\">") + " " + ToolCallRules.sequence(tool, "") { arg ->
-                GbnfText.literal("<param name=\"$arg\">") + " tc-value " + GbnfText.literal("</param>")
+                GbnfText.literal("<param name=\"$arg\">") + ArgumentGrammar.xml(tool, arg) + GbnfText.literal("</param>")
             } + " " + GbnfText.literal("</function>")
         }
-        return "answer ::= ($branches)\n" + ToolCallRules.valueRules("</param")
+        return "answer ::= ($branches)\n" + ToolCallRules.valueRules("</param") + jsonRules(tools)
     }
+
+    /** The JSON string rules a typed list value needs; nothing when no argument is a list. */
+    private fun jsonRules(tools: List<ModelTool>): String =
+        if (ArgumentGrammar.needsJsonRules(tools)) "\n" + ToolCallRules.JSON_RULES else ""
 }

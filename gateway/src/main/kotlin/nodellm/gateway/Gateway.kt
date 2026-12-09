@@ -11,7 +11,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
               private val attachments: Attachments? = null,
               private val prompts: PromptStore = PromptStore(),
               private val activity: ActivityStore = ActivityStore(),
-              skillContext: (Identity) -> String = { "" },
+              skillContext: (Identity, Set<String>?) -> String = { _, _ -> "" }, private val skills: SkillRoutes? = null,
               private val knowledge: KnowledgeBase? = null,
               private val nodeInfo: () -> Map<String, Any> = { emptyMap() },
               private val limiter: RequestRateLimiter = RequestRateLimiter(),
@@ -72,13 +72,13 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
             } catch (error: IllegalArgumentException) {
                 return Reply.error(400, "PRESET_UNAVAILABLE", error.message ?: "Invalid preset.") }
             else received
-        PromptRoutes(prompts).handle(identity, method, path, contentType, body)?.let { return it }
+        (PromptRoutes(prompts).handle(identity, method, path, contentType, body) ?: skills?.handle(identity, method, path, contentType, body))?.let { return it }
         personal.handle(identity, method, path, contentType, body)?.let { return it }
         ToolRoutes(tools).handle(identity, native, method, path, contentType, body)?.let { return it }
         tokens.handle(identity, method, path, contentType, body)?.let { return it }
         AttachmentRoutes(attachments).handle(identity, method, path, contentType, body)?.let { return it }
         KnowledgeRoutes(knowledge).handle(identity, method, path, body)?.let { return it }
-        ConversationRoutes(conversations, personal, knowledge, ::expand).handle(identity, method, path, contentType, body)?.let { return it }
+        ConversationRoutes(conversations, personal, knowledge, ::expand, skills).handle(identity, method, path, contentType, body)?.let { return it }
         return when {
             path == "/api/activity" && method == "GET" -> ActivityRoutes.view(identity, activity, workspace, attachments?.store)
             path == "/api/session" && method == "GET" -> Reply.json(200,

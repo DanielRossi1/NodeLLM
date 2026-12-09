@@ -11,13 +11,15 @@ import * as status from './status-page.js';
 import * as models from './models-page.js';
 import * as administration from './administration.js';
 import * as personal from './personal-settings.js';
+import * as skillsLibrary from './skills-library.js';
 import * as nodeState from './node-state.js';
 import { initializeTheme } from './theme.js';
 import { syncThemeWithAccount } from './theme-sync.js';
 import { navigationIcon } from './navigation-icons.js';
 import * as back from './back-navigation.js';
 const handoffError = handoff.cleared ? '' : 'The sign-in code could not be removed from this tab. Close the tab, then open the node address again without the code.';
-const pages = {chat:['Chat'],node:['Status'],models:['Models'],admin:['Administration'],profile:['Profile']};
+// The Skills page is reached from Profile and the composer, so it is not a navigation tab.
+const pages = {chat:['Chat'],node:['Status'],models:['Models'],admin:['Administration'],profile:['Profile'],skills:['Skills']};
 const content = document.querySelector('#content'), dialog = document.querySelector('#login-dialog');
 let current = 'chat', cleanup = () => {}, toastTimer;
 function toast(message) { const element = document.querySelector('#toast'); element.textContent = message; element.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => {element.hidden = true;},5000); }
@@ -27,7 +29,7 @@ function allowed(view) { return view in pages && (native.available() || !['node'
 function navigation() {
   const nav = document.querySelector('#main-nav'); nav.replaceChildren();
   for (const [id,[label]] of Object.entries(pages)) {
-    if (!allowed(id)) continue;
+    if (!allowed(id) || id === 'skills') continue;
     const button = document.createElement('button'); button.dataset.view = id; button.setAttribute('aria-current',id === current ? 'page' : 'false');
     button.append(navigationIcon(id),document.createTextNode(label)); button.onclick = () => render(id); nav.append(button);
   }
@@ -38,6 +40,8 @@ function access() {
   if (!window.confirm('Disconnect this device from the node?')) return;
   drawer.close(); work.clear(); chat.reset().catch(error => toast(error.message)); draft.clear();const forgotten=api.disconnect();render('profile');if(!forgotten)toast('Signed out for now. Clear this site’s data to remove saved access.');
 }
+/** The + menu's Skills sheet opens the Skills page on one guide (or on the list). */
+window.addEventListener('nodellm:open-skills', event => { skillsLibrary.focus(event.detail); render('skills'); });
 function render(view) {
   if (view === 'history') { drawer.open(); return; }
   const aliases = {server:'admin',clients:'admin',queue:'node',settings:'profile'};
@@ -50,6 +54,7 @@ function render(view) {
   else if (current === 'node') cleanup = status.bind();
   else if (current === 'models') cleanup = models.bind();
   else if (current === 'admin') cleanup = administration.bind(render);
+  else if (current === 'skills') cleanup = skillsLibrary.bind();
   else { cleanup = personal.bind(); document.querySelector('#profile-access')?.addEventListener('click',access); }
   content.querySelectorAll('[data-native-only]').forEach(element => element.hidden = !native.available());
   content.querySelectorAll('[data-client-only]').forEach(element => element.hidden = native.available());

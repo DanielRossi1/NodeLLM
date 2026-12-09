@@ -4,7 +4,8 @@ import nodellm.core.*
 
 class ConversationRoutes(private val conversations: ConversationEngine?, private val personal: WorkspaceRoutes,
                          private val knowledge: KnowledgeBase? = null,
-                         private val expand: (Identity, GenerationRequest) -> GenerationRequest = { _, request -> request }) {
+                         private val expand: (Identity, GenerationRequest) -> GenerationRequest = { _, request -> request },
+                         private val skills: SkillRoutes? = null) {
     init {
         conversations?.projectAlive = { identity, id -> personal.ownsProject(identity, id) }
         conversations?.projectFiles = { identity, id -> runCatching { personal.projectEntries(identity, id).mapTo(HashSet()) { it.path } }.getOrNull() }
@@ -22,6 +23,8 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
                     val requestedTools = data.remove("tools")?.asJsonArray?.map { value ->
                         require(value.isJsonPrimitive && value.asJsonPrimitive.isString); value.asString
                     } ?: emptyList()
+                    // The composer's skill selection for this chat; absent means the user's default. Never a permission.
+                    val requestedSkills = SkillSelection.parse(data.remove("skills"))
                     val requestedProject = data.remove("project")?.let { require(it.isJsonPrimitive && it.asJsonPrimitive.isString); it.asString }
                     // A deleted or foreign project makes this a plain chat: no error, and its project tools are dropped.
                     val live = ProjectDetachment.resolve(requestedProject, { personal.ownsProject(identity, it) }) { personal.projectEntries(identity, it) }
@@ -53,18 +56,21 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
                     // A damaged library index disables its search tool, not the owner's conversations.
                     val library = try { knowledge?.list(identity.userId) } catch (_: KnowledgeIndexInvalid) { null }
                     val saveSkill = SkillSaveRequest.asked(generation.messages, generation.parameters) || engine.skillSaveEnabled(identity)
+                    val selected: Set<String>? = skills?.selection(identity, requestedSkills, BuiltinSkills.NAME in available)
+                    if (chat != null && requestedSkills != null) selected?.let { skills?.remember(identity, chat, it) }
                     val names = ModelToolCatalog.forConversation(((research ?: requested) + automatic(requested, beyond, library?.isNotEmpty() == true, saveSkill)
                         .filter { it in available } + workTools(project, available)).distinct().filter { it != KnowledgeSearchTool.NAME || library != null }, generation.messages)
-                    val personalized = personal.personalize(identity, generation).let { request ->
+                    val personalized = personal.personalize(identity, generation, selected).let { request ->
                         if (live == null) request else live.let { (id, files) -> val canWrite = ProjectWriteTool.NAME in names
                             request.copy(parameters = ProjectWriteTool.withContext(request.parameters, files, canWrite, ProjectMemory.context(files.map { it.path }, canWrite) { personal.projectText(identity, id, it) })) } }
                         .let { request -> if (research == null) request else request.copy(parameters = DeepResearch.withContext(request.parameters)) }
                         .let { request -> if (KnowledgeSearchTool.NAME !in names) request else request.copy(parameters =
                             KnowledgeSearchTool.withContext(request.parameters, library!!.map { it.name })) }
+                        .let { request -> skills?.preload(identity, request, selected) ?: request }
                     // Work runs get the full step and call budget so a fix-run-fix cycle fits; chat keeps its defaults.
                     val steps = when { project != null -> ConversationGuards.MAXIMUM_STEPS; research != null -> DeepResearch.STEPS; else -> null }
                     val calls = when { project != null -> ConversationGuards.MAXIMUM_CALLS; research != null -> DeepResearch.CALLS; else -> null }
-                    Reply.json(202, engine.submit(identity, personalized, names, personal.historyEnabled(identity), project, chat, steps, calls, typed + carried, previous))
+                    Reply.json(202, engine.submit(identity, personalized, names, personal.historyEnabled(identity), project, chat, steps, calls, typed + carried, previous, selected))
                 }
                 path.startsWith("/api/conversations/runs/") -> {
                     val id = path.removePrefix("/api/conversations/runs/")

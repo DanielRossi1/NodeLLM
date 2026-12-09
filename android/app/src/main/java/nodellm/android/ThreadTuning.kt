@@ -13,10 +13,12 @@ import java.io.File
 /** Per-model thread tuning: stored results keyed by device and model, the sweep after a load, and the master's re-tune. */
 class ThreadTuning(private val node: NodeRuntime) {
     private val cache = TuningCache(File(node.context.filesDir, "tuning"))
-    private val runner by lazy { TuningRunner(node.engine, node.master, { NativeTuningHost(it as NativeBackend, node.context, node.engine::waiting) }, node.cpuTopology, cache) }
+    private val runner by lazy { TuningRunner(node.engine, node.master, { NativeTuningHost(it as NativeBackend, node.context, node.engine::waiting, sweepStamp) }, node.cpuTopology, cache) }
     private val lock = Any()
     private val startedAt = SystemClock.elapsedRealtime()
     private var sweeping: String? = null
+    /** The engine instance the running sweep started on; every host call and the queued control job re-check it (see [LoadStamp]). */
+    @Volatile private var sweepStamp = LoadStamp(null, 0L, 0L)
     /** A load that arrived during another model's sweep: measured after that sweep ends, if it is still the loaded model. */
     private var pending: String? = null
     /** The last sweep outcome per model, kept in memory for the status page (its candidates explain a skipped sweep). */
@@ -54,10 +56,10 @@ class ThreadTuning(private val node: NodeRuntime) {
         synchronized(lock) { if (sweeping != null) { pending = id; return }; sweeping = id }
         val key = keyOf(id); val decode = node.backend.loadedThreads; val batch = node.backend.loadedThreadsBatch
         val weightBytes = node.modelStorage.registry.get(id).bytes
-        val handle = node.backend.handle
+        val stamp = node.backend.stamp(); sweepStamp = stamp
         Thread({
             try {
-                val outcome = sweepWhenSafe(id, handle, key, decode, batch, weightBytes)
+                val outcome = sweepWhenSafe(id, stamp, key, decode, batch, weightBytes)
                 synchronized(lock) { outcomes[id] = outcome }
             } catch (error: Exception) {
                 Log.w("NodeLLM", "Thread tuning did not finish: ${error.message}")
@@ -70,23 +72,23 @@ class ThreadTuning(private val node: NodeRuntime) {
     }
 
     /** Waits while the gate names a busy or fresh state; stops when another model is loaded or free RAM is too low. */
-    private fun sweepWhenSafe(id: String, handle: Long, key: String, decode: Int, batch: Int, weightBytes: Long): TuningOutcome {
+    private fun sweepWhenSafe(id: String, stamp: LoadStamp, key: String, decode: Int, batch: Int, weightBytes: Long): TuningOutcome {
         while (true) {
-            if (node.backend.handle != handle || node.modelStorage.activeId() != id)
+            if (node.backend.stamp() != stamp || node.modelStorage.activeId() != id)
                 return TuningOutcome(TuningState.KEPT, decode, batch, emptyList(), TuningGate.MODEL_CHANGED)
             val reason = TuningGate.blocker(SystemClock.elapsedRealtime() - startedAt, node.engine.waiting(), node.engine.masterBusy(),
                 node.modelStorage.availableRam(), warmingUp = node.prefixWarmup.inProgress())
             when (reason) {
-                null -> return runner.untilIdle(key, decode, batch, weightBytes, loadedKey = { loadedKeyIf(id, handle) })
+                null -> return runner.untilIdle(key, decode, batch, weightBytes, loadedKey = { loadedKeyIf(id, stamp) }, verify = { stamp.requireCurrent(node.backend.stamp()) })
                 TuningGate.LOW_MEMORY -> return TuningOutcome(TuningState.KEPT, decode, batch, emptyList(), reason)
                 else -> Thread.sleep(DEFER_MILLIS)
             }
         }
     }
 
-    /** The key of model [id] while it is still the loaded instance behind [handle]; null once it was replaced or unloaded. */
-    private fun loadedKeyIf(id: String, handle: Long): String? =
-        if (node.backend.handle == handle && node.modelStorage.activeId() == id) runCatching { keyOf(id) }.getOrNull() else null
+    /** The key of model [id] while it is still the loaded instance named by [stamp]; null once it was replaced or unloaded. */
+    private fun loadedKeyIf(id: String, stamp: LoadStamp): String? =
+        if (node.backend.stamp() == stamp && node.modelStorage.activeId() == id) runCatching { keyOf(id) }.getOrNull() else null
 
     /** Device, app build, model file, CPU variant and the pinned llama.cpp commit; any change makes a stored result unusable. */
     private fun keyOf(id: String): String {

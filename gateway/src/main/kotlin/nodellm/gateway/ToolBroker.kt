@@ -36,7 +36,7 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
             "reason" to if (!tool.ready) tool.reason else if (decision == Decision.DENY) "Denied by master" else if (decision == Decision.ASK) "Requires approval on the phone" else "Available")
     }
     fun submit(identity: Identity, tool: String, arguments: Map<String, String>, mode: String = "policy",
-               trusted: Set<String> = emptySet()): Map<String, Any?> = synchronized(lock) {
+               trusted: Set<String> = emptySet(), selectedSkills: Set<String>? = null): Map<String, Any?> = synchronized(lock) {
         check(!closed)
         if (!eligible(identity)) throw ToolDenied()
         val definition = catalog().find { it.id == tool } ?: throw IllegalArgumentException("Unknown tool")
@@ -56,7 +56,7 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
             val oldest = runs.entries.firstOrNull { !it.value.outstanding() } ?: throw QueueFull("Tool journal is full")
             runs.remove(oldest.key)
         }
-        val run = ToolRun(identity, tool, ProjectBase.bound(projects, identity, tool, accepted), clock(), mode, trusted, bound = bound(tool) + ProjectBase.boundNames(tool)).also { it.readOnly = nodeTool(tool)?.readOnly == true }
+        val run = ToolRun(identity, tool, ProjectBase.bound(projects, identity, tool, accepted), clock(), mode, trusted, bound = bound(tool) + ProjectBase.boundNames(tool), selectedSkills = selectedSkills).also { it.readOnly = nodeTool(tool)?.readOnly == true }
         ToolConsent.admit(run, policy, clock())
         runs[run.id] = run
         if (run.state == "QUEUED") { if(tool==UserQuestion.NAME)run.state="WAITING_INPUT" else schedule(run) }
@@ -114,7 +114,7 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
                 val result = when (run.tool) {
                     ProjectWriteTool.NAME -> ProjectWriteTool.execute(projects!!, run.identity, run.arguments)
                     ProjectWriteTool.READ -> ProjectWriteTool.read(projects!!, run.identity, run.arguments)
-                    BuiltinSkills.NAME -> ToolExecution(skills!!.body(run.identity, run.arguments.getValue("name")))
+                    BuiltinSkills.NAME -> ToolExecution(skills!!.body(run.identity, run.arguments.getValue("name"), run.selectedSkills))
                     CsvTool.NAME -> CsvTool.execute(run.arguments)
                     DocumentReadTool.NAME -> DocumentReadTool.read(documents!!,run.identity.userId,run.arguments)
                     else -> nodeTool(run.tool)?.execute(run.identity, run.arguments) { !permitted(run) }

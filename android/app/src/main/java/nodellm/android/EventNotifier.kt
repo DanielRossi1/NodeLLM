@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  */
 class EventNotifier(private val context: Context, private val node: NodeRuntime) : AutoCloseable {
     private val watch = NodeEventWatch(node.master.userId)
-    private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "nodellm-notifications").apply { isDaemon = true } }
+    private val timer = Executors.newSingleThreadScheduledExecutor(BackgroundThreads.factory("nodellm-notifications"))
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val ids = mutableMapOf<String, Int>()
     private var runs: List<Map<String, Any?>> = emptyList()

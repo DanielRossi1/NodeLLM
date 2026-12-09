@@ -3,6 +3,10 @@
 # LLAMA_TWO_PASS_CANDIDATES (default 1024) are rescored exactly from the original rows (tied embedding, or an untied
 # output kept unrepacked in the mapping). Hooked in build_lora_mm through a registry, so every architecture qualifies.
 # SM-A528B Qwen3.5-2B Q4_K_M: decode 9.49 -> 11.23 t/s, load +0.6 s, KL vs exact 6.5e-3. Off unless the variable is set.
+# Robustness: candidate selection is a strict total order (finite logits by value, ties and non-finite ones by id), so
+# NaN/Inf never reach nth_element with an invalid ordering; a finalize node after the exact rescoring clamps every
+# non-candidate below the highest finite refined logit (stays finite for grammars) and scores non-candidates exactly
+# when the coarse value is non-finite or no candidate is finite; the registry entry is removed in ~llama_model().
 diff --color -ruN a/src/CMakeLists.txt b/src/CMakeLists.txt
 --- a/src/CMakeLists.txt
 +++ b/src/CMakeLists.txt
@@ -91,6 +95,21 @@ diff --color -ruN a/src/llama-model-loader.cpp b/src/llama-model-loader.cpp
          // avoid using a host buffer when using mmap
          auto * buft_dev = ggml_backend_buft_get_device(buft);
          if (use_mmap && buft_dev && buft == ggml_backend_dev_host_buffer_type(buft_dev)) {
+diff --color -ruN a/src/llama-model.cpp b/src/llama-model.cpp
+--- a/src/llama-model.cpp
++++ b/src/llama-model.cpp
+@@ -1,4 +1,5 @@
+ #include "llama-model.h"
++#include "llama-two-pass-head.h"
+ 
+ #include "llama-arch.h"
+ #include "llama-ext.h"
+@@ -1332,4 +1333,5 @@
+ llama_model::~llama_model() {
++    llama_two_pass_head_unregister(two_pass_head);
+     for (auto * lora : loras) {
+         delete lora;
+     }
 diff --color -ruN a/src/llama-two-pass-head.cpp b/src/llama-two-pass-head.cpp
 --- a/src/llama-two-pass-head.cpp
 +++ b/src/llama-two-pass-head.cpp
@@ -216,7 +235,7 @@ diff --color -ruN a/src/llama-two-pass-head.cpp b/src/llama-two-pass-head.cpp
 diff --color -ruN a/src/llama-two-pass-head.h b/src/llama-two-pass-head.h
 --- a/src/llama-two-pass-head.h
 +++ b/src/llama-two-pass-head.h
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,27 @@
 +#pragma once
 +
 +// Two-pass output layer (NodeLLM). A low-bit copy of a tied output matrix scores the whole vocabulary,
@@ -238,13 +257,16 @@ diff --color -ruN a/src/llama-two-pass-head.h b/src/llama-two-pass-head.h
 +// True when LLAMA_TWO_PASS_HEAD asks for a coarse copy (the loader then keeps an untied output unrepacked).
 +bool llama_two_pass_head_requested();
 +
++// Removes the registry entry of a model's coarse copy (called by ~llama_model, so a recycled tensor address never resolves).
++void llama_two_pass_head_unregister(const std::shared_ptr<llama_two_pass_head> & st);
++
 +// Logits [n_vocab, n_tokens] when `w` is an output matrix with a coarse copy (registered by prepare), else nullptr.
 +// Called from llm_graph_context::build_lora_mm, so every architecture with a tied head is covered.
 +ggml_tensor * llama_two_pass_head_apply(ggml_context * ctx, const ggml_tensor * w, ggml_tensor * cur);
 diff --color -ruN a/src/llama-two-pass-head-impl.h b/src/llama-two-pass-head-impl.h
 --- a/src/llama-two-pass-head-impl.h
 +++ b/src/llama-two-pass-head-impl.h
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,25 @@
 +#pragma once
 +
 +// Private state and graph ops of the two-pass output layer (llama-two-pass-head.h).
@@ -260,6 +282,7 @@ diff --color -ruN a/src/llama-two-pass-head-impl.h b/src/llama-two-pass-head-imp
 +    const ggml_tensor *     exact  = nullptr;  // tied token embedding, host-readable standard layout
 +    int                     n_cand = 1024;
 +    int64_t                 max_rows = 2;      // larger batches use the exact matmul (LLAMA_TWO_PASS_MAX_ROWS)
++    const ggml_tensor *     key = nullptr;     // registry key (the output matrix), set by register
 +};
 +
 +// Makes `w` resolve to `st` in llama_two_pass_head_apply for as long as `st` lives.
@@ -268,21 +291,39 @@ diff --color -ruN a/src/llama-two-pass-head-impl.h b/src/llama-two-pass-head-imp
 +void llama_two_pass_quantize_q2_K(const float * x, void * dst, int64_t k);
 +void llama_two_pass_head_select(ggml_tensor * dst, int ith, int nth, void * userdata);
 +void llama_two_pass_head_refine(ggml_tensor * dst, int ith, int nth, void * userdata);
++void llama_two_pass_head_finalize(ggml_tensor * dst, int ith, int nth, void * userdata);
 diff --color -ruN a/src/llama-two-pass-head-ops.cpp b/src/llama-two-pass-head-ops.cpp
 --- a/src/llama-two-pass-head-ops.cpp
 +++ b/src/llama-two-pass-head-ops.cpp
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,178 @@
 +#include "llama-two-pass-head-impl.h"
 +
 +#include <algorithm>
++#include <cmath>
 +#include <mutex>
 +#include <unordered_map>
 +#include <functional>
 +#include <numeric>
 +#include <vector>
 +
++// Selection order. Non-finite logits rank below every finite one; ties and non-finite logits fall back to the lower id,
++// so the comparators are strict weak/total orders (nth_element is undefined behaviour for an inconsistent one, e.g. NaN
++// with operator>) and the chosen set does not depend on the library's partitioning.
++static bool value_ranks_above(float a, float b) {
++    const bool fa = std::isfinite(a), fb = std::isfinite(b);
++    return fa && fb ? a > b : fa && !fb;
++}
++static bool id_ranks_above(const float * l, int32_t a, int32_t b) {
++    const bool fa = std::isfinite(l[a]), fb = std::isfinite(l[b]);
++    if (fa != fb) {
++        return fa;
++    }
++    return fa && l[a] != l[b] ? l[a] > l[b] : a < b;
++}
++
 +// Picks the top n_cand coarse logits of every column into dst (I32 [n_cand, n_tokens]). A threshold from a
-+// strided sample keeps the full sort off the 10^5-entry vocabulary; exact fallback when the sample misjudges.
++// strided sample keeps the full sort off the 10^5-entry vocabulary; exact fallback when the sample misjudges
++// or is not finite.
 +void llama_two_pass_head_select(ggml_tensor * dst, int ith, int nth, void * userdata) {
 +    GGML_UNUSED(nth);
 +    GGML_UNUSED(userdata);
@@ -298,17 +339,30 @@ diff --color -ruN a/src/llama-two-pass-head-ops.cpp b/src/llama-two-pass-head-op
 +        for (int64_t v = 0; v < n_vocab; v += stride) sample.push_back(l[v]);
 +        // Rank of n_cand in the sample, doubled for margin.
 +        const int64_t rank = std::min<int64_t>((int64_t) sample.size() - 1, 2 * n_cand / stride + 8);
-+        std::nth_element(sample.begin(), sample.begin() + rank, sample.end(), std::greater<float>());
-+        float thr = sample[rank];
++        std::nth_element(sample.begin(), sample.begin() + rank, sample.end(), value_ranks_above);
++        const float thr = sample[rank];
 +        pick.clear();
-+        for (int64_t v = 0; v < n_vocab; ++v) if (l[v] >= thr) pick.push_back((int32_t) v);
++        if (std::isfinite(thr)) {
++            for (int64_t v = 0; v < n_vocab; ++v) if (l[v] >= thr) pick.push_back((int32_t) v);
++        }
 +        if ((int64_t) pick.size() < n_cand) {
 +            pick.resize(n_vocab);
 +            std::iota(pick.begin(), pick.end(), 0);
 +        }
-+        std::nth_element(pick.begin(), pick.begin() + n_cand, pick.end(), [l](int32_t a, int32_t b) { return l[a] > l[b]; });
++        std::nth_element(pick.begin(), pick.begin() + n_cand, pick.end(), [l](int32_t a, int32_t b) { return id_ranks_above(l, a, b); });
 +        std::copy(pick.begin(), pick.begin() + n_cand, out);
 +    }
++}
++
++// Exact logit of vocabulary row r for hidden vector h (rows dequantized from the original matrix, 4 accumulators).
++static float exact_logit(const llama_two_pass_head * st, int32_t r, const float * h, int64_t n_embd, std::vector<float> & row) {
++    const ggml_to_float_t to_float = ggml_get_type_traits(st->exact->type)->to_float;
++    to_float((const char *) st->exact->data + r * st->exact->nb[1], row.data(), n_embd);
++    float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
++    for (int64_t k = 0; k + 3 < n_embd; k += 4) {
++        a0 += row[k] * h[k]; a1 += row[k + 1] * h[k + 1]; a2 += row[k + 2] * h[k + 2]; a3 += row[k + 3] * h[k + 3];
++    }
++    return (a0 + a1) + (a2 + a3);
 +}
 +
 +// Rescores the selected candidates exactly, in place; candidates are split across threads.
@@ -317,7 +371,6 @@ diff --color -ruN a/src/llama-two-pass-head-ops.cpp b/src/llama-two-pass-head-op
 +    const ggml_tensor * sel = dst->src[1];
 +    const ggml_tensor * hid = dst->src[2];
 +    const int64_t n_embd = hid->ne[0], n_cand = sel->ne[0];
-+    const ggml_to_float_t to_float = ggml_get_type_traits(st->exact->type)->to_float;
 +    thread_local std::vector<float> row;
 +    row.resize(n_embd);
 +    for (int64_t j = 0; j < dst->ne[1]; ++j) {
@@ -325,13 +378,55 @@ diff --color -ruN a/src/llama-two-pass-head-ops.cpp b/src/llama-two-pass-head-op
 +        const float * h = (const float *) ((const char *) hid->data + j * hid->nb[1]);
 +        const int32_t * cand = (const int32_t *) ((const char *) sel->data + j * sel->nb[1]);
 +        for (int64_t c = ith; c < n_cand; c += nth) {
-+            const int32_t r = cand[c];
-+            to_float((const char *) st->exact->data + r * st->exact->nb[1], row.data(), n_embd);
-+            float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
-+            for (int64_t k = 0; k + 3 < n_embd; k += 4) {
-+                a0 += row[k] * h[k]; a1 += row[k + 1] * h[k + 1]; a2 += row[k + 2] * h[k + 2]; a3 += row[k + 3] * h[k + 3];
++            logits[cand[c]] = exact_logit(st, cand[c], h, n_embd, row);
++        }
++    }
++}
++
++// After the rescoring: a non-candidate keeps its coarse logit while it stays below the best exactly scored token (the
++// coarse copy is a ranking tool, its values are noise at the 1e-1 scale); above that it is clamped just under the highest
++// finite refined logit, so a coarse overshoot can never win the argmax over an exactly scored token, and the value stays
++// finite for grammar masks. Clamping to the lowest refined logit instead was measured on Qwen3-0.6B (q2_K, 302 positions):
++// KL vs exact 1.2e-2 against 4.2e-3 for this bound, which leaves the distribution unchanged while the clamp is idle.
++// A non-finite coarse value, or a column without any finite refined logit, is scored exactly instead. Candidate values
++// are never written here, so every thread reaches the same decision; threads split the vocabulary range.
++void llama_two_pass_head_finalize(ggml_tensor * dst, int ith, int nth, void * userdata) {
++    const auto * st = (const llama_two_pass_head *) userdata;
++    const ggml_tensor * sel = dst->src[1];
++    const ggml_tensor * hid = dst->src[2];
++    const int64_t n_embd = hid->ne[0], n_cand = sel->ne[0], n_vocab = dst->ne[0];
++    const int64_t begin = n_vocab * ith / nth, end = n_vocab * (ith + 1) / nth;
++    thread_local std::vector<float> row;
++    thread_local std::vector<uint8_t> is_candidate;
++    row.resize(n_embd);
++    if ((int64_t) is_candidate.size() != n_vocab) {
++        is_candidate.assign(n_vocab, 0);  // all-zero between calls: each column clears the flags it set
++    }
++    for (int64_t j = 0; j < dst->ne[1]; ++j) {
++        float * logits = (float *) ((char *) dst->data + j * dst->nb[1]);
++        const float * h = (const float *) ((const char *) hid->data + j * hid->nb[1]);
++        const int32_t * cand = (const int32_t *) ((const char *) sel->data + j * sel->nb[1]);
++        float highest = -INFINITY;
++        for (int64_t c = 0; c < n_cand; ++c) {
++            is_candidate[cand[c]] = 1;
++            if (std::isfinite(logits[cand[c]])) {
++                highest = std::max(highest, logits[cand[c]]);
 +            }
-+            logits[r] = (a0 + a1) + (a2 + a3);
++        }
++        const bool have_bound = std::isfinite(highest);
++        const float bound = have_bound ? std::nextafter(highest, -INFINITY) : 0.0f;
++        for (int64_t v = begin; v < end; ++v) {
++            if (is_candidate[v]) {
++                continue;
++            }
++            if (!have_bound || !std::isfinite(logits[v])) {
++                logits[v] = exact_logit(st, (int32_t) v, h, n_embd, row);
++            } else if (logits[v] > bound) {
++                logits[v] = bound;
++            }
++        }
++        for (int64_t c = 0; c < n_cand; ++c) {
++            is_candidate[cand[c]] = 0;
 +        }
 +    }
 +}
@@ -343,6 +438,18 @@ diff --color -ruN a/src/llama-two-pass-head-ops.cpp b/src/llama-two-pass-head-op
 +void llama_two_pass_head_register(const ggml_tensor * w, const std::shared_ptr<llama_two_pass_head> & st) {
 +    std::lock_guard<std::mutex> lock(registry_mutex);
 +    registry[w] = st;
++    st->key = w;
++}
++
++void llama_two_pass_head_unregister(const std::shared_ptr<llama_two_pass_head> & st) {
++    if (!st) {
++        return;
++    }
++    std::lock_guard<std::mutex> lock(registry_mutex);
++    auto it = registry.find(st->key);
++    if (it != registry.end() && it->second.lock() == st) {
++        registry.erase(it);
++    }
 +}
 +
 +ggml_tensor * llama_two_pass_head_apply(ggml_context * ctx, const ggml_tensor * w, ggml_tensor * cur) {
@@ -364,7 +471,8 @@ diff --color -ruN a/src/llama-two-pass-head-ops.cpp b/src/llama-two-pass-head-op
 +    ggml_tensor * sel = ggml_custom_4d(ctx, GGML_TYPE_I32, n_cand, coarse->ne[1], 1, 1, sel_args, 1,
 +                                       llama_two_pass_head_select, GGML_N_TASKS_MAX, st.get());
 +    ggml_tensor * args[] = { sel, cur };
-+    return ggml_custom_inplace(ctx, coarse, args, 2, llama_two_pass_head_refine, GGML_N_TASKS_MAX, st.get());
++    ggml_tensor * refined = ggml_custom_inplace(ctx, coarse, args, 2, llama_two_pass_head_refine, GGML_N_TASKS_MAX, st.get());
++    return ggml_custom_inplace(ctx, refined, args, 2, llama_two_pass_head_finalize, GGML_N_TASKS_MAX, st.get());
 +}
 diff --color -ruN a/src/llama-two-pass-quant.cpp b/src/llama-two-pass-quant.cpp
 --- a/src/llama-two-pass-quant.cpp

@@ -14,7 +14,8 @@ import javax.net.ssl.SSLSocketFactory
 /** Public HTTPS only, pinned to the validated DNS answer. No credentials, cookies or private-network access. */
 class PublicHttps {
     data class Response(val url: String,val status: Int,val headers: Map<String,String>,val body: ByteArray)
-    fun get(url: String,cancelled: ()->Boolean = {false}): Response {
+    /** With [follow] false a redirect is returned as is, so a caller that owns the page address can navigate each hop itself. */
+    fun get(url: String,cancelled: ()->Boolean = {false},follow: Boolean = true): Response {
         var current=url
         val deadline=System.nanoTime()+20_000_000_000L
         repeat(4) {
@@ -33,7 +34,7 @@ class PublicHttps {
                     read(socket.inputStream,current) { cancelled() || System.nanoTime()>=deadline }
                 }
             } finally { raw.close() }
-            if(response.status !in setOf(301,302,303,307,308))return response
+            if(!follow || response.status !in setOf(301,302,303,307,308))return response
             current=uri.resolve(response.headers["location"] ?: error("Redirect has no destination")).toString()
         }
         error("Too many web redirects")

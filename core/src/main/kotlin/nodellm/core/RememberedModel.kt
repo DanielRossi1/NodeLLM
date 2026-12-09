@@ -9,6 +9,8 @@ class RememberedModel(private val store: Store) {
         fun read(key: String): String?
         /** Null removes the key. Returns false when the write was not stored. */
         fun write(key: String, value: String?): Boolean
+        /** Applies every entry together; a store with real transactions overrides this so a crash never leaves half of them. */
+        fun writeAll(values: Map<String, String?>): Boolean = values.map { (key, value) -> write(key, value) }.all { it }
     }
 
     /** Stores [fileName] as the last chosen model; false when the store refused the write. */

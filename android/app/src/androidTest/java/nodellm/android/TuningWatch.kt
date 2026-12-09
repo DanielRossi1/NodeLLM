@@ -22,7 +22,7 @@ object TuningWatch {
         // The instrumentation ends by stopping the app process, so the node runs here as in the other smoke paths.
         context.startForegroundService(Intent(context, NodeService::class.java))
         waitForModel(node)
-        if (arguments.getString("probe") == "true") return mapOf("rawBench" to (1..3).map { NativeTuningHost(node.backend, context) { false }.bench(TuningPolicy.PROMPT_TOKENS, TuningPolicy.DECODE_TOKENS).toList() })
+        if (arguments.getString("probe") == "true") return mapOf("rawBench" to (1..3).map { NativeTuningHost(node.backend, context, { false }, node.backend.stamp()).bench(TuningPolicy.PROMPT_TOKENS, TuningPolicy.DECODE_TOKENS).toList() })
         val enable = arguments.getString("enableAutomaticThreads") == "true" && !original.automaticThreads
         val presetBefore = mapOf("automaticThreads" to original.automaticThreads)
         if (!enable) return mapOf("presetBefore" to presetBefore, "note" to "automatic threads not enabled", "result" to observe(node, arguments))
@@ -91,7 +91,7 @@ object TuningWatch {
         val jobs = node.engine.adminJobs(node.master, Channel.NATIVE)
         val job = jobs.firstOrNull { it["id"] == jobId }
         waitUntil(30 * 60_000L) { tuning()["state"] != "measuring" }
-        val rawBench = (1..2).map { NativeTuningHost(node.backend, node.context) { false }.bench(TuningPolicy.PROMPT_TOKENS, TuningPolicy.DECODE_TOKENS).toList() }
+        val rawBench = (1..2).map { NativeTuningHost(node.backend, node.context, { false }, node.backend.stamp()).bench(TuningPolicy.PROMPT_TOKENS, TuningPolicy.DECODE_TOKENS).toList() }
         return mapOf("sweepSeenAtMs" to sweepSeenAtMs, "masterSubmittedAtMs" to submittedAtMs, "masterJob" to job?.get("state"),
             "masterCompletionTokens" to job?.get("completionTokens"), "jobs" to jobs.map { mapOf("state" to it["state"], "priority" to it["priority"]) },
             "cpuCBeforeSubmit" to cpuBefore, "cpuCAtEnd" to BenchEnv.cpuThermalC(), "thermalInputs" to thermal, "rawBenchAfterSweep" to rawBench,

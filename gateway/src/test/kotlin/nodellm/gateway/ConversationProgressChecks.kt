@@ -14,7 +14,7 @@ fun main() {
         fixture.answer = { _, parameters -> if (parameters.tools.isEmpty()) { closed++; if (closed == 1) CODE_CALL else "Answer: the page is missing." }
             else "<function name=\"code.run\"><param name=\"language\">javascript</param><param name=\"code\">print(${++call})</param></function>" }
         val run = fixture.terminal(fixture.submit(tokens = 512))
-        check(run["state"].asString == "COMPLETED" && "page is missing" in run["output"].asString && fixture.executions.get() == 2) { run.toString() }
+        check(run["state"].asString == "COMPLETED" && "page is missing" in run["output"].asString && fixture.executions.get() == RepeatedResults.CLOSE_AT) { run.toString() }
     }
     // Two sterile final steps do not fail the run: it answers from its results, keeps the text the model wrote, and says why no call ran.
     ConversationFixture().use { fixture ->

@@ -53,7 +53,7 @@ std::unique_ptr<MtpDraft> MtpDraft::create(llama_context *target, llama_context_
 MtpDraft::MtpDraft(llama_context *target, llama_context *mtp)
     : target_(target), mtp_(mtp, llama_free), batch_(llama_batch_ext_init(mtp)),
       n_embd_(static_cast<size_t>(llama_model_n_embd_out(llama_get_model(target)))),
-      n_vocab_(llama_vocab_n_tokens(llama_model_get_vocab(llama_get_model(target)))), zero_(n_embd_, 0.0f) {
+      n_vocab_(draft_width(target).rows), step_cost_(draft_width(target).step_cost), zero_(n_embd_, 0.0f) {
     llama_set_embeddings_nextn(target_, true, /*masked*/ false);  // h for every target row: the mirror needs them all
     llama_set_embeddings_nextn(mtp, true, /*masked*/ true);       // h of the drafted row: input of the next step
 }

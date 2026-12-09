@@ -10,7 +10,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
     private val hub = HubCatalog(http)
     private val importer = ModelImport(node)
     private val downloads = ModelDownload({ node.modelStorage.registry }, http, node::notifyUi, { node.maximumModelBytes() },
-        DownloadRetry(), { NetworkStatus.online(node.context) }, { node.server != null })
+        DownloadRetry(), { NetworkStatus.online(node.context) }, { node.server != null }, { !node.engine.idle() }, BackgroundThreads::lower)
     /** A validated network resumes a download that network loss paused; a user pause is never resumed here. */
     private val networkWatch = DownloadNetworkWatch(node.context) {
         Thread({ runCatching { downloads.networkRestored(node.server != null) } }, "nodellm-download-resume").apply { isDaemon = true; start() }
@@ -24,13 +24,13 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         ((this["weightsBufferBytes"] as? Number) ?: (this["modelTensorBytes"] as? Number))?.toLong()?.takeIf { it > 0 } } else null
     /** Verdict for [id]. The loaded model is judged as if reloaded: its held weights and KV buffers are credited back to free RAM.
      *  [selected] is read once by the caller, so a listing does not re-read the library for every model. */
-    private fun memoryAssessment(id: String,descriptor: nodellm.core.ModelDescriptor,context: Int,cache: nodellm.core.KvCacheMode,free: Long,streaming: Boolean = false,
+    private fun memoryAssessment(id: String,descriptor: nodellm.core.ModelDescriptor,context: Int,cache: nodellm.core.KvFormat,free: Long,streaming: Boolean = false,
                                  selected: nodellm.core.LocalModel? = node.modelStorage.activeRecord()): Map<String,Any?> {
         val active=loadedActive(id, selected)
         val snapshot=node.backend.memorySnapshot
-        val resident=if(active && (snapshot["cacheInitialized"]==true || node.backend.loadedKvCache!=nodellm.core.KvCacheMode.F16)) (snapshot["kvBufferBytes"] as? Number)?.toLong() ?: 0L else 0L
+        val resident=if(active && (snapshot["cacheInitialized"]==true || node.backend.loadedKv!=nodellm.core.KvFormat.F16)) (snapshot["kvBufferBytes"] as? Number)?.toLong() ?: 0L else 0L
         val held=if(active) nodellm.core.ModelMemory.heldByLoadedInstance(descriptor,observedWeights(id, selected),node.backend.loadedStreaming,resident) else 0L
-        val loaded=active && node.backend.models.firstOrNull()?.contextSize==context && node.backend.loadedKvCache==cache
+        val loaded=active && node.backend.models.firstOrNull()?.contextSize==context && node.backend.loadedKv==cache
         // Another model: the loaded one is unloaded before this load (ModelSwap), so its weights and KV count as released.
         val released=if(active) 0L else node.modelStorage.loadedEngine(id, selected)?.releasedBytes ?: 0L
         val memory=nodellm.core.ModelMemory.estimate(descriptor,context,free,true,cache,observedWeights(id, selected),streamed=streaming,credit=if(active) held else released,
@@ -39,15 +39,15 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         if (released <= 0) return view
         return view+mapOf("switchFrom" to selected?.displayName,"switchReleasedBytes" to released)
     }
-    override fun memory(id: String,context: Int,cache: nodellm.core.KvCacheMode, streaming: Boolean): Any {
+    override fun memory(id: String,context: Int,cache: nodellm.core.KvFormat, streaming: Boolean): Any {
         val descriptor=nodellm.core.ModelDescriptor.inspect(node.modelStorage.registry.file(id))
         require(descriptor.contextLength==null || context<=descriptor.contextLength) { "Context exceeds the limit declared by the model" }
         KvFormatRules.unsupportedReason(descriptor, cache)?.let { throw IllegalArgumentException("Unsupported KV cache format for this model: $it") }
         val limits = node.modelStorage.automaticLimits(id,cache,streaming)
         return memoryAssessment(id,descriptor,context,cache,availableRam(),streaming) +
             ("automatic" to mapOf("contextSize" to limits.contextSize,"maximumTokens" to limits.maximumTokens,"kvBytes" to limits.kvBytes,
-                "freeBytes" to limits.freeBytes,"ramLimited" to limits.ramLimited,
-                "memory" to memoryAssessment(id,descriptor,limits.contextSize,cache,availableRam(),streaming)))
+                "freeBytes" to limits.freeBytes,"ramLimited" to limits.ramLimited,"streamed" to limits.streamed,
+                "memory" to memoryAssessment(id,descriptor,limits.contextSize,cache,availableRam(),limits.streamed)))
     }
     /** Every KV format with its compatibility, RAM fit at [context] and the recommendation (master only). */
     override fun kvFormats(id: String, context: Int): Any {
@@ -64,7 +64,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val variant = hub.resolve(repository,revision,path)
         val descriptor = HubModelHeader(http).inspect(variant)
         val snapshot=node.backend.memorySnapshot
-        val resident=if(snapshot["cacheInitialized"]==true || node.backend.loadedKvCache!=nodellm.core.KvCacheMode.F16)(snapshot["kvBufferBytes"] as? Number)?.toLong() ?: 0L else 0L
+        val resident=if(snapshot["cacheInitialized"]==true || node.backend.loadedKv!=nodellm.core.KvFormat.F16)(snapshot["kvBufferBytes"] as? Number)?.toLong() ?: 0L else 0L
         return mapOf("descriptor" to descriptor,"notLoadable" to descriptor.notLoadable,"memory" to nodellm.core.ModelFit.assess(nodellm.core.ModelMemory.estimate(descriptor,context,availableRam(),false,totalBytes=totalRam()),residentKvBytes=resident))
     }
     override fun preset(id: String) = node.modelStorage.preset(id)
@@ -73,9 +73,9 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         if (node.modelStorage.activeId() == id) node.operations.requireIdle()
         // Fresh header read: older registry records lack the sliding-window fields used by the estimate.
         val descriptor = nodellm.core.ModelDescriptor.inspect(node.modelStorage.registry.file(id))
-        KvFormatRules.unsupportedReason(descriptor, preset.kvCache)?.let { throw IllegalArgumentException("Unsupported KV cache format for this model: $it") }
-        val loaded=node.modelStorage.activeId()==id && node.backend.models.firstOrNull()?.contextSize==preset.contextSize && node.backend.loadedKvCache==preset.kvCache
-        val estimate=nodellm.core.ModelMemory.estimate(descriptor,preset.contextSize,availableRam(),true,preset.kvCache,observedWeights(id),streamed=preset.streaming,totalBytes=totalRam())
+        KvFormatRules.unsupportedReason(descriptor, preset.kvFormat)?.let { throw IllegalArgumentException("Unsupported KV cache format for this model: $it") }
+        val loaded=node.modelStorage.activeId()==id && node.backend.models.firstOrNull()?.contextSize==preset.contextSize && node.backend.loadedKv==preset.kvFormat
+        val estimate=nodellm.core.ModelMemory.estimate(descriptor,preset.contextSize,availableRam(),true,preset.kvFormat,observedWeights(id),streamed=preset.streaming,totalBytes=totalRam())
         require(preset.automatic || nodellm.core.ModelFit.canConfigure(estimate,loaded)) {
             "This context exceeds the current free-RAM estimate. Use Automatic, choose a smaller context, or unload the current model before configuring its replacement." }
         try { node.modelStorage.savePreset(id,preset) } catch (error: IllegalStateException) { if (!node.engine.idle()) throw NodeBusy("Wait for requests to finish before changing the preset") else throw error }
@@ -85,7 +85,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val records=node.modelStorage.registry.list()
         // Read once for the whole listing: every model's assessment compares against the same selected record.
         val selected=node.modelStorage.activeRecord()
-        return mapOf("models" to records, "memory" to records.associate { model -> val preset=preset(model.id);val context=if(selected?.id==model.id)node.backend.models.firstOrNull()?.contextSize ?: preset.contextSize else if(preset.automatic)minOf(2048,model.descriptor.contextLength?.toInt() ?: 2048) else preset.contextSize; model.id to memoryAssessment(model.id,model.descriptor,context,preset.kvCache,memory.availMem,preset.streaming,selected) }, "active" to selected?.id.takeIf { node.backend.models.isNotEmpty() },
+        return mapOf("models" to records, "memory" to records.associate { model -> val preset=preset(model.id);val context=if(selected?.id==model.id)node.backend.models.firstOrNull()?.contextSize ?: preset.contextSize else if(preset.automatic)minOf(2048,model.descriptor.contextLength?.toInt() ?: 2048) else preset.contextSize; model.id to memoryAssessment(model.id,model.descriptor,context,preset.kvFormat,memory.availMem,preset.streaming,selected) }, "active" to selected?.id.takeIf { node.backend.models.isNotEmpty() },
             "loadNotice" to node.modelStorage.loadNotice,
             "task" to node.modelTask.view(), "notLoadable" to records.mapNotNull { m -> m.descriptor.notLoadable?.let { m.id to it } }.toMap(), "download" to downloads.view(), "ramAvailableBytes" to memory.availMem,
             "storageFreeBytes" to node.modelStorage.registry.directory.usableSpace,
@@ -111,6 +111,26 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         record.descriptor.notLoadable?.let { throw IllegalArgumentException(it) }
         importer.load(id, record.displayName) { "Could not load ${record.displayName}: this runtime does not support its architecture " +
             "(${record.descriptor.architecture ?: "unknown"}) or quantization (${record.descriptor.quantization}), or the file is damaged." }
+    }
+    override fun contextChoice(id: String): Any {
+        val model = node.modelStorage.registry.get(id); val preset = preset(id); val fixed = node.fixedPrompt(preset, id); val isLoaded = node.modelStorage.activeRecord()?.id == id
+        val format = nodellm.core.KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam(), totalRam()).format
+        val choice = nodellm.core.ContextChoice.table(model.descriptor, format, availableRam(), totalRam(), node.modelStorage.loadedEngine(id),
+            fixed.tokens, preset.contextSize.takeUnless { preset.automatic }, preset.streaming)
+        return mapOf("minimum" to choice.minimum, "maximum" to choice.maximum, "default" to choice.default, "minimumReason" to choice.minimumReason,
+            "maximumReason" to choice.maximumReason, "fixedPromptTokens" to choice.fixedPromptTokens, "fixedPromptEstimated" to !fixed.exact, "loaded" to isLoaded, "loadedContext" to (if (isLoaded) node.backend.models.firstOrNull()?.contextSize else null), "canLoad" to choice.canLoad,
+            "kvFormat" to format.label, "savedManual" to !preset.automatic, "availableBytes" to availableRam(), "rows" to choice.rows)
+    }
+    override fun loadWithContext(id: String, contextSize: Int) { chooseContext(id, contextSize); load(id) }
+    /** Validates the window against the model's range and saves it as the manual context; the loader then places the weights for it. */
+    internal fun chooseContext(id: String, contextSize: Int) {
+        node.operations.requireIdle()
+        val model = node.modelStorage.registry.get(id); val preset = preset(id)
+        val fixed = node.fixedPrompt(preset, id).tokens
+        val limits = nodellm.core.ContextChoice.minimum(model.descriptor, fixed)..nodellm.core.ContextChoice.maximum(model.descriptor)
+        require(contextSize in limits) { "Context must be between ${limits.first} and ${limits.last} tokens for this model" }
+        val output = nodellm.core.ContextChoice.outputFor(contextSize, fixed)
+        node.modelStorage.savePreset(id, preset.copy(automatic = false, contextSize = contextSize, generation = preset.generation.copy(maximumTokens = output)))
     }
     override fun unload() { node.modelStorage.unload(); node.notifyUi() }
     /** Only while no model task runs and no download can be writing or registering a file. */

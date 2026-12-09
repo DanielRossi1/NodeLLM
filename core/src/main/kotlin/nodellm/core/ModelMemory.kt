@@ -15,7 +15,9 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
                        val note: String = NEW_LOAD_NOTE,
                        val streamed: Boolean = false, val ownCreditBytes: Long = 0, val totalRamBytes: Long? = null,
                        /** Weights of the native streamed plan + KV + margin + headroom; null when the tensor table is unknown. */
-                       val streamRequiredBytes: Long? = null) {
+                       val streamRequiredBytes: Long? = null,
+                       /** V cache mode when it differs from [kvCache] (asymmetric master option); null when K and V are equal. */
+                       val kvValueCache: KvCacheMode? = null) {
     val runtimeReserveBytes: Long get() = RuntimeLimits.RUNTIME_MARGIN_BYTES
     /** RAM a verdict may use: the measured free RAM when streamed, else the resident budget. */
     val ramBudgetBytes: Long get() = if (streamed) ramAvailableBytes else ResidentBudget.bytes(ramAvailableBytes, totalRamBytes)
@@ -41,7 +43,7 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
         "estimatedBaseBytes" to estimatedBaseBytes,"contextSize" to contextSize,"ramAvailableBytes" to ramAvailableBytes,
         "exceedsAvailable" to exceedsAvailable,"metadataVerified" to metadataVerified,"note" to note,
         "runtimeReserveBytes" to runtimeReserveBytes,"estimatedRequiredBytes" to estimatedRequiredBytes,"fit" to fit,
-        "kvCache" to kvCache.name,"maximumContextTokens" to maximumContextTokens,"measuredWeights" to measuredWeights,
+        "kvCache" to kvCache.name,"kvValueCache" to kvValueCache?.name,"maximumContextTokens" to maximumContextTokens,"measuredWeights" to measuredWeights,
         "streamed" to streamed,"ownCreditBytes" to ownCreditBytes,"budgetBytes" to budgetBytes,
         "totalRamBytes" to totalRamBytes,"ramBudgetBytes" to ramBudgetBytes)
     companion object {
@@ -51,13 +53,19 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
         /** [credit] is what the loaded instance of this same model releases on reload; the weights it charges are the observed ones. */
         fun estimate(descriptor: ModelDescriptor, requestedContext: Int, available: Long, verified: Boolean, cache: KvCacheMode = KvCacheMode.F16,
                      observedWeights: Long? = null, streamed: Boolean = false, credit: Long = 0L, totalBytes: Long? = null,
+                     note: String? = null): ModelMemory =
+            estimate(descriptor, requestedContext, available, verified, KvFormat.symmetric(cache), observedWeights, streamed, credit, totalBytes, note)
+
+        /** Same estimate for an asymmetric K/V [format]; K and V bytes come from [ModelDescriptor.kvBytes] per format. */
+        fun estimate(descriptor: ModelDescriptor, requestedContext: Int, available: Long, verified: Boolean, format: KvFormat,
+                     observedWeights: Long? = null, streamed: Boolean = false, credit: Long = 0L, totalBytes: Long? = null,
                      note: String? = null): ModelMemory {
             require(requestedContext in 128..RuntimeLimits.MAX_CONTEXT && available >= 0 && credit >= 0)
             val ram = if (streamed) available else ResidentBudget.bytes(available, totalBytes)
             val budget = runCatching { Math.addExact(ram, credit) }.getOrDefault(Long.MAX_VALUE)
             val context = descriptor.contextLength?.let { minOf(it,requestedContext.toLong()).toInt() } ?: requestedContext
             // KV layout from metadata per architecture (KvShapeReader); null when unknown.
-            val kv = verdictKv(descriptor,context,cache)
+            val kv = verdictKv(descriptor,context,format)
             // Runtime tensor buffers can be smaller than the file (tokenizer/metadata are not tensors).
             val weights=observedWeights?.takeIf { it>0 } ?: descriptor.bytes
             // Streamed: the weights charge is the native plan's need (StreamLayout), null when the tensor table is unknown.
@@ -72,14 +80,14 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
             var low = 0; var high = minOf(RuntimeLimits.MAX_CONTEXT.toLong(),descriptor.contextLength ?: RuntimeLimits.MAX_CONTEXT.toLong()).toInt()
             while (low < high) {
                 val mid = (low+high+1)/2
-                val required = charged?.let { c -> verdictKv(descriptor,mid,cache)?.let { runCatching { Math.addExact(Math.addExact(c,it),RuntimeLimits.RUNTIME_MARGIN_BYTES) }.getOrNull() } }
+                val required = charged?.let { c -> verdictKv(descriptor,mid,format)?.let { runCatching { Math.addExact(Math.addExact(c,it),RuntimeLimits.RUNTIME_MARGIN_BYTES) }.getOrNull() } }
                 if (required != null && required <= searchBudget) low=mid else high=mid-1
             }
-            return ModelMemory(weights,kv,base,context,available,base?.let { it > searchBudget },verified,cache,
+            return ModelMemory(weights,kv,base,context,available,base?.let { it > searchBudget },verified,format.key,
                 if (kv == null) null else low.takeIf { it >= 128 } ?: 0,observedWeights?.let { it>0 }==true,
                 note = note ?: if (credit > 0) RELOAD_NOTE else NEW_LOAD_NOTE,
                 streamed = streamed, ownCreditBytes = credit, totalRamBytes = if (streamed) null else totalBytes,
-                streamRequiredBytes = streamRequired)
+                streamRequiredBytes = streamRequired, kvValueCache = format.value.takeUnless { format.symmetric })
         }
 
         /**
@@ -100,8 +108,8 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
          * KV bytes behind the memory verdict. Hybrid layouts are not promoted here even when the metadata gives a
          * layout; legacy records do not keep the layout, so the architecture decides. AutomaticLimits reads the layout directly.
          */
-        private fun verdictKv(descriptor: ModelDescriptor, context: Int, cache: KvCacheMode): Long? =
-            if (descriptor.architecture in UNPROMOTED_ARCHITECTURES) null else descriptor.kvBytes(context, cache)
+        private fun verdictKv(descriptor: ModelDescriptor, context: Int, format: KvFormat): Long? =
+            if (descriptor.architecture in UNPROMOTED_ARCHITECTURES) null else descriptor.kvBytes(context, format)
 
         /** Up to [RuntimeLimits.LEGACY_CONTEXT] as before; beyond it only with a known estimate that fits with a margin. */
         fun allowsContext(descriptor: ModelDescriptor, context: Int, available: Long, cache: KvCacheMode = KvCacheMode.F16): Boolean {

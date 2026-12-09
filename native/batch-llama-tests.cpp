@@ -2,6 +2,7 @@
 // decoded alone in a single-sequence context (or first differs at a documented near-tie), with concurrent lanes,
 // a cancelled lane, a long prompt prefilled in chunks while other lanes decode, master-lane reuse and lane limits.
 #include "batch-llama-test-util.hpp"
+#include "batch-drift-util.hpp"
 #include "batch-engine.hpp"
 #include <cstdlib>
 #include <thread>
@@ -12,8 +13,9 @@ static void check(bool condition, const char *name) {
 }
 
 constexpr int kClients = 3, kMasterContext = 2048, kSlotContext = 1024, kMaximum = 24;
-// Logit gap under which a different greedy pick is a rounding near-tie: twice the batched rounding measured in main().
-static float kTie = 0.05f;
+// Logit gaps under which a different greedy pick is a rounding near-tie, measured in main(): kTie for decode steps (0 when the
+// model is row-invariant, so lanes must match exactly), kPrefillTie for prompts prefilled in different batch shapes.
+static float kTie = 0, kPrefillTie = 0.05f;
 
 static SlotResult run(BatchEngine &batch, const llama_vocab *vocab, const std::vector<llama_token> &prompt, bool master,
                       TestSink &sink, const std::string &owner = "", int maximum = kMaximum) {
@@ -44,8 +46,13 @@ int main(int argc, char **argv) {
     std::vector<Reference> references;
     for (const auto &text : texts) { prompts.push_back(tokenize_text(vocab, text)); references.push_back(reference_run(model.get(), prompts.back(), kMaximum)); }
     const float rounding = batched_logit_error(model.get(), context.get(), prompts[0], prompts[2], 16);
-    kTie = std::max(kTie, 2 * rounding);
-    std::printf("batched vs single decode: max logit difference %.4f over 16 steps, near-tie gap < %.4f\n", rounding, kTie);
+    kTie = 2 * rounding;
+    std::string chunked_text;
+    for (int i = 0; i < 30; ++i) chunked_text += "Entry " + std::to_string(i) + ": some filler words to make the prompt several hundred tokens long.\n";
+    const auto chunked_prompt = tokenize_text(vocab, chunked_text);
+    const float chunking = max_abs_difference(prefill_logits(model.get(), app_params(2048), chunked_prompt, 256), prefill_logits(model.get(), app_params(2048), chunked_prompt, 64));
+    kPrefillTie = std::max(0.05f, 2 * chunking);
+    std::printf("batched vs single decode: max logit difference %.4f over 16 steps (near-tie gap < %.4f); prefill 256 vs 64 chunks: %.4f (near-tie gap < %.4f)\n", rounding, kTie, chunking, kPrefillTie);
 
     { // One lane at a time: the parallel context reproduces the single-sequence path.
         TestSink sink;
@@ -94,7 +101,7 @@ int main(int argc, char **argv) {
         const auto after = batch.group().telemetry();
         check(long_prompt.size() > 400 && result.prompt_tokens == static_cast<int>(long_prompt.size()), "long prompt");
         check(after.tokens - before.tokens > after.outputs - before.outputs, "prompt tokens shared steps with decodes");
-        check(same_or_near_tie(vocab, long_reference, late.text, kTie, "chunked prefill"), "chunked prefill equals reference");
+        check(same_or_near_tie(vocab, long_reference, late.text, kPrefillTie, "chunked prefill"), "chunked prefill equals reference");
     }
     { // Master lane: the next prompt of the same owner extends the kept sequence; another owner starts clean.
         TestSink one, two, three;
@@ -105,7 +112,7 @@ int main(int argc, char **argv) {
         extended.insert(extended.end(), tail.begin(), tail.end());
         const auto second = run(batch, vocab, extended, true, two, "master");
         check(first.reused_tokens == 0 && second.reused_tokens >= static_cast<int>(prompts[1].size()), "master prefix reused");
-        check(same_or_near_tie(vocab, reference_run(model.get(), extended, kMaximum), two.text, kTie, "reused master lane"), "reuse equals reference");
+        check(same_or_near_tie(vocab, reference_run(model.get(), extended, kMaximum), two.text, kPrefillTie, "reused master lane"), "reuse equals reference");
         check(run(batch, vocab, extended, true, three, "someone else").reused_tokens == 0, "another owner starts clean");
     }
     { // Limits: a client lane holds slot_context tokens, the master lane the whole context.

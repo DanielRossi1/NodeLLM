@@ -14,7 +14,11 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
                 checkActive()
                 requireRun(run.steps < run.maximumSteps) { "Step limit reached; no further calls were executed." }
                 requireRun(run.remainingTokens() > 0) { "Response token budget exhausted." }
-                val parameters = ConversationParameters.prepare(run, run.stepTokens(jobs.models.firstOrNull { run.request.model == null || it.id == run.request.model }?.contextSize))
+                val loaded = jobs.models.firstOrNull { run.request.model == null || it.id == run.request.model }
+                val parameters = ConversationParameters.prepare(run, run.stepTokens(loaded?.contextSize))
+                // Warning only (KvPrecisionNote): recorded once per run, the run itself is unchanged.
+                KvPrecisionNote.forRun(loaded?.kvCache, parameters.tools.isNotEmpty())?.takeIf { run.progress.kvNote == null }?.let { note ->
+                    update { progress.kvNote = note; event("kv_precision", mapOf("note" to note)) } }
                 requireRun(run.request.parameters.rollingContext || run.transcript.size <= 64 && run.transcript.sumOf { it.content.length } <= 64_000) { "Context is too long: open a new chat." }
                 val job = jobs.submit(run.identity, run.request.copy(messages = run.transcript.toList(), parameters = parameters))
                 currentJob = job.id
@@ -72,6 +76,11 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
                 val turn = if (parsed.calls.isEmpty() && parameters.tools.any { it.name == UserQuestion.NAME }) ConversationPresentation.question(run, parsed, reason) else parsed
                 turn.reasoning?.let { text -> update { if (reasoning.size < 8) reasoning += text.take(16_384) } }
                 if (turn.calls.isEmpty() && ConversationPresentation.continued(run, reason, turn.text, raw, update)) continue
+                // An answer that only announces its next action gets one re-prompt per user turn: call the tool now, or answer.
+                val plan = if (turn.calls.isEmpty()) PlanAnnouncement.reprompt(turn.text, parameters.tools.map { it.name }, callsBlocked,
+                    reason == FinishReason.STOP, run.progress.planReprompts, run.steps + 1 < run.maximumSteps && run.remainingTokens() >= PlanAnnouncement.MINIMUM_TOKENS) else null
+                if (plan != null) { update { progress.planReprompts++; transcript += ChatMessage("assistant", raw); transcript += ChatMessage("user", plan)
+                    event("plan_reprompt", mapOf("step" to steps)) }; continue }
                 if (turn.calls.isEmpty()) {
                     if (ConversationReasoningResume.applies(run, outcome.reason, turn.text)) { update { ConversationReasoningResume.resume(this, turn.reasoning ?: raw) }; continue }
                     val text = turn.text.ifBlank { if (repeated) ConversationRepetition.STOPPED_ANSWER else "" }
@@ -103,7 +112,7 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
                     when {
                         run.calls >= run.maximumCalls -> step.skip(call, "the ${run.maximumCalls}-tool-call limit was reached")
                         run.toolsClosed -> step.skip(call, "tools are closed")
-                        else -> step.execute(run, call, turn.notes[call.id].orEmpty())
+                        else -> step.execute(run, ArgumentRepair.repair(run.schemas, call), turn.notes[call.id].orEmpty())
                     }
                 }
             }

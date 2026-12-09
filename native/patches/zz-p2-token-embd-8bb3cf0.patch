@@ -1,0 +1,20 @@
+--- a/src/llama-model-loader.cpp	2026-12-07 18:46:37.096371240 +0100
++++ b/src/llama-model-loader.cpp	2026-12-07 18:46:37.097371222 +0100
+@@ -1438,8 +1438,15 @@
+ 
+             const size_t prefetch_size = prefetch && use_mmap ? -1 : 0;
+ 
+-            std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa,
+-                    lazy.for_file(idx));
++            // An untied token_embd is only gathered row by row (the LM head is output.weight): it is neither prefetched
++            // nor read ahead, so only the rows of the tokens in use become resident.
++            llama_mmap::ranges cold = lazy.for_file(idx);
++            const auto tok_embd = weights_map.find("token_embd.weight");
++            if (tok_embd != weights_map.end() && tok_embd->second.idx == idx && weights_map.count("output.weight") > 0) {
++                cold.emplace_back(tok_embd->second.offs, tok_embd->second.offs + ggml_nbytes(tok_embd->second.tensor));
++            }
++
++            std::unique_ptr<llama_mmap> mapping = std::make_unique<llama_mmap>(file.get(), prefetch_size, is_numa, cold);
+             mmaps_used.emplace_back(mapping->size(), 0);
+             if (mlock_mmaps) {
+                 std::unique_ptr<llama_mlock> mlock_mmap(new llama_mlock());

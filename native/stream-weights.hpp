@@ -5,6 +5,7 @@
 // is loaded by llama as usual.
 #include "page-faults.hpp"
 #include "stream-buffer.hpp"
+#include "stream-marker-walk.hpp"
 #include "stream-plan.hpp"
 #include "stream-reader.hpp"
 #include "stream-ring.hpp"
@@ -48,6 +49,22 @@ public:
     bool streams_blocks() const { return ring_ != nullptr; }
     StreamDiagnostics diagnostics() const;
     const StreamPlan &plan() const { return plan_; }
+    /** True when `data` points into a ring slot: a streamed tensor whose slot content is only valid inside its block. */
+    bool in_ring(const void *data) const {
+        const auto *byte = static_cast<const uint8_t *>(data);
+        for (const auto &slot : slots_) if (byte >= slot.get() && byte < slot.get() + plan_.slot_bytes) return true;
+        return false;
+    }
+    StreamMarkerWalk &walk() { return *walk_; }
+    /** Status returned for a successful decode that did not walk every block marker in order (stream-marker-walk.hpp). */
+    static constexpr int kDecodeUnverified = -100;
+    /** Before llama_decode: restarts the marker walk and returns the sweep count to hand to verify_decode. */
+    uint64_t begin_decode() { if (!ring_) return 0; walk_->reset(); return ring_->stats().passes; }
+    /** After llama_decode: [status], or kDecodeUnverified when a block-streaming decode ran no complete sweep. */
+    int verify_decode(uint64_t passes_before, int status) const {
+        if (status != 0 || !ring_) return status;
+        return ring_->stats().passes > passes_before && walk_->complete() ? 0 : kDecodeUnverified;
+    }
     /** Counts one llama_decode of `tokens` tokens and its page faults (called by decode_metered). */
     void account_decode(PageFaults before, PageFaults after, int32_t tokens);
 
@@ -63,5 +80,6 @@ private:
     std::vector<AlignedBuffer> slots_;              // ring slots, slot = block % slots_.size()
     std::unordered_map<std::string, uint8_t *> tensor_data_;
     std::atomic<uint64_t> decode_tokens_{0}, major_faults_{0}, minor_faults_{0};
+    std::unique_ptr<StreamMarkerWalk> walk_;        // block streaming only, like ring_
     std::unique_ptr<StreamRing> ring_;              // declared last: stopped before the memory it reads
 };

@@ -5,14 +5,20 @@ private fun evidence(threads: Int, median: Double, accepted: Boolean = true) =
     CandidateEvidence("decode", threads, listOf(median), median, median, 0.0, accepted, if (accepted) null else "noisy")
 
 fun main() {
-    check(TuningCandidates.decode(topology(4)) == listOf(1, 2, 4) && TuningCandidates.batch(topology(4)) == listOf(4, 2))
-    check(TuningCandidates.decode(topology(8)) == listOf(1, 2, 4, 8) && TuningCandidates.batch(topology(8)) == listOf(8, 4))
-    check(TuningCandidates.decode(topology(3)) == listOf(1, 2, 3) && TuningCandidates.batch(topology(3)) == listOf(3, 1))
+    // Candidates run from the default downwards and never exceed four threads (no A55 cores in the sweep).
+    check(TuningCandidates.decode(topology(4)) == listOf(4, 3, 2) && TuningCandidates.batch(topology(4)) == listOf(4, 2))
+    check(TuningCandidates.decode(topology(8)) == listOf(4, 3, 2) && TuningCandidates.batch(topology(8)) == listOf(4, 2))
+    check(TuningCandidates.decode(topology(3)) == listOf(3, 2) && TuningCandidates.batch(topology(3)) == listOf(3, 1))
+    check(TuningCandidates.decode(topology(2)) == listOf(2) && TuningCandidates.batch(topology(2)) == listOf(2, 1))
     check(TuningCandidates.decode(topology(1)) == listOf(1) && TuningCandidates.batch(topology(1)) == listOf(1))
-    // Heterogeneous 4+4: only the four performance cores are candidates, the LITTLE cluster never is.
     val big = CpuTopology(listOf(CpuCluster(2_000_000, listOf(0, 1, 2, 3)), CpuCluster(1_000_000, listOf(4, 5, 6, 7))), 8, true)
-    check(TuningCandidates.decode(big) == listOf(1, 2, 4) && TuningCandidates.batch(big) == listOf(4, 2)) { "4+4 candidates" }
-    check(TuningCandidates.decode(topology(64)).last() == TuningPolicy.MAXIMUM_CANDIDATE_THREADS)
+    check(TuningCandidates.decode(big) == listOf(4, 3, 2) && TuningCandidates.batch(big) == listOf(4, 2)) { "4+4 candidates" }
+    check(TuningCandidates.decode(topology(64)).first() == TuningPolicy.MAXIMUM_CANDIDATE_THREADS)
+    // Unreadable sysfs: no sweep at all; the plan default is clamp(logicalCpus / 2, 1, 4), never 8 threads on the A55 cores.
+    val unreadable = CpuTopologyClassifier.discover({ null }, 8)
+    check(TuningCandidates.decode(unreadable).isEmpty() && TuningCandidates.batch(unreadable).isEmpty()) { "unreadable topology skips the sweep" }
+    check(ThreadPlanning.decodeThreads(unreadable) == 4 && ThreadPlanning.decodeThreads(CpuTopologyClassifier.discover({ null }, 2)) == 1)
+    check(TuningIdentity("d", 1, "m", "cpu", "v", "l").key() != TuningIdentity("d", 1, "m", "cpu", "v", "l").copy(variant = "w").key())
 
     check(TuningStats.median(listOf(3.0, 1.0, 2.0)) == 2.0 && TuningStats.median(listOf(1.0, 2.0, 3.0, 4.0)) == 2.5)
     check(TuningStats.p90(listOf(5.0, 1.0, 3.0)) == 5.0) { "nearest-rank p90 with three runs is the maximum" }

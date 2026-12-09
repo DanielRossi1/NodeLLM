@@ -17,7 +17,7 @@ fun main() {
 
     val tools = DefaultChatTools.names(setOf(BuiltinSkills.NAME, UserQuestion.NAME)).map { if (it == BuiltinSkills.NAME) BuiltinSkills.schema else UserQuestion.schema }
     val turn = GenerationRequest(listOf(ChatMessage("user", "Ciao")), null, GenerationParameters(thinkingEffort = "auto", tools = tools))
-    val personal = WorkspaceRoutes(storage, skills).personalize(master, turn).parameters
+    val personal = WorkspaceRoutes(storage, { id, _ -> skills(id) }).personalize(master, turn).parameters
     val real = ToolCallInstructions.apply(personal, ToolProtocols.MINICPM_XML).copy(cacheOwner = PromptCacheOwner.of(master))
     val synthesized = PersonalTurn.defaultMaster(storage, master, skills, tools, ToolProtocols.MINICPM_XML)
 

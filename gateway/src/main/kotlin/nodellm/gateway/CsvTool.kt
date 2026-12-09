@@ -7,7 +7,7 @@ object CsvTool {
     const val NAME="data.csv"
     val definition=ToolDefinition(NAME,"Parse CSV",true,"Parses quoted CSV into rows, without executing code or accessing files")
     val schema=ModelTool(NAME,"Parse CSV text before analysing it: quoted delimiters, escaped quotes, multiline fields and CRLF. Returns rows as JSON; the first row is not a header.",
-        "text","CSV text, at most 16 KiB.",listOf("delimiter" to "Exactly one delimiter: comma, semicolon or tab."))
+        "text","CSV text, at most 16 KiB.",listOf("delimiter" to "Exactly one delimiter: comma, semicolon or tab."), types = mapOf("delimiter" to nodellm.core.ArgumentType.Choice(listOf(",", ";", "\t"))))
     fun validate(arguments: Map<String,String>) {
         require(arguments.keys==setOf("text","delimiter") && arguments.getValue("text").toByteArray().size in 1..16384)
         require(arguments.getValue("delimiter") in setOf(",",";","\t")) { "Choose comma, semicolon or tab" }

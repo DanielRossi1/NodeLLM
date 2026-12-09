@@ -1,12 +1,12 @@
 import {controls} from './model-cache.js';
 import * as threads from './model-threads.js';
 import { checkboxInput, checkboxRow } from './checkbox-row.js';
-const fields = {contextSize:['Context (tokens)',128,32768,1],threads:['CPU threads',1,32,1],maximumTokens:['Output limit (tokens)',1,32767,1],
+const fields = {contextSize:['Context (tokens)',128,1048576,1],threads:['CPU threads',1,32,1],maximumTokens:['Output limit (tokens)',1,1048575,1],
   temperature:['Temperature',0,2,'any'],topP:['Top p',.01,1,'any'],topK:['Top K (0 = disabled)',0,10000,1],minP:['Min p',0,1,'any'],
   repeatPenalty:['Repeat penalty',.1,2,'any'],repeatLastN:['Last generated tokens',0,8192,1],seed:['Seed (blank = random)',0,4294967294,1],
   presencePenalty:['Presence penalty',-2,2,'any'],frequencyPenalty:['Frequency penalty',-2,2,'any'],
   dryMultiplier:['DRY multiplier (0 = off)',0,5,'any'],dryBase:['DRY base',1,4,'any'],dryAllowedLength:['DRY allowed length',1,20,1],
-  dryPenaltyLastN:['DRY window (-1 = context)',-1,32768,1]};
+  dryPenaltyLastN:['DRY window (-1 = context)',-1,1048576,1]};
 export function editor(root,id,client,active,isLoaded=()=>false,descriptor={},loadedContext=()=>null) {
   const details = document.createElement('details'); details.className = 'model-preset';details.dataset.modelId=id;
   const title = document.createElement('summary'); title.textContent = 'Model preset'; details.append(title); root.append(details);
@@ -73,7 +73,7 @@ export function editor(root,id,client,active,isLoaded=()=>false,descriptor={},lo
         const generation = {...Object.fromEntries(Object.keys(fields).filter(key => !['contextSize','threads'].includes(key)).map(key => [key,key === 'seed' && !inputs[key].value ? null : Number(inputs[key].value)])),
           sequenceBreakers: preset.generation?.sequenceBreakers ?? null};
         try {
-          await client(`/api/admin/models/${id}/preset`,{method:'PUT',body:JSON.stringify({contextSize:Number(inputs.contextSize.value),threads:Number(inputs.threads.value),systemPrompt:prompt.value,generation,kvCache:cache.cache.value,automatic:automatic.checked,streaming:streaming.checked,weightsInRam:weightsInRam.checked,automaticThreads:automaticThreads.checked,batchThreads:preset.batchThreads??0,batchSize:Number(inputs.batchSize.value),microBatchSize:Number(inputs.microBatchSize.value)})});
+          await client(`/api/admin/models/${id}/preset`,{method:'PUT',body:JSON.stringify({contextSize:Number(inputs.contextSize.value),threads:Number(inputs.threads.value),systemPrompt:prompt.value,generation,kvCache:cache.cache.value,kvValueCache:cache.valueCache.value||null,automatic:automatic.checked,streaming:streaming.checked,weightsInRam:weightsInRam.checked,automaticThreads:automaticThreads.checked,batchThreads:preset.batchThreads??0,batchSize:Number(inputs.batchSize.value),microBatchSize:Number(inputs.microBatchSize.value)})});
           if(reload)await client(`/api/admin/models/${id}/load`,{method:'POST',body:'{}'});
           cache.rebase();
           if(active())note.textContent=reload?'Preset saved. Reload requested; see the loaded model status.':'Preset saved.';

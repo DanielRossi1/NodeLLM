@@ -25,6 +25,8 @@ class AutoTuner(private val host: TuningHost, private val topology: CpuTopology,
     private var thermalReason = ""
 
     fun run(): TuningOutcome {
+        // An unreadable topology gives no candidates: the plan default stays and nothing is measured (see TuningCandidates).
+        if (TuningCandidates.decode(topology).isEmpty()) return TuningOutcome(TuningState.KEPT, currentDecode, currentBatch, emptyList(), "topology-unreadable")
         val deadline = clock() + TuningPolicy.BUDGET_MILLIS
         startCelsius = host.thermal().cpuCelsius
         try {

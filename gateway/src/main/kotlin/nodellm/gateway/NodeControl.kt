@@ -17,6 +17,10 @@ interface NodeControl {
     fun configureEngine(contextSize: Int, threads: Int)
     /** Client requests decoded together (docs/continuous-batching.md); 1 = one at a time. Saved, then applied by a reload. */
     fun setParallelRequests(value: Int) { throw UnsupportedOperationException("Parallel requests are available only on the phone") }
+    /** "cpu" or "gpu" (docs/inference-device.md). GPU is refused with the reason until the on-device self-test passed. */
+    fun setInferenceDevice(device: String) { throw UnsupportedOperationException("The inference device is selectable only on the phone") }
+    /** Starts the CPU versus GPU check on the loaded model; progress and the verdict arrive through snapshot(). */
+    fun runGpuSelfTest() { throw UnsupportedOperationException("The GPU check is available only on the phone") }
     fun setSystemPrompt(prompt: String)
     fun setPort(port: Int)
     /** Write-only provider credential; blank removes it. */

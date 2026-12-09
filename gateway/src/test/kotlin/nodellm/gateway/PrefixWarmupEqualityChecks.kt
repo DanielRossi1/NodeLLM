@@ -20,7 +20,14 @@ fun main() {
     val authorized: (Identity) -> Boolean = { it.role == Role.MASTER || keys.active(it) }
     val workspace = UserWorkspace()
     val learned = ModelSkills(null)
-    val skills = BuiltinSkills(learned) { name -> if (name == "skills/index.txt") "code" else if (name == "skills/code.md") "---\nname: code\ndescription: Packaged coding guide.\n---\nbody" else null }
+    val skills = BuiltinSkills(learned) { name -> when (name) {
+        "skills/index.txt" -> "code\nalt"
+        "skills/code.md" -> "---\nname: code\ndescription: Packaged coding guide.\n---\nbody"
+        "skills/alt.md" -> "---\nname: alt\ndescription: Packaged alternative guide.\n---\nbody"
+        else -> null } }
+    // "alt" is off by default for this user: the real turn and the warm-up must both leave it out of the index.
+    val routes = SkillRoutes(skills, learned, SkillOverrides(OwnedRecords(null, "skill copies", SkillOverrides.LIMITS)),
+        ChatSkillStore(OwnedRecords(null, "chat selections", ChatSkillStore.LIMITS)), { _, _ -> true }, { setOf("alt") })
     val policy = ToolPolicy(mapOf(BuiltinSkills.NAME to Decision.ALLOW, ModelSkills.CREATE to Decision.ASK, UserQuestion.NAME to Decision.ALLOW))
     val broker = ToolBroker(policy, object : ToolExecutor {
         override fun definitions() = emptyList<ToolDefinition>()
@@ -36,7 +43,7 @@ fun main() {
         override fun close() = Unit
     }, authorized)
     val conversations = ConversationEngine(jobs, broker, authorized, ConversationStore(), 5000)
-    val gateway = Gateway(keys, jobs, workspace = workspace, tools = broker, conversations = conversations, skillContext = { skills.index(it) }, limiter = RequestRateLimiter.unlimited())
+    val gateway = Gateway(keys, jobs, workspace = workspace, tools = broker, conversations = conversations, skills = routes, skillContext = { id, selected -> routes.index(id, selected) }, limiter = RequestRateLimiter.unlimited())
     workspace.updateProfile(master.userId, JsonParser.parseString("""{"thinkingEffort":"auto","instructions":"Be brief."}""").asJsonObject)
     /** The real turn through the route, orchestrator and parameter preparation; [tools] is the composer's request. */
     fun realTurn(tools: String): Pair<List<ChatMessage>, GenerationParameters> {
@@ -54,7 +61,7 @@ fun main() {
     val tag = PrefixCacheTag.of("MiniCPM5", "1", "2")
     /** What the phone reads at warm-up: the chat signature file of this model, if any. */
     fun savedChat(): PrefixSignature? = PrefixSignatureFiles.chatFile(root, tag)?.let { PrefixSignature.decode(it.readText()) }
-    val current = { PrefixSignature.of(PersonalTurn.defaultMaster(workspace, master, { skills.index(it) }, DefaultChatTools.offered(broker, master, model), ToolProtocols.MINICPM_XML), 0, 0) }
+    val current = { PrefixSignature.of(PersonalTurn.defaultMaster(workspace, master, { routes.index(it, routes.selection(it, null, usable = true)) }, DefaultChatTools.offered(broker, master, model), ToolProtocols.MINICPM_XML), 0, 0) }
     try {
         val (messages, real) = realTurn("\"skills.read\",\"user.ask\"")
         val expected = system(real, messages)

@@ -11,12 +11,16 @@ import java.util.UUID
  *  [batchThreads] 0 means the same count as decode. Presets saved before these fields keep their explicit [threads].
  *  [batchSize]/[microBatchSize] 0 means automatic ([BatchPlanning]); applied at the next load.
  *  [weightsInRam]: advanced master option for resident loads: weights are read into anonymous RAM instead of mapped from the
- *  file (llama use_mmap off). Applied at the next load; never combined with [streaming], which always maps the file. */
+ *  file (llama use_mmap off). Applied at the next load; never combined with [streaming], which always maps the file.
+ *  [kvValueCache]: master opt-in for an asymmetric V cache (K = [kvCache]); null keeps K and V equal as before. */
 data class ModelPreset(val contextSize: Int = 2048, val threads: Int = 1, val systemPrompt: String = "",
                        val generation: SamplingSettings = SamplingSettings(), val kvCache: KvCacheMode = KvCacheMode.F16,
                        val automatic: Boolean = false, val streaming: Boolean = false,
                        val automaticThreads: Boolean = false, val batchThreads: Int = 0,
-                       val batchSize: Int = 0, val microBatchSize: Int = 0, val weightsInRam: Boolean = false) {
+                       val batchSize: Int = 0, val microBatchSize: Int = 0, val weightsInRam: Boolean = false,
+                       val kvValueCache: KvCacheMode? = null) {
+    /** The K and V cache modes of a load; equal unless [kvValueCache] is set. */
+    val kvFormat: KvFormat get() = KvFormat.of(kvCache, kvValueCache)
     fun validate() {
         require(contextSize in 128..RuntimeLimits.MAX_CONTEXT && threads in 1..32 && systemPrompt.length <= 8000 && '\u0000' !in systemPrompt)
         require(generation.maximumTokens < contextSize) { "Output limit must be smaller than context" }

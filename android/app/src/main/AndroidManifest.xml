@@ -10,6 +10,8 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
+        <!-- The phone's vendor OpenCL driver, used only when the master selects the GPU; without it the app runs on the CPU as before. -->
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -24,5 +26,7 @@
             android:exported="false" android:grantUriPermissions="true" />
         <service android:name=".SandboxService" android:exported="false"
             android:isolatedProcess="true" android:process=":sandbox" />
+        <!-- Model browser: offscreen WebView in its own process and WebView data directory; bound only by the node. -->
+        <service android:name=".BrowserService" android:exported="false" android:process=":browser" />
     </application>
 </manifest>

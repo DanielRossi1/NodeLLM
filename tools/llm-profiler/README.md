@@ -2,7 +2,8 @@
 
 Command-line profiler for one llama.cpp inference run on Android arm64. It reports, per phase,
 wall time plus background-sampled memory, CPU, frequency, thermal and battery data, so you can
-see where time, memory and energy go. Status: compiled only; not yet run on a device.
+see where time, memory and energy go. Status: host selftest passes; on the SM-A528B the thermal-gate refusal
+path and a functional run (gate off, device hot) were verified; no gated baseline yet. See docs/measurement-rig.md.
 
 ## Build
 
@@ -16,7 +17,7 @@ Uses the repo NDK (`NDK=` / `CXX=` / `LLAMA_SRC=` override), the headers in `bui
 and links `libllama`, `libggml`, `libggml-base` dynamically (rpath `$ORIGIN`, `c++_shared`).
 `src/llama-ext.h` is included for `llama_get_memory_breakdown`, an unstable staging API: rebuild
 against the same llama.cpp revision as the libs. Host unit check of the JSON/percentile helpers:
-`g++ -std=c++17 -Wall -Wextra tools/llm-profiler/selftest.cpp -o /tmp/st && /tmp/st`.
+`g++ -std=c++17 -Wall -Wextra -I tools/llm-profiler tools/llm-profiler/selftest.cpp tools/llm-profiler/thermal_gate.cpp tools/llm-profiler/sources_gpu.cpp tools/llm-profiler/sources.cpp tools/llm-profiler/sources_hw.cpp tools/llm-profiler/sysfs.cpp -o build/llm-profiler-selftest && build/llm-profiler-selftest`.
 
 ## Run on the phone
 

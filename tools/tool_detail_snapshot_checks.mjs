@@ -56,6 +56,11 @@ const cases = {
     {output: 'Moved a.md to c.md', metadata: {path: 'c.md', from: 'a.md', replaced: false, version: 1, beforeSha: 'j'.repeat(64), afterSha: 'j'.repeat(64), diff: ''}},
     'COMPLETED', {project: PROJECT}),
   'mcp.tools with an empty bound map': record(12, 'mcp.tools', {}, {output: '[]', metadata: {}}, 'COMPLETED', {}),
+  // Browser card: a JPEG preview made for the user (metadata only, never model output); anything else is not kept.
+  'browser.open with a page preview': record(13, 'browser.open', {url: 'https://example.com/'},
+    {output: 'Browser page', sources: [{title: 'Example', url: 'https://example.com/'}], metadata: {contentTrusted: false, thumbnail: 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='}}),
+  'browser.read ignores a preview that is not a JPEG data URL': record(14, 'browser.read', {},
+    {output: 'Browser page', metadata: {thumbnail: 'https://tracker.example/pixel.gif'}}),
   'tool still waiting for approval': record(10, 'project.write_file', write, null, 'WAITING_APPROVAL'),
 };
 
@@ -68,6 +73,8 @@ for (const {label, record: value} of generated) {
 assert.equal(cases['project.write_file with a diff over the card budget'].toolDetails.change.diffTruncated, true);
 assert.equal(cases['code.run timed out with a large stream'].toolDetails.truncated, true);
 assert.equal(cases['project.move_file with a long accented path'].toolDetails.change.from.length, 160, 'web slices paths to 160 units');
+assert.match(cases['browser.open with a page preview'].toolDetails.thumbnail, /^data:image\/jpeg;base64,/);
+assert.equal(cases['browser.read ignores a preview that is not a JPEG data URL'].toolDetails.thumbnail, undefined);
 // A call without a result still produces a bounded card (the waiting state above has none).
 assert.equal(snapshot({name: 'code.run', arguments: {}}, undefined).name, 'code.run');
 

@@ -35,9 +35,12 @@ class PrefixWarmup(private val node: NodeRuntime) {
 
     /** The chat prefix first, then the newest Work prefix of this master; both share one [PrefixWarmupPolicy] time budget. */
     private fun warm(handle: Long) {
-        val current = node.backend.prefix.synthesize(PersonalTurn.defaultMaster(node.workspace, node.master, node.skillText,
-            DefaultChatTools.offered(node.toolBroker, node.master, node.backend.models.firstOrNull()),
-            node.backend.models.firstOrNull()?.toolProtocol))
+        val tools = DefaultChatTools.offered(node.toolBroker, node.master, node.backend.models.firstOrNull())
+        // The skill selection of a turn without requested skills, as ConversationRoutes derives it: the warm-up must not use a different one.
+        val skillsUsable = nodellm.gateway.BuiltinSkills.NAME in tools.map { it.name }
+        val current = node.backend.prefix.synthesize(PersonalTurn.defaultMaster(node.workspace, node.master,
+            { identity -> node.skillText(identity, node.skillRoutes.selection(identity, null, skillsUsable)) },
+            tools, node.backend.models.firstOrNull()?.toolProtocol))
             ?: run { Log.i(TAG, "Prefix warm-up skipped: no model is loaded"); return }
         while (node.engine.switchingModel()) Thread.sleep(POLL_MILLIS) // the load that started this finishes first
         if (node.backend.handle != handle) { Log.i(TAG, "Prefix warm-up skipped: the model changed before it started"); return }

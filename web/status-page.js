@@ -25,7 +25,7 @@ export function bind() {
     if (details) {
       details.replaceChildren();
       for (const url of state.urls || []) { const link = element('a',url); link.href = url; link.target = '_blank'; link.rel = 'noopener'; const node = row('HTTPS',''); node.lastChild.replaceWith(link); details.append(node); }
-      details.append(row('Device',state.hardware?.device || '—'),row('Runtime',state.runtime || '—'),row('Uptime',Number.isFinite(state.uptimeMs) ? `${Math.floor(state.uptimeMs/60000)} min` : '—'));
+      details.append(row('Device',state.hardware?.device || '—'),row('Runtime',state.runtime || '—'),row('Inference device',state.runtimeReady ? (state.inferenceDevice === 'GPU' ? 'GPU (OpenCL)' : 'CPU') : 'No model loaded'),row('Uptime',Number.isFinite(state.uptimeMs) ? `${Math.floor(state.uptimeMs/60000)} min` : '—'));
     }
     text('status-error','');
   }

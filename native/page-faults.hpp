@@ -13,6 +13,9 @@ struct PageFaults {
 PageFaults parse_page_faults(const std::string &stat_line);
 PageFaults read_page_faults();
 
+/** [to] - [from] clamped at zero: a counter that went backwards (reset, unreadable /proc) never underflows. */
+uint64_t counter_delta(uint64_t from, uint64_t to);
+
 /** RssFile and RssAnon of /proc/self/status, in bytes. File pages can be evicted and read again; anonymous pages cannot. */
 struct ResidentMemory {
     uint64_t file_bytes = 0;

@@ -12,7 +12,7 @@ object UserQuestion {
     val definition=ToolDefinition(NAME,"Ask a question",true,"Asks the requester for clarification with three suggestions and free text")
     val schema=ModelTool(NAME,"Ask the requester one essential question with three suggested answers; free text is also accepted. " +
         "Pass question and choices. Never request credentials or tool permissions.",
-        "question","One essential missing fact. At most 600 characters.",listOf("choices" to "REQUIRED: a JSON array of exactly three short suggested answers, e.g. [\"Android\",\"Linux\",\"Windows\"]. The user can also enter any free text."))
+        "question","One essential missing fact. At most 600 characters.",listOf("choices" to "REQUIRED: a JSON array of exactly three short suggested answers, e.g. [\"Android\",\"Linux\",\"Windows\"]. The user can also enter any free text."), types = mapOf("choices" to nodellm.core.ArgumentType.TextList))
     fun validate(arguments: Map<String,String>) {
         require(arguments.keys==setOf("question","choices")) { "user.ask takes exactly question and choices" }
         require(arguments.getValue("choices").length<=800) { "choices must be at most 800 characters" }

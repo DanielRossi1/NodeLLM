@@ -30,6 +30,7 @@ internal object NodeShutdown {
             runCatching { node.control.modelRepository.pauseDownload() }      // resumable later from Models
             runCatching { node.conversations.close() }
             runCatching { node.toolBroker.close() }
+            runCatching { node.browserSessions.close() }
             runCatching { node.engine.close() }                               // releases the model and its memory
             runCatching { node.server?.stop(); node.server = null }
             node.status = "Node stopped"

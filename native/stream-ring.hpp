@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <algorithm>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -34,10 +35,24 @@ public:
     StreamRing(const StreamRing &) = delete;
     StreamRing &operator=(const StreamRing &) = delete;
 
-    /** Compute thread, before block `layer` runs. Throws std::runtime_error when a load failed. */
+    /** Compute thread, before block `layer` runs. Throws std::runtime_error when a load failed, DecodeAborted when
+     *  the abort check (set_abort_check) fires while it waits for storage; the wait wakes every kAbortPollMs. */
     void block_begin(int layer);
+    /** Compute thread only, between requests: polled while block_begin waits for a slot. Empty = never aborts. */
+    void set_abort_check(std::function<bool()> check) { abort_check_ = std::move(check); }
+    static constexpr int kAbortPollMs = 20;
     /** Compute thread, after the marker node of block `layer` ran. */
     void block_end(int layer);
+    /** Compute thread, at the result node after the last block (its marker's block_end runs at the block's START, so
+     *  the last slot is still in use until here). The post layers read no streamed tensor: the slot is free, so the reader
+     *  fills a full ring ahead across the token boundary. Ignored unless the current block is the last one. */
+    void finish_sweep() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (current_ < 0 || current_ % block_count() != block_count() - 1) return;
+        finished_ = std::max(finished_, current_);
+        enqueue_through(current_ + static_cast<int64_t>(slot_count_));
+        changed_.notify_all();
+    }
     StreamStats stats() const;
 
 private:
@@ -53,6 +68,7 @@ private:
     const size_t slot_count_;
     const std::vector<bool> streamed_;
     const Loader loader_;
+    std::function<bool()> abort_check_;
     mutable std::mutex mutex_;
     std::condition_variable changed_;
     std::vector<Slot> slots_;

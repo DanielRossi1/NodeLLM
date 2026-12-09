@@ -15,6 +15,9 @@ data class KvFormatVerdict(val format: KvCacheMode, val supported: Boolean, val 
         "fitsWithLessContext" to fitsWithLessContext, "recommended" to recommended)
 }
 
+/** Format of one load ([KvFormatFilter.effective]) and the reason it differs from the saved one, or null. */
+data class FormatPick(val format: KvFormat, val reason: String?)
+
 /** [fellBack]: the saved format was refused and [format] is used instead; [reason] says why. */
 data class FormatChoice(val format: KvCacheMode, val fellBack: Boolean, val reason: String?)
 
@@ -45,6 +48,16 @@ object KvFormatFilter {
         val rows = evaluate(descriptor, context, availableBytes, totalBytes)
         val format = recommendation(rows) ?: KvCacheMode.F16
         return FormatChoice(format, true, "Saved ${stored.name} is not supported for this model: $reason")
+    }
+
+    /**
+     * The format a load of [stored] uses. A symmetric saved format follows [effectiveFormat]. An asymmetric one that the model
+     * refuses falls back to F16 for this load only (the saved pair stays stored); it never silently keeps one half.
+     */
+    fun effective(stored: KvFormat, descriptor: ModelDescriptor, context: Int, availableBytes: Long, totalBytes: Long): FormatPick {
+        if (stored.symmetric) effectiveFormat(stored.key, descriptor, context, availableBytes, totalBytes).let { return FormatPick(KvFormat.symmetric(it.format), it.reason) }
+        val reason = KvFormatRules.unsupportedReason(descriptor, stored) ?: return FormatPick(stored, null)
+        return FormatPick(KvFormat.F16, "Saved ${stored.label} is not supported for this model: $reason")
     }
 
     private fun verdict(fit: String): Boolean? = when (fit) { "LIKELY_FITS", "FITS_WITH_STREAMING" -> true; "INSUFFICIENT" -> false; else -> null }

@@ -5,7 +5,7 @@ import nodellm.core.GenerationOutcome
 
 /** Responses API objects and streaming events for one text message. */
 object ResponsesJson {
-    private val incomplete = setOf(FinishReason.LENGTH, FinishReason.REPETITION)
+    private val incomplete = setOf(FinishReason.LENGTH, FinishReason.REPETITION, FinishReason.LOW_MEMORY)
     fun result(session: CompletionSession, text: String, outcome: GenerationOutcome?): Map<String, Any?> =
         response(session, if (outcome?.reason in incomplete) "incomplete" else "completed", listOf(item(session, text, "completed")), outcome)
 

@@ -33,7 +33,7 @@ void SuffixIndex::unindex(size_t end) {
 }
 
 void SuffixIndex::append(llama_token token) {
-    if (text_.size() >= capacity_ + capacity_ / 4) compact();
+    if (text_.size() >= capacity_ + capacity_ / 4) compact(capacity_);
     text_.push_back(token);
     run_.push_back(token == kSeparator ? 0 : (run_.empty() ? 0 : run_.back()) + 1);
     index(text_.size());
@@ -43,8 +43,15 @@ void SuffixIndex::truncate(size_t length) {
     while (text_.size() > length) { unindex(text_.size()); text_.pop_back(); run_.pop_back(); }
 }
 
-void SuffixIndex::compact() {  // forgets the oldest quarter and rebuilds (amortised over capacity/4 appends)
-    std::vector<llama_token> keep(text_.begin() + static_cast<long>(text_.size() - capacity_), text_.end());
+void SuffixIndex::reserve(size_t extra) {
+    const size_t limit = capacity_ + capacity_ / 4;  // append compacts at this size
+    if (text_.size() + extra < limit) return;
+    compact(std::min(capacity_, limit - std::min(extra + 1, limit)));
+}
+
+void SuffixIndex::compact(size_t keep_tokens) {  // forgets the oldest tokens and rebuilds (amortised over capacity/4 appends)
+    keep_tokens = std::min(keep_tokens, text_.size());
+    std::vector<llama_token> keep(text_.end() - static_cast<long>(keep_tokens), text_.end());
     text_.clear(); run_.clear();
     for (auto &table : tables_) table.clear();
     for (auto t : keep) append(t);

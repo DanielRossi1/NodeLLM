@@ -17,7 +17,7 @@ object SamplingNumericalSmoke {
             backend.load(node.modelStorage.registry.file(model.id),model.displayName,2048,1) // the system prompt alone is about 560 tokens
             val logits = backend.promptLogits(prompt)
             val output = StringBuilder()
-            backend.generate(model.displayName,prompt,GenerationParameters(maximumTokens=12,temperature=0.0),{false}) { output.append(it) }
+            backend.generate(model.displayName,prompt,GenerationParameters(maximumTokens=12,temperature=0.0,nodeClock=FixedClock.NOW),{false}) { output.append(it) }
             if (baseline) {
                 val bytes = ByteBuffer.allocate(logits.size*4).order(ByteOrder.LITTLE_ENDIAN)
                 logits.forEach { bytes.putFloat(it) }; File(root,"sampling-baseline.partial").apply { writeBytes(bytes.array()); check(renameTo(file)) }
@@ -43,7 +43,7 @@ object SamplingNumericalSmoke {
                 check(backend.samplingProbe(0,0f,2f,4,true) == 1)
                 check(backend.samplingProbe(0,0f,2f,0,true) == 0)
                 fun sample(): String { val text = StringBuilder(); backend.generate(model.displayName,prompt,
-                    GenerationParameters(maximumTokens=12,temperature=.8,topK=20,minP=.05,repeatPenalty=1.1,repeatLastN=32,seed=42),{false}) { text.append(it) }; return text.toString() }
+                    GenerationParameters(maximumTokens=12,temperature=.8,topK=20,minP=.05,repeatPenalty=1.1,repeatLastN=32,seed=42,nodeClock=FixedClock.NOW),{false}) { text.append(it) }; return text.toString() }
                 check(sample() == sample()) { "Fixed seed is not reproducible on the target" }
             }
             return mapOf("baseline" to baseline,"modelSha256" to model.sha256,"tensorShape" to listOf(logits.size),"dtype" to "float32",

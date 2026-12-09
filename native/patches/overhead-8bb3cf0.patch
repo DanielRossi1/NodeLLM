@@ -196,7 +196,7 @@ diff --color -urN a/ggml/src/ggml-cpu/ggml-cpu.c b/ggml/src/ggml-cpu/ggml-cpu.c
 diff --color -urN a/ggml/src/ggml-cpu/solo-ops.h b/ggml/src/ggml-cpu/solo-ops.h
 --- a/ggml/src/ggml-cpu/solo-ops.h	1970-01-01 01:00:00.000000000 +0100
 +++ b/ggml/src/ggml-cpu/solo-ops.h	2026-12-03 02:08:30.104280344 +0100
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,120 @@
 +#pragma once
 +// Barrier elision for tiny graph nodes. A "solo" node is small enough that splitting it over the pool costs more
 +// than the barrier that follows it: thread 0 computes it alone (params ith=0, nth=1, the same per-element and
@@ -206,14 +206,33 @@ diff --color -urN a/ggml/src/ggml-cpu/solo-ops.h b/ggml/src/ggml-cpu/solo-ops.h
 +
 +#include <stdbool.h>
 +#include <stdlib.h>
++#if !defined(_MSC_VER)
++#include <stdatomic.h>
++#endif
 +
++// First read parses the environment once. Concurrent first calls (two contexts computing at the same time) all store the
++// same value, and the atomic makes that race-free; a negative setting means off, like 0.
 +static inline int64_t ggml_cpu_solo_limit(void) {
-+    static int64_t limit = -1;  // racy first read is benign: every thread computes the same value
-+    if (limit < 0) {
++#if defined(_MSC_VER)
++    static volatile int64_t limit = -1;
++    int64_t value = limit;
++#else
++    static _Atomic int64_t limit = -1;
++    int64_t value = atomic_load_explicit(&limit, memory_order_relaxed);
++#endif
++    if (value < 0) {
 +        const char * env = getenv("NODELLM_SOLO_MAX");
-+        limit = env ? strtoll(env, NULL, 10) : 4096;
++        value = env ? strtoll(env, NULL, 10) : 4096;
++        if (value < 0) {
++            value = 0;
++        }
++#if defined(_MSC_VER)
++        limit = value;
++#else
++        atomic_store_explicit(&limit, value, memory_order_relaxed);
++#endif
 +    }
-+    return limit;
++    return value;
 +}
 +
 +static inline bool ggml_cpu_node_is_solo(const struct ggml_tensor * node) {
@@ -232,11 +251,12 @@ diff --color -urN a/ggml/src/ggml-cpu/solo-ops.h b/ggml/src/ggml-cpu/solo-ops.h
 +        case GGML_OP_SCALE:
 +        case GGML_OP_CONT:
 +        case GGML_OP_GET_ROWS:
-+        case GGML_OP_SET_ROWS:
 +        case GGML_OP_CLAMP:
 +        case GGML_OP_UNARY:
 +        case GGML_OP_GLU:
 +            return ggml_nelements(node) <= ggml_cpu_solo_limit();
++        case GGML_OP_SET_ROWS:  // the node is the whole destination (the KV cache); the work is the rows written
++            return ggml_nelements(node->src[0]) <= ggml_cpu_solo_limit();
 +        default:
 +            return false;
 +    }
@@ -258,10 +278,24 @@ diff --color -urN a/ggml/src/ggml-cpu/solo-ops.h b/ggml/src/ggml-cpu/solo-ops.h
 +// MUL_MAT that follows the chain into their L2, at the row where the pool hands each of them its first chunk
 +// (chunk `ith` of nth*4). Pure hint, no effect on any result. NODELLM_PREFETCH_KB=<per thread>, 0 disables.
 +static inline void ggml_cpu_prefetch_first_chunk(const struct ggml_tensor * next, int ith, int nth) {
-+    static int kb = -1;
++#if defined(_MSC_VER)
++    static volatile int cached = -1;
++    int kb = cached;
++#else
++    static _Atomic int cached = -1;
++    int kb = atomic_load_explicit(&cached, memory_order_relaxed);
++#endif
 +    if (kb < 0) {
 +        const char * env = getenv("NODELLM_PREFETCH_KB");
 +        kb = env ? atoi(env) : 128;
++        if (kb < 0) {
++            kb = 0;
++        }
++#if defined(_MSC_VER)
++        cached = kb;
++#else
++        atomic_store_explicit(&cached, kb, memory_order_relaxed);
++#endif
 +    }
 +    if (kb == 0 || nth < 2 || next->op != GGML_OP_MUL_MAT) {
 +        return;

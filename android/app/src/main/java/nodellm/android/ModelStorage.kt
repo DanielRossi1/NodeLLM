@@ -1,7 +1,7 @@
 package nodellm.android
 
 import nodellm.core.AutomaticLimits
-import nodellm.core.KvCacheMode
+import nodellm.core.KvFormat
 import nodellm.core.KvFormatFilter
 import nodellm.core.LoadPlanner
 import nodellm.core.ModelDescriptor
@@ -24,15 +24,13 @@ class ModelStorage(internal val node: NodeRuntime) {
     /** Device total RAM: the resident budget is a share of it (ResidentBudget). */
     fun totalRam(): Long = memoryInfo().totalMem
     /** Limits a load of [id] would get now: credits the engine it replaces (F16 KV is resident after first use). */
-    fun automaticLimits(id: String, cache: KvCacheMode, streamed: Boolean = false): AutomaticLimits.Limits =
-        AutomaticLimits.compute(ModelDescriptor.inspect(registry.file(id)), cache, availableRam(), loadedEngine(id), streamed, totalRam())
     /** The resident engine as the planners credit it (its KV, and its weights when [id] replaces it); null when nothing is loaded. */
     internal fun loadedEngine(id: String, active: nodellm.core.LocalModel? = activeRecord()): AutomaticLimits.Loaded? {
         if (node.backend.models.isEmpty()) return null
         val snapshot = node.backend.memorySnapshot; val kv = (snapshot["kvBufferBytes"] as? Number)?.toLong() ?: 0L
         val measured = ((snapshot["weightsBufferBytes"] as? Number) ?: (snapshot["modelTensorBytes"] as? Number))?.toLong()?.takeIf { it > 0 }
         val weights = if (node.backend.loadedStreaming) 0L else measured ?: active?.descriptor?.bytes ?: 0L
-        return AutomaticLimits.Loaded(active?.id == id, kv, snapshot["cacheInitialized"] == true || node.backend.loadedKvCache != KvCacheMode.F16, weights)
+        return AutomaticLimits.Loaded(active?.id == id, kv, snapshot["cacheInitialized"] == true || node.backend.loadedKv != KvFormat.F16, weights)
     }
     fun preset(id: String): nodellm.core.ModelPreset {
         val model = registry.get(id); val defaults = fallbackPreset()
@@ -51,7 +49,7 @@ class ModelStorage(internal val node: NodeRuntime) {
             val context = node.backend.models.firstOrNull()?.contextSize
             val generation = if (preset.automatic && context != null) preset.generation.copy(maximumTokens=maxOf(1,context/2)) else preset.generation
             val threads = threadsOf(id, preset)
-            if ((preset.automatic || context == preset.contextSize) && node.backend.loadedThreads == threads.decode && node.backend.loadedThreadsBatch == threads.batch && node.backend.loadedKvCache==preset.kvCache && node.backend.loadedStreaming==preset.streaming && node.backend.loadedWeightsInRam==preset.weightsInRam && node.backend.loadedBatch==preset.batchFor(preset.streaming)) node.backend.configureGeneration(generation,preset.systemPrompt)
+            if ((preset.automatic || context == preset.contextSize) && node.backend.loadedThreads == threads.decode && node.backend.loadedThreadsBatch == threads.batch && node.backend.loadedKv==preset.kvFormat && node.backend.loadedStreaming==preset.streaming && node.backend.loadedWeightsInRam==preset.weightsInRam && node.backend.loadedBatch==preset.batchFor(preset.streaming)) node.backend.configureGeneration(generation,preset.systemPrompt)
         } else node.modelPresets.save(id,preset)
         node.notifyUi()
     }
@@ -64,11 +62,11 @@ class ModelStorage(internal val node: NodeRuntime) {
     private fun plannedLoad(id: String): () -> Unit {
         val model = registry.get(id); val preset = preset(id)
         require((model.descriptor.contextLength ?: Long.MAX_VALUE) >= 128) { "This model declares a context length below 128 tokens and cannot be loaded." }
-        // A saved KV format the model no longer supports falls back to the recommendation for this load; the saved value stays.
-        val format = KvFormatFilter.effectiveFormat(preset.kvCache, model.descriptor, preset.contextSize, availableRam(), totalRam())
-        format.reason?.let { android.util.Log.w("NodeLLM", "$it; loading ${format.format.name} for this load only") }
-        fun plan(loaded: AutomaticLimits.Loaded?) = LoadPlanner.plan(model.descriptor, format.format, availableRam(), totalRam(), loaded,
-            preset.automatic, preset.contextSize, preset.streaming)
+        // A saved KV format the model no longer supports falls back for this load only; the saved value stays.
+        val format = KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam(), totalRam())
+        format.reason?.let { android.util.Log.w("NodeLLM", "$it; loading ${format.format.label} for this load only") }
+        fun plan(loaded: AutomaticLimits.Loaded?) = nodellm.core.ContextChoice.withReservedOutput(LoadPlanner.plan(model.descriptor, format.format, availableRam(), totalRam(), loaded,
+            preset.automatic, preset.contextSize, preset.streaming), node.fixedPrompt(preset, id, count = false).tokens)
         val before = plan(loadedEngine(id))
         android.util.Log.i("NodeLLM", "load ${model.displayName}: planned ${before.context} tokens, streamed=${before.streamed} before release")
         val threads = threadsOf(id, preset)
@@ -78,15 +76,15 @@ class ModelStorage(internal val node: NodeRuntime) {
             android.util.Log.i("NodeLLM", "load ${model.displayName}: ${now.context} tokens, streamed=${now.streamed}, batch=${batch.batch}/${batch.microBatch}, ${availableRam() shr 20} MiB free after release")
             check(node.loadMarker.begin(model.fileName, System.currentTimeMillis())) { "Could not record the model load; nothing was loaded." }
             try {
-                node.backend.load(registry.file(id),model.displayName,now.context,threads.decode,
-                    now.maximumTokens?.let { preset.generation.copy(maximumTokens=it) } ?: preset.generation,preset.systemPrompt,format.format,now.streamed,threads.batch,batch,preset.weightsInRam)
-                node.backend.enableParallel(ParallelRequestsSetting.read(node.preferences), availableRam()) // docs/continuous-batching.md
+                val decision = node.gpu.load(model.sha256, node.gpu.limit(preset, format.format, now.streamed)) { device -> node.backend.load(registry.file(id),model.displayName,now.context,threads.decode,
+                    now.maximumTokens?.let { preset.generation.copy(maximumTokens=it) } ?: preset.generation,preset.systemPrompt,format.format.key,now.streamed,threads.batch,batch,preset.weightsInRam,device,valueCache=format.format.value) }
+                node.backend.enableParallel(if (decision.device == nodellm.core.InferenceDevice.GPU) 1 else ParallelRequestsSetting.read(node.preferences), availableRam()) // docs/continuous-batching.md
                 node.loadMarker.clearInterruptions() // a finished load ends the run of interruptions; a failed write keeps the guard stricter
             } finally { node.loadMarker.end() }
             loadNotice = now.notice
             // The warm-up is marked first: a thread sweep started for this load waits for it (TuningGate "warm-up").
             node.prefixWarmup.afterLoad()
-            if (preset.automaticThreads) node.tuning.afterLoad(id)
+            if (preset.automaticThreads && node.backend.loadedDevice == nodellm.core.InferenceDevice.CPU) node.tuning.afterLoad(id) // thread sweeps time the CPU
         }
     }
     /** Returns false when no imported model is available to load. */

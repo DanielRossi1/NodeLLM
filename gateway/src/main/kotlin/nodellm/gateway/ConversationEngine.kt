@@ -31,7 +31,7 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
     init { require(timeoutMillis in 1..3_600_000 && maximumSteps in 1..ConversationGuards.MAXIMUM_STEPS) }
     internal fun eligible(identity: Identity) = authorized(identity) && identity.scopes.containsAll(setOf("inference:submit", "jobs:read", "jobs:cancel"))
     fun submit(identity: Identity, request: GenerationRequest, names: List<String>, retained: Boolean = true, project: String? = null,
-               chat: String? = null, steps: Int? = null, calls: Int? = null, typedUrls: Set<String> = emptySet(), previous: String? = null): Map<String, Any?> = synchronized(lock) {
+               chat: String? = null, steps: Int? = null, calls: Int? = null, typedUrls: Set<String> = emptySet(), previous: String? = null, selectedSkills: Set<String>? = null): Map<String, Any?> = synchronized(lock) {
         check(!closed)
         require(names.any { needsProject(it) } == (project != null)) { "Project file tools need exactly one owned Work project" }
         val bindings = listOfNotNull(project?.let { "project" }, chat?.let { "chat" }).toSet()
@@ -48,7 +48,7 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
         val stepLimit = (steps ?: maximumSteps).coerceIn(1, ConversationGuards.MAXIMUM_STEPS)
         val run = ConversationRun(identity, request.copy(model = model?.id ?: request.model), schemas, stepLimit, timeoutMillis, retained, project, chat,
             (calls ?: ConversationGuards.DEFAULT_CALLS).coerceIn(1, ConversationGuards.MAXIMUM_CALLS), model?.toolProtocol ?: ToolProtocols.MINICPM_XML, typedUrls,
-            ConversationBudget.runTokens(request.parameters.maximumTokens, stepLimit, project != null), previous?.let { facts(identity, it) } ?: RunFacts.EMPTY)
+            ConversationBudget.runTokens(request.parameters.maximumTokens, stepLimit, project != null), previous?.let { facts(identity, it) } ?: RunFacts.EMPTY, selectedSkills)
         run.reasoningPrefilled = ReasoningStart.prefilled(jobs.models, run.request)
         run.event("admitted")
         if (retained) store.admit(identity.userId, run.id, run.view(), runs.values.filter(::outstanding).map { it.id }.toSet())

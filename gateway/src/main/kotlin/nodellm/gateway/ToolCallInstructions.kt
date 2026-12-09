@@ -38,9 +38,12 @@ object ToolCallInstructions {
         else -> "<function name=\"$tool\">" + arguments.joinToString("") { (name, value) -> "<param name=\"$name\">$value</param>" } + "</function>"
     }
     /** The code tool in the form the schema offers: a project file path in Work, code with language in chat. */
-    /** The refused call's own format example: only code runs have one. Null for every other tool. */
-    fun correctionExample(protocol: String?, tool: String, tools: List<ModelTool>): String? =
-        if (CodeRunTool.isCodeTool(tool)) codeExample(protocol, tools) else null
+    /** The refused call's own format example: one correct call of the offered tool, in the active protocol's format. Null when not offered. */
+    fun correctionExample(protocol: String?, tool: String, tools: List<ModelTool>): String? {
+        if (CodeRunTool.isCodeTool(tool)) return codeExample(protocol, tools)
+        val schema = tools.firstOrNull { it.name == tool } ?: return null
+        return "Format example for calling $tool: " + example(protocol, tool, ToolExamples.requiredArguments(schema))
+    }
     private fun codeExample(protocol: String?, tools: List<ModelTool>): String? {
         val tool = tools.firstOrNull { it.name == CodeRunTool.NAME } ?: return null
         return if (tool.arguments.any { it.first == "path" })

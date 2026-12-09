@@ -21,7 +21,7 @@ void expect(bool condition, const char *what) {
 
 struct Run { Tokens out; double ms = 0; int drafted = 0, accepted = 0; };
 
-Run generate(llama_model *model, const Tokens &prompt, bool speculative, SuffixIndex *history = nullptr) {
+Run generate(llama_model *model, const Tokens &prompt, bool speculative, SuffixIndex *history = nullptr, bool drain = false) {
     auto params = llama_context_default_params();
     params.n_ctx = 4096; params.n_batch = params.n_ubatch = 512;
     params.n_rs_seq = getenv("SPEC_RS") ? std::atoi(getenv("SPEC_RS")) : 3;  // per-token recurrent snapshots for draft rollback
@@ -42,17 +42,23 @@ Run generate(llama_model *model, const Tokens &prompt, bool speculative, SuffixI
     Run run;
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < kGenerate; ++i) {
-        SpeculativeToken next = speculative ? spec.next(sampler.get(), vocab, true)
+        const bool buffered = spec.has_buffered(); const int batches = spec.stats().batches;
+        // drain: a latched </think> close blocks new batches (allow_draft = false) until everything buffered is handed out.
+        SpeculativeToken next = speculative ? spec.next(sampler.get(), vocab, !(drain && buffered), kGenerate - i)
                                             : SpeculativeToken{llama_sampler_sample(sampler.get(), ctx.get(), -1), false};
+        if (speculative && drain && buffered) expect(spec.stats().batches == batches, "no verify batch while draining");
         run.out.push_back(next.token);
         if (llama_vocab_is_eog(vocab, next.token)) break;
-        if (!next.fed) {
+        if (!next.fed && speculative) spec.decode_plain(next.token);
+        else if (!next.fed) {
             expect(llama_decode(ctx.get(), llama_batch_get_one(&next.token, 1)) == 0, "decode");
             fed.push_back(next.token);
         }
     }
     run.ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     run.drafted = spec.drafted(); run.accepted = spec.accepted();
+    expect(fed.size() <= prompt.size() + run.out.size(), "no token is decoded beyond the requested count");
+    expect(!spec.has_buffered() || !speculative, "everything drawn was handed out or is the unused bonus");
     expect(static_cast<llama_pos>(fed.size()) == llama_memory_seq_pos_max(llama_get_memory(ctx.get()), 0) + 1, "fed tokens mirror the context");
     return run;
 }
@@ -90,6 +96,18 @@ int main(int argc, char **argv) {
     std::printf("with history: drafted %d accepted %d (x%.2f)\n", remembered.drafted, remembered.accepted, plain.ms / remembered.ms);
     expect(plain.out == remembered.out, "history-assisted speculative tokens identical to plain greedy decoding");
     expect(remembered.accepted >= spec.accepted + (spec.accepted == 0 ? 8 : 0), "an earlier identical answer raises acceptance");
+    // The caller's remaining count caps drafts and bonus: any shorter request yields exactly the plain prefix, and nothing
+    // is decoded past it (checked inside generate()). History makes every step draft, so the caps are really exercised.
+    const int full = kGenerate;
+    for (int count : {1, 2, 3, 4, 5, 7, 12, 33}) {
+        kGenerate = count;
+        const Run cut = generate(model.get(), prompt, true, &history);
+        expect(cut.out.size() == static_cast<size_t>(count) && std::equal(cut.out.begin(), cut.out.end(), plain.out.begin()),
+               "a request of N tokens is the plain prefix of N tokens");
+    }
+    kGenerate = full;
+    const Run drained = generate(model.get(), prompt, true, &history, true);
+    expect(drained.out == plain.out && drained.accepted > 0, "draining buffered tokens before every new batch keeps the plain output");
     if (argc < 3) expect(spec.accepted > 0, "drafts accepted on a repetitive prompt");
     return 0;
 }

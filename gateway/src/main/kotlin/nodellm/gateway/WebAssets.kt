@@ -6,6 +6,7 @@ object WebAssets {
         "/" to "index.html", "/index.html" to "index.html",
         "/qr-code.js" to "qr-code.js", "/qr-matrix.js" to "qr-matrix.js", "/qr-view.js" to "qr-view.js", "/key-handoff.js" to "key-handoff.js", "/connect-device.js" to "connect-device.js",
         "/styles.css" to "styles.css", "/palette.css" to "palette.css", "/fonts/bricolage.ttf" to "fonts/bricolage.ttf",
+        "/skill-selection.js" to "skill-selection.js", "/skill-sheet.js" to "skill-sheet.js", "/skills-library.js" to "skills-library.js", "/skills-ui.css" to "skills-ui.css",
         "/licenses/llama.cpp.txt" to "licenses/llama.cpp.txt",
         "/licenses/quickjs.txt" to "licenses/quickjs.txt", "/tool-controls.js" to "tool-controls.js",
         "/licenses/micropython.txt" to "licenses/micropython.txt",
@@ -14,7 +15,7 @@ object WebAssets {
         "/licenses/gson.txt" to "licenses/gson.txt", "/licenses/pdfbox.txt" to "licenses/pdfbox.txt",
         "/licenses/pdfbox-NOTICE.txt" to "licenses/pdfbox-NOTICE.txt", "/licenses/kotlin.txt" to "licenses/kotlin.txt",
         "/licenses/kotlin-copyright.txt" to "licenses/kotlin-copyright.txt", "/licenses/kotlin-boost.txt" to "licenses/kotlin-boost.txt",
-        "/licenses/nanohttpd.txt" to "licenses/nanohttpd.txt", "/licenses/nlohmann-json.txt" to "licenses/nlohmann-json.txt",
+        "/licenses/nanohttpd.txt" to "licenses/nanohttpd.txt", "/licenses/opencl-headers.txt" to "licenses/opencl-headers.txt", "/licenses/nlohmann-json.txt" to "licenses/nlohmann-json.txt",
         "/model-cache.js" to "model-cache.js", "/model-kv-formats.js" to "model-kv-formats.js", "/model-runtime.js" to "model-runtime.js", "/chat-continue.js" to "chat-continue.js",
         "/conversation-session.js" to "conversation-session.js", "/tool-history.js" to "tool-history.js", "/tool-outcome.js" to "tool-outcome.js", "/tool-display.js" to "tool-display.js",
         "/admin-pages.js" to "admin-pages.js", "/admin-state.js" to "admin-state.js", "/admin-keys.js" to "admin-keys.js", "/admin-identity.js" to "admin-identity.js", "/attachment-upload.js" to "attachment-upload.js", "/prompt-library.js" to "prompt-library.js",
@@ -49,7 +50,7 @@ object WebAssets {
         "/work-layout.js" to "work-layout.js", "/project-menu.js" to "project-menu.js", "/project-archive.js" to "project-archive.js", "/ui-spacing.css" to "ui-spacing.css", "/user-question.js" to "user-question.js",
         "/dialog-open.js" to "dialog-open.js", "/deadline.js" to "deadline.js",
         "/navigation-icons.js" to "navigation-icons.js",
-        "/model-fit.js" to "model-fit.js", "/model-library.js" to "model-library.js", "/model-threads.js" to "model-threads.js", "/checkbox-row.js" to "checkbox-row.js", "/models.css" to "models.css",
+        "/model-fit.js" to "model-fit.js", "/model-library.js" to "model-library.js", "/model-context.js" to "model-context.js", "/model-threads.js" to "model-threads.js", "/checkbox-row.js" to "checkbox-row.js", "/models.css" to "models.css",
         "/model-download.js" to "model-download.js",
         "/history-search.js" to "history-search.js", "/history-title.js" to "history-title.js",
         "/history-body-search.js" to "history-body-search.js",
@@ -61,7 +62,7 @@ object WebAssets {
         "/models-page.js" to "models-page.js", "/skills-editor.js" to "skills-editor.js", "/node-skills-ui.js" to "node-skills-ui.js", "/tool-approvals.js" to "tool-approvals.js",
         "/views.js" to "views.js", "/mark.svg" to "mark.svg", "/chat.js" to "chat.js", "/message-markdown.js" to "message-markdown.js", "/message-renderer.js" to "message-renderer.js",
         "/job-session.js" to "job-session.js", "/poll-backoff.js" to "poll-backoff.js", "/admission.js" to "admission.js", "/chat-follow.js" to "chat-follow.js", "/waiting-model.js" to "waiting-model.js", "/conversation-output.js" to "conversation-output.js", "/message-reasoning-split.js" to "message-reasoning-split.js", "/node-state.js" to "node-state.js", "/back-navigation.js" to "back-navigation.js", "/message-timings.js" to "message-timings.js",
-        "/native.js" to "native.js", "/node-settings.js" to "node-settings.js", "/node-settings-state.js" to "node-settings-state.js") + MathAssets.files
+        "/native.js" to "native.js", "/node-settings.js" to "node-settings.js", "/inference-device.js" to "inference-device.js", "/node-settings-state.js" to "node-settings-state.js") + MathAssets.files
     val securityHeaders = mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff",
         "Referrer-Policy" to "no-referrer", "Content-Security-Policy" to
             "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; " +

@@ -19,7 +19,7 @@ object ProjectWriteTool {
         "path", "Relative file path, e.g. docs/notes.md or src/main.py. At most 160 characters, no .. segments.",
         listOf("content" to "Complete text of the file, at most 32 KiB. It replaces the file if it already exists."))
     val readSchema = ModelTool(READ, "Read the current content of one file of the user's current Work project, before explaining, " +
-        "testing or changing it. Read every page before replacing a file; if the call limit prevents that, explain the limit and do not overwrite it.", "path", "Path exactly as listed in the project files.", listOf("offset" to "Character offset as a decimal string. Start at 0, then use nextOffset from the result."),optional=setOf("offset"))
+        "testing or changing it. Read every page before replacing a file; if the call limit prevents that, explain the limit and do not overwrite it.", "path", "Path exactly as listed in the project files.", listOf("offset" to "Character offset as a decimal string. Start at 0, then use nextOffset from the result."),optional=setOf("offset"),types=mapOf("offset" to nodellm.core.ArgumentType.Integer(0,9_999_999)))
 
     /** Node context for project conversations: the model saves what the user may keep as files, as a developer keeps project files. */
     const val CONTEXT = "You are working in the user's Work coding project. Save a program, script, configuration or document the user may keep " +

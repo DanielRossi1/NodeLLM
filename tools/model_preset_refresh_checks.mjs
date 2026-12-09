@@ -21,7 +21,7 @@ let dirty=true;
 const modules=new Map();
 async function get(name){
  if(modules.has(name))return modules.get(name);
- const module=name==='model-cache.js'?new vm.SyntheticModule(['controls'],function(){this.setExport('controls',()=>({cache:{value:'F16'},changed:()=>dirty}));},{context}):
+ const module=name==='model-cache.js'?new vm.SyntheticModule(['controls'],function(){this.setExport('controls',()=>({cache:{value:'F16'},valueCache:{value:''},changed:()=>dirty,rebase(){}}));},{context}):
   new vm.SourceTextModule(await readFile(resolve(process.argv[2]||'web',name),'utf8'),{context,identifier:name});
  modules.set(name,module);return module;
 }
@@ -43,7 +43,7 @@ let transitions=0;
 for(const [loaded,changed,label] of [['a',true,'Save and reload model'],['b',true,'Save preset'],['a',false,'Save preset'],['b',false,'Save preset'],['a',true,'Save and reload model']]){
  dirty=changed;draw(loaded);transitions++;
  assert.equal(editor(),originalEditor);assert.equal(prompt.value,'Keep my edits');assert.equal(button().textContent,label);
- assert.equal(calls.filter(c=>c.method==='GET').length,1);assert(!calls.some(c=>c.method==='PUT'||c.path.endsWith('/load')),'Refreshing only updates the label');
+ assert.equal(calls.filter(c=>c.method==='GET'&&!c.path.endsWith('/context-choice')).length,1);assert(!calls.some(c=>c.method==='PUT'||c.path.endsWith('/load')),'Refreshing only updates the label');
 }
 await form().onsubmit({preventDefault(){}});
 assert.equal(calls.filter(c=>c.method==='PUT').length,1);assert.equal(calls.filter(c=>c.path.endsWith('/load')).length,1);

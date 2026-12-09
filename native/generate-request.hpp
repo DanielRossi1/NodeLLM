@@ -1,6 +1,7 @@
 #pragma once
 // Pure generation request: the JNI reader fills it from NativeGenerateRequest; no JNI or engine state here.
 #include "sampling-options.hpp"
+#include <algorithm>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
@@ -16,10 +17,18 @@ struct GenerateRequest {
     SamplingOptions sampling;
 };
 
-/** Resolves the DRY window (-1 = whole context), rejects every option outside the native contract and maps the seed. */
+/** DRY window: -1 = the whole context; every window is capped at min(context, kDryWindowCap) since the sampler's cost
+ * grows with it; 0 stays off. Values outside [-1, 32768] are rejected before the clamp. */
+constexpr int kDryWindowCap = 2048;
+
+/** Resolves the DRY window (see above), rejects every option outside the native contract and maps the seed. */
 inline void prepare_generate_request(GenerateRequest &request, int context_size) {
     auto &options = request.sampling;
-    if (options.dry_penalty_last_n < 0) options.dry_penalty_last_n = context_size;
+    if (options.dry_penalty_last_n < -1 || options.dry_penalty_last_n > 32768) throw std::runtime_error("Invalid sampling options");
+    if (options.dry_penalty_last_n != 0) {
+        const int window = options.dry_penalty_last_n < 0 ? context_size : options.dry_penalty_last_n;
+        options.dry_penalty_last_n = std::max(0, std::min({window, context_size, kDryWindowCap}));
+    }
     if (request.seed < -1 || request.seed > 4294967294LL) throw std::runtime_error("Invalid seed");
     if (options.reasoning_budget < 0) throw std::runtime_error("Invalid reasoning budget");
     if (options.cache_owner.size() > 128) throw std::runtime_error("Invalid cache owner");

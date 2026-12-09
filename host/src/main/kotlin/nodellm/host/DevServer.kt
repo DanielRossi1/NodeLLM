@@ -23,8 +23,11 @@ fun main(arguments: Array<String>) {
     val key = registry.issue(master, Channel.NATIVE, "development-user",
         setOf("inference:submit", "jobs:read", "jobs:cancel"))
     AtomicFiles.write(config.root.resolve("build/dev-user-key"), key.secret, private = true)
-    val engine = JobEngine(PriorityScheduler(QueuePolicy()), null)
-    val api = ApiRoutes(Gateway(registry, engine, workspace = nodellm.gateway.UserWorkspace(config.root.resolve("build/users").toFile())))
+    val engine = JobEngine(PriorityScheduler(QueuePolicy()), if (config.fixtureModel) FixtureModel else null)
+    val workspace = nodellm.gateway.UserWorkspace(config.root.resolve("build/users").toFile())
+    val skills = HostSkills.routes(config.root, workspace)
+    val api = ApiRoutes(Gateway(registry, engine, workspace = workspace, tools = HostSkills.broker(skills),
+        skillContext = { identity, selected -> skills.index(identity, selected) }, skills = skills))
     val server = HttpServer.create(address, 16)
     val pool = ThreadPoolExecutor(8, 8, 30, TimeUnit.SECONDS, ArrayBlockingQueue(32),
         ThreadPoolExecutor.AbortPolicy())

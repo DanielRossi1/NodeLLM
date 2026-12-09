@@ -382,6 +382,56 @@
     }
   },
   {
+    "label": "browser.open with a page preview",
+    "record": {
+      "type": "tool",
+      "text": "browser.open: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0013",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "browser.open",
+        "arguments": {
+          "url": "https://example.com/"
+        },
+        "output": "Browser page",
+        "thumbnail": "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
+        "sources": [
+          {
+            "title": "Example",
+            "url": "https://example.com/"
+          }
+        ],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "browser.read ignores a preview that is not a JPEG data URL",
+    "record": {
+      "type": "tool",
+      "text": "browser.read: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0014",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "browser.read",
+        "arguments": {},
+        "output": "Browser page",
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
     "label": "tool still waiting for approval",
     "record": {
       "type": "tool",

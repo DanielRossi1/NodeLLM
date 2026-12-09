@@ -50,4 +50,6 @@ object ToolCallDiagnostics {
     }
 
     fun dialect(declared: String, used: String) = sink("Tool call dialect fallback: declared=$declared used=$used")
+    /** A call whose synonym argument name was renamed to the canonical one: field names only, never the value. */
+    fun healed(tool: String, from: String, to: String) = sink("Tool arguments healed: tool=${tool.take(64)} field=${from.take(64)} -> ${to.take(64)}")
 }

@@ -28,7 +28,7 @@ inline llama_context_params app_params(int n_ctx) {
     params.n_ctx = static_cast<uint32_t>(n_ctx); params.n_batch = kBatch; params.n_ubatch = kBatch;
     params.swa_full = false; params.n_outputs_max = 5; params.n_rs_seq = 4;
     params.n_threads = params.n_threads_batch = kThreads;
-    params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    params.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_ENABLED; // as apply_parallel_params: lanes need row-invariant fused attention
     return params;
 }
 

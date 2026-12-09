@@ -80,7 +80,7 @@ Causa misurata sul telefono: caricare OLMoE Q4_0 (3,67 GiB) con circa 835 MiB li
 ha fatto uccidere l'app dal low-memory killer durante «Loading…». Il limite automatico aveva scelto
 31 744 token con cache F16 da 1,3 GB, lasciando meno di 1 GB liberi.
 
-- **Tetto del contesto automatico**: 16384 (`RuntimeLimits.AUTOMATIC_CONTEXT_CAP`; prima 8192). I preset manuali
+- **Tetto del contesto automatico** (superato l'8 dicembre, vedi in fondo): 16384 (`RuntimeLimits.AUTOMATIC_CONTEXT_CAP`; prima 8192). I preset manuali
   mantengono il valore scelto dal master fino al limite del modello e del motore (32768).
 - **Nessun headroom extra**: il budget residente (`ResidentBudget`) già
   include la sicurezza; crescere oltre il minimo richiede solo KV e margine dentro lo stesso budget. Con
@@ -318,3 +318,147 @@ scende a 8192, 4096 o 2048 se il budget residente non lo copre.
 - Il caso MiniCPM5 Q4_K_M del 23 novembre (2141,7 MiB liberi su 5,2 GB) resta a 8192: il budget
   non copre 16384 e la regola di RAM non cambia.
 - Controlli: `core/AutomaticLimitsChecks.kt` (tetto 16384 con RAM abbondante, regressione MiniCPM5 a 8192).
+
+## Aggiornamento 8 dicembre: contesto dinamico massimo, streaming dei pesi e messaggio di overflow
+
+Origine: la chat con MiniCPM5-15B-A2.5B rispondeva «The last turn and instructions do not fit in context».
+Misurato sul telefono (SM-A528B, `ChatTask` di androidTest, percorso `/api/conversations/runs` come master, strumenti
+predefiniti della chat, effort Low): contesto caricato 1024, risposta massima 64, rifiuto in 611 ms prima di ogni
+decodifica. Il preset salvato del modello era **manuale** (`automatic: false`, `contextSize: 1024`, streaming attivo,
+`maximumTokens` 512): un residuo di prova (`StreamLoadTask` salva proprio 1024 e ripristina il valore precedente), non
+un limite del pianificatore. Il preset dell'utente non viene modificato dal codice: la scelta di passare ad Automatic è sua.
+
+Regole attuali (un solo pianificatore, `LoadPlanner`, usato dal caricamento e dall'endpoint `/memory`):
+
+- **Contesto automatico** = il multiplo di 1024 più grande, almeno 2048 e al più il minimo fra lunghezza addestrata del
+  modello e tetto del motore (`RuntimeLimits.MAX_CONTEXT`, 32768, che ora coincide con `AUTOMATIC_CONTEXT_CAP`),
+  per cui KV + pesi residenti + 512 MiB di margine stanno nel budget. La ricerca è binaria (`AutomaticLimits.largestFitting`),
+  non più una lista fissa 16384/8192/4096/2048. Il minimo 2048 e il margine restano: proteggono il dispositivo.
+- **Streaming dei pesi**: se i pesi residenti non permettono il massimo, il piano passa allo streaming quando questo dà un
+  contesto maggiore (MiniCPM5-15B su 5,2 GB: pesi non residenti, contesto fino a 32768). Eccezione dichiarata: un piano residente
+  che raggiunge già `LoadPlanner.RESIDENT_ENOUGH` (8192) token resta residente, perché lo streaming di un modello denso rilegge
+  i pesi dalla memoria di massa a ogni token; questa eccezione è una scelta di prestazioni da confermare con l'utente.
+  Layout non streamabile: resta residente o viene rifiutato con i numeri.
+- **Preset manuale**: valore dell'utente, mai riscritto; sopra il massimo in RAM va in streaming con avviso, oppure viene
+  rifiutato con la RAM libera e il fabbisogno minimo.
+- **Stima e misura**: il pannello Modelli mostra se l'Automatic gira «in RAM» o «con pesi in streaming» e la ripartizione
+  pesi/KV/margine come stima; i valori misurati restano nel riepilogo di caricamento (`loadSummary`).
+- **Errore onesto**: `ContextWindowOverflow` ora riporta finestra, riserva di output, token di istruzioni+strumenti+skill e
+  del solo ultimo messaggio (`RollingContext.explained`).
+- Non misurato sul telefono: contesti oltre 16384 (buffer di calcolo e KV a 32768); il margine di 512 MiB è una stima.
+- Controlli: `core/PlannerScopeChecks.kt` (modello piccolo in RAM al massimo, MoE in streaming a 32768, denso più grande
+  della RAM in streaming, regola unica, manuale oltre il massimo), `AutomaticLimitsChecks.kt`, `LoadPlanningChecks.kt`,
+  `RollingChecks.kt` (messaggio di overflow).
+
+## Aggiornamento 8 dicembre (sera): lo slider del contesto accanto a Carica
+
+Decisione dell'utente: il contesto lo sceglie l'utente; il **posizionamento** dei pesi (in RAM o in streaming dalla memoria di
+massa) è sempre automatico per il contesto scelto. Solo il master vede lo slider (pagina Modelli, riga del modello non caricato);
+i client leggono il contesto corrente del modello in sola lettura.
+
+- **Intervallo** (`core/ContextChoice.kt`): estremo basso = prompt fisso (istruzioni nodo + skill + schemi degli strumenti della
+  chat predefinita, stimato dal testo reale con `FixedPrompt`, circa 1200 token) + 256 token di risposta + 128 per un messaggio
+  breve, arrotondato per eccesso a 1024; il motivo è nel tooltip e sotto lo slider. Estremo alto = lunghezza addestrata del modello
+  (`n_ctx_train`; vedi la sezione del 9 dicembre: il vecchio tetto 32768 era una nostra costante e non è più un limite dello slider).
+  Passi di 512 sotto 4096, di 1024 fino a 32768, di 4096 fino a 131072, di 16384 oltre. Il prompt fisso prima del caricamento è una stima (il tokenizer serve il modello
+  caricato); `RollingContext` riporta il conteggio esatto in caso di overflow.
+- **Posizione iniziale**: il valore salvato nel preset manuale del modello; altrimenti la finestra più grande che tiene tutti i pesi
+  in RAM; se già il minimo richiede streaming, la più grande finestra eseguibile (KV entro il budget con pesi in streaming).
+- **Anteprima mentre si trascina**: `GET /api/admin/models/{id}/context-choice` (solo master) restituisce una riga per passo; ogni riga
+  è `LoadPlanner.plan` per quella finestra con lo stesso KV del caricamento: «All in RAM», «Streaming from storage — slower» o
+  «Cannot run at this size» (Carica disabilitato, con il motivo: KV più margine oltre la RAM anche con pesi in streaming). Pesi in RAM,
+  pesi in streaming, KV, margine e budget sono stime; dopo il caricamento la riga mostra i valori misurati (buffer del motore,
+  modalità del loader).
+- **Caricare**: con lo slider mosso (o preset già manuale) `POST /load {contextSize}` salva il valore come contesto manuale del
+  preset e carica quella finestra; il pianificatore decide la posizione dei pesi. Lo slider intatto su un preset Automatic carica
+  come prima. `RESIDENT_ENOUGH` resta solo nella modalità Automatic (scelta del contesto automatico), non per i contesti scelti.
+- **Riserva di risposta**: la risposta automatica resta metà finestra, ma mai oltre `finestra − prompt fisso − 128`
+  (`ContextChoice.withReservedOutput`); al minimo restano almeno 256 token. Si riduce la risposta, mai il prompt fisso.
+- **Residuo di prova**: `StreamLoadTask` registra su disco il preset originale prima di sostituirlo (`StreamLoadRestore`); un run
+  interrotto viene annullato dal run successivo.
+- Controlli: `core/ContextChoiceChecks.kt` (intervallo, passi, default per denso piccolo / MoE / denso oltre la RAM, righe = piano
+  del caricatore, riserva ≥ 256), `gateway/ContextChoiceRouteChecks.kt`, `test-fixtures/.../ContextChoiceChecks.kt` (repository e
+  loader reali con stand-in), `tools/model_context_checks.mjs`, `tools/model_library_checks.mjs`.
+
+## Aggiornamento 9 dicembre: massimo = n_ctx_train, riga compatta, modello caricato, conteggio reale
+
+**Tetto 32768 rimosso dallo slider.** `RuntimeLimits.MAX_CONTEXT` era una costante nostra, non un limite di llama.cpp. Dove bloccava:
+`RuntimeLimits` (e `MAX_OUTPUT = MAX_CONTEXT - 1`), `ModelPresets`/`SamplingSettings` (validazione del preset), `ModelMemory` (stima e ricerca
+binaria del contesto massimo), `KvFormatFilter`, `ContextChoice`, `ModelAdminRoutes` (memory/kv-formats/estimate), `WorkspaceMessage`,
+`SamplingJson`, `native/bridge.cpp:34` (validazione della richiesta di caricamento) e i campi del preset in `web/model-preset.js` e
+`web/model-cache.js`. Controllati i punti che avrebbero potuto avere dimensioni fisse: nel nativo i buffer sono dimensionati da llama.cpp
+(`n_ctx` uint32, KV a 64 bit), nessun indice a 16 bit, nessun buffer a dimensione fissa legata al contesto, gli snapshot del prefisso
+salvano solo i token usati; i byte di KV sono `Long` in `KvLayout`/`ModelDescriptor.kvBytes` (verificato con 1M token, oltre `Int.MAX_VALUE`).
+Ora `MAX_CONTEXT = 1 048 576` è solo un tetto di sanità (sopra ogni lunghezza pubblicata); `AUTOMATIC_CONTEXT_CAP` resta 32768
+(il preset Automatic non cambia comportamento). Lo slider arriva a `n_ctx_train` (131072 per MiniCPM5 a 128K); senza lunghezza dichiarata
+nel GGUF si assume 32768 e l'interfaccia lo dice. Le righe il cui KV (più pesi in streaming e margine 512 MiB) supera la RAM sono
+«Cannot run», con il motivo in MiB. Il limite di output delle richieste API sale con il tetto (prima 32767): un client resta comunque
+limitato dal tetto della propria chiave. Non misurato: l'effetto di contesti oltre 16384 sui buffer di calcolo (il margine di 512 MiB è una stima).
+
+**Riga compatta.** Sotto ogni modello una sola riga («Context 16K · All in RAM», «· Streaming — slower», «· Cannot run»); toccandola si
+apre lo slider con la lettura esatta, le etichette compatte agli estremi (2K … 128K), due righe di anteprima (pesi in RAM / in streaming;
+KV, margine, budget, risposta) e il pulsante «i» con la spiegazione (minimo, massimo, stime). Passi: 512, 1K, 4K, 16K; al massimo ~120 posizioni a 1M.
+
+**Modello caricato.** Stessa riga e stesso slider; il pulsante è «Reload» e applica il nuovo contesto (solo master); la posizione iniziale è
+il contesto in uso. Resta la riga «Measured after load: …».
+
+**Prompt fisso.** Per il modello caricato il prompt reale (template, istruzioni, skill, schemi degli strumenti) è tokenizzato con il
+tokenizer del modello tramite il percorso `promptTokens` esistente (coda globale, corsia master) e messo in cache per modello e contenuto;
+per i modelli non caricati resta la stima da testo, etichettata «estimated from the text». Dentro un caricamento (worker occupato) si usa
+solo un conteggio già in cache.
+
+## Aggiornamento 9 dicembre: riserva KV dei modelli densi in streaming
+
+Misura sul telefono (SM-A528B, percorso chat del master): MiniCPM5-2B Q4_K_M (1,56 GB, denso) con contesto manuale 31744
+veniva caricato con il ring a blocchi (`BLOCK_STREAM`, budget 1020 MiB) a 1,0 token/s, contro 8,5 token/s con i pesi nella
+page cache. Causa: `StreamingReserve` sottraeva dalla RAM libera il KV dell'intero contesto (1302 MiB) più il margine, anche
+se i buffer KV sono mappati in modo pigro e una chat tocca poche migliaia di posizioni. Ora un modello denso riserva il KV di
+al più `WORKING_WINDOW` (8192) posizioni; le miscele di esperti mantengono la riserva piena.
+Con la stessa richiesta il caricatore sceglie `PLAIN_MMAP` (budget 2042 MiB) e la decodifica torna a 8,5 token/s. La scelta
+del contesto da parte dell'utente non cambia. Resta aperto: un modello denso da 2,7 GB (Qwen3.5-4B) non entra in nessun piano
+residente con 3,4 GB liberi (limite 50% della RAM totale) e resta in streaming a 0,7 token/s.
+
+## Aggiornamento 9 dicembre: collocazione dei pesi dei modelli densi (page cache o ring a blocchi)
+
+Domanda: un modello denso che supera di poco il budget residente deve usare il ring a blocchi (`BLOCK_STREAM`) o la mappatura del
+file (`PLAIN_MMAP`, pesi nella page cache, evitabili dal kernel)? Misure sul telefono (SM-A528B, 5,4 GB di RAM, percorso app con
+`PlacementTask` di test, 32 token greedy, prompt di ~600 token, backup verificato prima di ogni prova, nessun evento
+`am_kill` di lmkd; i modi forzati passano da `PlacementOverride`, solo test). I «MiB liberi» sono MemAvailable prima del caricamento.
+
+Qwen3.5-4B Q4_K_M (2604 MiB, la riserva che l'app invia è 971 MiB), contesto 32768, decodifica a caldo / prefill (token/s):
+
+| MiB liberi | `BLOCK_STREAM` | `PLAIN_MMAP` | `PLAIN_MMAP` + lettura anticipata |
+| --- | --- | --- | --- |
+| 3615 / 3488 / 3412 (nessuna zavorra) | 0,94 / 14 | **5,8** / 13 (1ª run a freddo 2,2) | 3,9 a freddo, 5,5 / 12 |
+| 3333 (zavorra casuale) | n.m. | n.m. | 2,0–2,3 / 12 |
+| 3253 / 3143 | 0,81 / 12 (3253, zavorra comprimibile) | n.m. | 0,4–0,6 / 12 (3143) |
+| 2993 / 2915 / 2855 | 0,67 (2993, compr.) | 0,18 (2855, compr.) | 0,40 (2915) |
+| 2768 / 2741 / 2705 | 0,57 (2768, compr.) | 0,18 (2705, compr.) | 0,20 (2741) |
+
+(compr. = zavorra comprimibile: per `PLAIN_MMAP` e ring è già una condizione sfavorevole, perché zram può solo restituire memoria; n.m. = non misurato.)
+Qwen3-4B Q8_0 (4082 MiB, più della RAM libera, 3510 MiB): ring 0,27 / 16; `PLAIN_MMAP` 0,12 / 14 (≈300 000 major fault per prova).
+Il testo greedy è identico fra i tre modi (hash dell'uscita uguali su Qwen3.5-4B e Qwen3-4B): cambia dove vivono i pesi, non il kernel
+di calcolo (nessuno dei due usa il repack). MiniCPM5-2B Q4_K_M (1,56 GB, ci sta residente): `RESIDENT` con repack prefill 46–50 /
+decodifica 10,2; `PLAIN_MMAP` prefill 23 / decodifica 9,5. Il repack raddoppia il prefill, ma le sue matrici sono copie anonime
+(`use_extra_bufts` sposta i tensori in un buffer diverso da quello mappato, llama-model.cpp: solo il buffer CPU predefinito usa
+`buffer_from_host_ptr`), quindi non esiste «repack + page cache»; il testo del `RESIDENT` differisce da quello non repackato (kernel diversi).
+
+Un `PLAIN_MMAP` a caldo è 6 volte il ring quando i pesi ci stanno, ma sotto il punto di incrocio il kernel rilegge i pesi a ogni
+token e il ring (che legge in blocco e in sequenza) vince di 2–3 volte. Un test con zavorra *comprimibile* (zram) risultava
+ingannevolmente favorevole (la zavorra veniva compressa e la memoria tornava libera): i numeri validi sono solo quelli con zavorra casuale.
+
+**Politica (`native/placement.hpp`, chiamata da `open_streamed_weights`).** Un modello denso (nessun tensore `_exps`) va in
+`PLAIN_MMAP` quando `pesi <= RAM libera - riserva (KV della finestra di lavoro + margine) + 256 MiB`; altrimenti resta il ring
+a blocchi come prima. Il credito di 256 MiB sta dentro l'incrocio misurato (circa 330 MiB sotto i pesi) e compensa la stima KV
+conservativa dell'app per i modelli ibridi (459 MiB contro 96 MiB allocati). Quando sceglie la page cache la mappatura viene
+letta in anticipo (`MAP_POPULATE`, una lettura sequenziale al posto di ~400 000 fault da 4 KiB a freddo: prima run a freddo 3,9
+contro 2,2 token/s, carico +4 s). Le miscele di esperti (`EXPERT_MAP`) non cambiano. Il tetto residente del 50% della RAM
+totale (`ResidentBudget`) resta: Qwen3.5-4B residente richiederebbe ~3,6 GB anonimi su 3,6 GB liberi (nessun margine contro lmkd, già
+costato un'uccisione dell'app con OLMoE) e la prova non è stata tentata; la page cache recupera la decodifica (5,8 contro 0,94)
+ma non il prefill del repack.
+
+**Finestra KV dei modelli densi (8192).** Resta. Se l'utente riempie davvero 32K, le pagine KV toccate crescono oltre la riserva: con
+`PLAIN_MMAP` il kernel espelle prima le pagine dei pesi (più lento, non fatale); i pesi anonimi del ring/residente sono protetti da
+`KvGrowthGuard` (`native/kv-growth-guard.hpp`), che ferma la generazione con `LOW_MEMORY` prima che la RAM libera scenda sotto 256 MiB.
+Verifica della politica automatica sul telefono (percorso app, APK `da82bcef`): 3638 MiB liberi -> `PLAIN_MMAP` + lettura anticipata, 5,7 token/s già alla prima run; 3361 MiB -> `PLAIN_MMAP` 3,2–4,6; 3158 MiB (zavorra casuale) -> `BLOCK_STREAM` 0,77; Qwen3-4B Q8_0 -> `BLOCK_STREAM` 0,29. Testo greedy identico in tutti i casi.
+Test host: `native/placement-tests.cpp` (numeri del telefono), `StreamingReserveChecks`. Prove complete in `build/x10/placement/`.

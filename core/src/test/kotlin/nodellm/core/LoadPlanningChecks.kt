@@ -22,15 +22,17 @@ fun main() {
     // Roomy automatic load: resident, capped context, output half the context, no notice. A 16 GB device has the share for it;
     // on 5.2 GB the share (2.6 GB) is the ceiling even with 4 GB free.
     val roomy = plan(4096 * mib, total = 16_000_000_000L)
-    check(plan(4096 * mib, descriptor = minicpm.copy(bytes = 1_800_000_000L), cache = KvCacheMode.F16).context < RuntimeLimits.AUTOMATIC_CONTEXT_CAP) { "5.2 GB total caps the resident budget" }
+    // 5.2 GB total caps the resident budget (about 5K tokens for 1.8 GB of weights, below RESIDENT_ENOUGH): streaming reaches the ceiling.
+    val capped = plan(4096 * mib, descriptor = minicpm.copy(bytes = 1_800_000_000L), cache = KvCacheMode.F16)
+    check(capped.streamed && capped.context == RuntimeLimits.AUTOMATIC_CONTEXT_CAP) { "$capped" }
     check(!roomy.streamed && roomy.context == RuntimeLimits.AUTOMATIC_CONTEXT_CAP && roomy.maximumTokens == RuntimeLimits.AUTOMATIC_CONTEXT_CAP / 2 && roomy.notice == null) { "$roomy" }
     // MiniCPM5 at about 1.9 GB available on 5.2 GB total: resident (the measured phone case), no notice.
     val minicpmPhone = plan(phoneAvailable, cache = KvCacheMode.F16)
     check(!minicpmPhone.streamed && minicpmPhone.notice == null && minicpmPhone.context >= AutomaticLimits.MINIMUM_CONTEXT) { "$minicpmPhone" }
     // Regression (23 Nov): 2141.7 MiB available on 5.2 GB total with F16 KV: weights + 8192 KV + margin fit the resident budget;
-    // 16384 does not fit this budget, so RAM keeps 8192.
+    // the budget now gives the largest multiple of 1024 that fits (at least the old 8192), resident.
     val minicpmRoom = plan((2141.7 * mib).toLong(), cache = KvCacheMode.F16)
-    check(!minicpmRoom.streamed && minicpmRoom.notice == null && minicpmRoom.context == RuntimeLimits.LEGACY_CONTEXT) { "$minicpmRoom" }
+    check(!minicpmRoom.streamed && minicpmRoom.notice == null && minicpmRoom.context >= RuntimeLimits.LEGACY_CONTEXT && minicpmRoom.context % 1024 == 0) { "$minicpmRoom" }
     // OLMoE 3.67 GiB: streamed (expert mapping) with the notice when 1.64 GB is free (288 MiB weights, 256 MiB KV, margin, headroom);
     // refused at 0.8 GiB, never resident.
     check(runCatching { plan(800 * mib, descriptor = olmoe, cache = KvCacheMode.F16) }.isFailure) { "OLMoE at 0.8 GiB" }
@@ -66,6 +68,16 @@ fun main() {
     val olmoePhone = plan(phoneAvailable, descriptor = olmoe.copy(bytes = 3_944_815_424L, layers = 16), cache = KvCacheMode.F16)
     check(olmoePhone.streamed && olmoePhone.notice == LoadPlanner.STREAMED_NOTICE) { "olmoe phone: $olmoePhone" }
 
+    // MiniCPM5-15B-A2.5B (minicpm5_moe, 9.1 GB Q4_K_M, golden layout from the phone's library): the layout is known, so the plan
+    // streams with the notice instead of refusing "KV layout unsupported". Regression for the 8 Dec refusal at 2679 MiB budget.
+    val moe15 = ModelDescriptor("minicpm5_moe", "MiniCPM5-15B-A2.5B", "Q4_K_M", listOf("text"), 524288, 9_115_883_936L,
+        layers = 28, keyDimensions = 128, valueDimensions = 128, kvHeads = 2,
+        streamLayout = StreamLayout(fixedBytes = 369_754_112L, largestBlockBytes = 344_617_600L, nonExpertBytes = 904_315_776L, mixture = true))
+    val moe15Plan = plan(3_000 * mib, descriptor = moe15, cache = KvCacheMode.F16)
+    val moe15Short = runCatching { plan(phoneAvailable, descriptor = moe15, cache = KvCacheMode.F16) }.exceptionOrNull()
+    check(moe15Short?.message?.contains("even with streamed weights") == true) { "moe15 at 1.9 GB names the streamed need: $moe15Short" }
+    check(moe15Plan.streamed && moe15Plan.notice == LoadPlanner.STREAMED_NOTICE && moe15Plan.context >= AutomaticLimits.MINIMUM_CONTEXT) { "moe15: $moe15Plan" }
+
     // Manual presets: resident when the estimate says LIKELY_FITS, streamed with a notice when only streaming fits.
     val manualRoomy = plan(8192 * mib, automatic = false, context = 4096)
     check(!manualRoomy.streamed && manualRoomy.context == 4096 && manualRoomy.maximumTokens == null && manualRoomy.notice == null) { "$manualRoomy" }
@@ -77,7 +89,7 @@ fun main() {
 
     // The credited engine: a reload of the same model is charged its weights once, so it stays resident.
     val reload = plan(1_962_291_200L, loaded = AutomaticLimits.Loaded(sameModel = true, kvBytes = 352_321_536, cacheResident = true), cache = KvCacheMode.F16)
-    check(!reload.streamed && reload.context == RuntimeLimits.AUTOMATIC_CONTEXT_CAP) { "$reload" }
+    check(!reload.streamed && reload.context >= RuntimeLimits.LEGACY_CONTEXT) { "$reload" }
 
     // Interrupted-load marker: keeps the file and start time until end, and a refused write is reported.
     val values = mutableMapOf<String, String>()

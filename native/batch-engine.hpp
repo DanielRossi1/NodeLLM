@@ -1,10 +1,12 @@
 #pragma once
 // Lanes of the parallel context (docs/continuous-batching.md). Sequence 0 is the master lane: it holds up to the
 // loaded context and keeps the master's last sequence for the next request of the same owner. Sequences 1..clients
-// are client lanes of slot_context tokens each, cleared after every request. The KV buffer is unified, so its size is
-// master_context + clients * slot_context cells, and every lane's prompt + output is checked against its own limit,
+// are client lanes of slot_context tokens each, cleared after every request; sequence clients + 1 is the shared pinned
+// prefix (batch-prefix.hpp). The KV buffer is unified, so its size is
+// master_context + (clients + 1) * slot_context cells, and every lane's prompt + output is checked against its own limit,
 // which keeps the sum of the lanes inside the buffer.
 #include "batch-group.hpp"
+#include "batch-prefix.hpp"
 #include <llama.h>
 #include <mutex>
 #include <string>
@@ -17,7 +19,10 @@ class LlamaRunner : public BatchRunner {
 public:
     explicit LlamaRunner(llama_context *context) : context_(context) {}
     int decode(const llama_batch &batch) override { return llama_decode(context_, batch); }
-    llama_token sample(llama_sampler *sampler, int32_t row) override { return llama_sampler_sample(sampler, context_, row); }
+    int vocab_size() override;
+    void copy_logits(int32_t row, float *destination) override;
+    /** llama_sampler_sample on a private copy of the row: the same candidates, apply and accept, no shared context state. */
+    llama_token sample(llama_sampler *sampler, const float *logits, int vocab) override;
 private:
     llama_context *context_;
 };
@@ -44,6 +49,12 @@ public:
     /** Records tokens decoded into the lane, so the master lane knows what it keeps. */
     void fed(int seq, const llama_token *tokens, int count);
     int active() const;
+    /** Pinned system prefix: tokens of `prompt` the empty lane `seq` now shares with it (0 when none). */
+    size_t adopt_prefix(int seq, const std::vector<llama_token> &prompt);
+    /** Pins the first `boundary` tokens of lane `seq`, which holds exactly those; false when not accepted. */
+    bool capture_prefix(int seq, const std::vector<llama_token> &prompt, size_t boundary);
+    bool prefix_accepts(size_t boundary) const { return prefix_.accepts(boundary); }
+    size_t prefix_size() const { return prefix_.size(); }
     /** Prompt rendering and tokenization of the slots: the prompt controls are filled lazily on first use. */
     std::mutex prompt_mutex;
 
@@ -51,6 +62,7 @@ private:
     llama_context *context_;
     LlamaRunner runner_;
     BatchGroup group_;
+    SharedPrefix prefix_;
     const int clients_, master_context_, slot_context_;
     bool truncatable_;
     mutable std::mutex lanes_mutex_;
@@ -73,8 +85,9 @@ struct LaneLease {
 /** A live slot of the group for the lifetime of this object (see BatchGroup::join). */
 struct GroupMember {
     BatchGroup &group;
-    explicit GroupMember(BatchGroup &owner) : group(owner) { group.join(); }
-    ~GroupMember() { group.leave(); }
+    int seq;
+    GroupMember(BatchGroup &owner, int lane) : group(owner), seq(lane) { group.join(seq); }
+    ~GroupMember() { group.leave(seq); }
     GroupMember(const GroupMember &) = delete;
     GroupMember &operator=(const GroupMember &) = delete;
 };

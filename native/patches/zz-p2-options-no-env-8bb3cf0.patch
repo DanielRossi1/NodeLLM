@@ -1,0 +1,468 @@
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/include/nodellm-options.h c/ggml/include/nodellm-options.h
+--- a/ggml/include/nodellm-options.h	1970-01-01 01:00:00.000000000 +0100
++++ b/ggml/include/nodellm-options.h	2026-12-07 19:07:41.728388170 +0100
+@@ -0,0 +1,27 @@
++#pragma once
++// Engine options passed explicitly instead of through process-global environment variables.
++//  - llama level: llama_model_params.options (read while the model loads).
++//  - ggml-cpu level: ggml_backend_reg_get_proc_address(cpu_reg, "ggml_backend_cpu_set_options")(&options).
++// Every field means "not set" when NULL / negative; the matching environment variable is then the fallback
++// (kept for benches and the host tests). The environment is read once, never written by the engine.
++#include <stdint.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++struct nodellm_options {
++    const char * two_pass_head;    // NULL: LLAMA_TWO_PASS_HEAD; "0" or "": off; else the ggml type name of the coarse copy
++    int32_t two_pass_candidates;   // < 0: LLAMA_TWO_PASS_CANDIDATES, then 1024
++    int32_t two_pass_max_rows;     // < 0: LLAMA_TWO_PASS_MAX_ROWS, then the built-in default
++    const char * cpu_pin;          // NULL: NODELLM_CPU_PIN; "0" off, "auto" fastest cores, else a hex core mask
++    int32_t solo_max;              // < 0: NODELLM_SOLO_MAX, then 4096; 0 disables single-thread tiny nodes
++    int32_t prefetch_kb;           // < 0: NODELLM_PREFETCH_KB, then 128; 0 disables
++    int32_t wide_gemm;             // < 0: NODELLM_WIDE_GEMM, then on; 0 off, 1 on
++};
++
++#define NODELLM_OPTIONS_INIT { NULL, -1, -1, NULL, -1, -1, -1 }
++
++#ifdef __cplusplus
++}
++#endif
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/src/ggml-cpu/arch/arm/repack-wide.cpp c/ggml/src/ggml-cpu/arch/arm/repack-wide.cpp
+--- a/ggml/src/ggml-cpu/arch/arm/repack-wide.cpp
++++ b/ggml/src/ggml-cpu/arch/arm/repack-wide.cpp
+@@ -11,6 +11,7 @@
+ 
+ #define GGML_CPU_CLANG_WORKAROUND
+ #include "../../repack.h"
++#include "../../cpu-options.h"
+ #include "repack-wide.h"
+ #if defined(GGML_REPACK_WIDE)
+ 
+@@ -35,12 +36,11 @@
+     }
+ }
+ 
+-// NODELLM_WIDE_GEMM=0 falls back to the upstream kernels (A/B measurements); read once at load time.
+-static const bool wide_enabled = [] { const char * e = getenv("NODELLM_WIDE_GEMM"); return !e || atoi(e) != 0; }();
++// The wide GEMM can be switched off with the NodeLLM CPU options (A/B measurements).
+ constexpr int     wide_rows    = 64;  // rows per pass over the weights, so the activations stay in L2
+ 
+ bool ggml_wide_enabled() {
+-    return wide_enabled;
++    return ggml_cpu_opt_wide_gemm();
+ }
+ 
+ struct wide_args {
+@@ -75,7 +75,7 @@
+ template <bool MIN>
+ static bool wide_gemm(int n, float * s, size_t bs, const void * vx, size_t bsz, const void * vy, int nr, int nc,
+                       void (*expand)(const void *, ggml_wide_panel *)) {
+-    if (!wide_enabled || nr < 5 || nc % 8 != 0) {
++    if (!ggml_cpu_opt_wide_gemm() || nr < 5 || nc % 8 != 0) {
+         return false;
+     }
+     const bool           fast = MIN && GGML_CPU_INVARIANT_ROWS == 0;  // opt-in batch mode, see batch-invariant patch
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/src/ggml-cpu/CMakeLists.txt c/ggml/src/ggml-cpu/CMakeLists.txt
+--- a/ggml/src/ggml-cpu/CMakeLists.txt	2026-12-07 19:07:37.730229541 +0100
++++ b/ggml/src/ggml-cpu/CMakeLists.txt	2026-12-07 19:07:41.732701319 +0100
+@@ -56,6 +56,8 @@
+         ggml-cpu/vec.cpp
+         ggml-cpu/ops.h
+         ggml-cpu/ops.cpp
++        ggml-cpu/cpu-options.h
++        ggml-cpu/cpu-options.c
+         ggml-cpu/cpu-pin.h
+         ggml-cpu/cpu-pin.c
+         )
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/src/ggml-cpu/cpu-options.c c/ggml/src/ggml-cpu/cpu-options.c
+--- a/ggml/src/ggml-cpu/cpu-options.c	1970-01-01 01:00:00.000000000 +0100
++++ b/ggml/src/ggml-cpu/cpu-options.c	2026-12-07 19:07:41.733041433 +0100
+@@ -0,0 +1,86 @@
++#include "cpu-options.h"
++
++#include <stdlib.h>
++#include <string.h>
++
++#if !defined(_MSC_VER)
++#    include <stdatomic.h>
++#endif
++
++#define PIN_SPEC_MAX 80
++
++// 0 = untouched, 1 = a thread is reading the environment, 2 = ready. Concurrent first calls (two contexts computing at
++// the same time) wait for the winner, so the fields are never read half-written.
++#if defined(_MSC_VER)
++static volatile long g_state;
++#else
++static _Atomic int g_state;
++#endif
++
++static struct {
++    char    pin[PIN_SPEC_MAX];  // empty = unset
++    int64_t solo_max;
++    int     prefetch_kb;
++    int     wide_gemm;
++} g;
++
++static int64_t non_negative(int64_t value) {
++    return value < 0 ? 0 : value;  // a negative environment setting means off, like 0
++}
++
++static void ensure_init(void) {
++#if defined(_MSC_VER)
++    if (g_state == 2) {
++        return;
++    }
++    g_state = 2;  // single-threaded fallback: the MSVC build does not run concurrent first computes
++#else
++    int expected = 0;
++    if (atomic_load_explicit(&g_state, memory_order_acquire) == 2) {
++        return;
++    }
++    if (!atomic_compare_exchange_strong(&g_state, &expected, 1)) {
++        while (atomic_load_explicit(&g_state, memory_order_acquire) != 2) {
++        }
++        return;
++    }
++#endif
++    const char * pin  = getenv("NODELLM_CPU_PIN");
++    const char * solo = getenv("NODELLM_SOLO_MAX");
++    const char * pf   = getenv("NODELLM_PREFETCH_KB");
++    const char * wide = getenv("NODELLM_WIDE_GEMM");
++    g.pin[0] = 0;
++    if (pin && strlen(pin) < PIN_SPEC_MAX) {
++        strcpy(g.pin, pin);
++    }
++    g.solo_max    = non_negative(solo ? strtoll(solo, NULL, 10) : 4096);
++    g.prefetch_kb = (int) non_negative(pf ? atoi(pf) : 128);
++    g.wide_gemm   = wide ? atoi(wide) != 0 : 1;
++#if !defined(_MSC_VER)
++    atomic_store_explicit(&g_state, 2, memory_order_release);
++#endif
++}
++
++void ggml_cpu_options_set(const struct nodellm_options * o) {
++    ensure_init();
++    if (!o) {
++        return;
++    }
++    if (o->cpu_pin && strlen(o->cpu_pin) < PIN_SPEC_MAX) {
++        strcpy(g.pin, o->cpu_pin);
++    }
++    if (o->solo_max >= 0) {
++        g.solo_max = o->solo_max;
++    }
++    if (o->prefetch_kb >= 0) {
++        g.prefetch_kb = o->prefetch_kb;
++    }
++    if (o->wide_gemm >= 0) {
++        g.wide_gemm = o->wide_gemm != 0;
++    }
++}
++
++const char * ggml_cpu_opt_pin(void)    { ensure_init(); return g.pin[0] ? g.pin : NULL; }
++int64_t ggml_cpu_opt_solo_max(void)    { ensure_init(); return g.solo_max; }
++int     ggml_cpu_opt_prefetch_kb(void) { ensure_init(); return g.prefetch_kb; }
++bool    ggml_cpu_opt_wide_gemm(void)   { ensure_init(); return g.wide_gemm != 0; }
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/src/ggml-cpu/cpu-options.h c/ggml/src/ggml-cpu/cpu-options.h
+--- a/ggml/src/ggml-cpu/cpu-options.h	1970-01-01 01:00:00.000000000 +0100
++++ b/ggml/src/ggml-cpu/cpu-options.h	2026-12-07 19:07:41.733153721 +0100
+@@ -0,0 +1,21 @@
++#pragma once
++// Effective ggml-cpu engine options: explicit nodellm_options first, then the environment, then the default.
++#include "nodellm-options.h"
++
++#include <stdbool.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++// Overrides every field of `o` that is set (see nodellm-options.h). Call while no graph is computing (before load/first request).
++void ggml_cpu_options_set(const struct nodellm_options * o);
++
++const char * ggml_cpu_opt_pin(void);         // NULL when neither option nor env is set
++int64_t      ggml_cpu_opt_solo_max(void);
++int          ggml_cpu_opt_prefetch_kb(void);
++bool         ggml_cpu_opt_wide_gemm(void);
++
++#ifdef __cplusplus
++}
++#endif
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/src/ggml-cpu/cpu-pin.c c/ggml/src/ggml-cpu/cpu-pin.c
+--- a/ggml/src/ggml-cpu/cpu-pin.c	2026-12-07 19:07:37.730488577 +0100
++++ b/ggml/src/ggml-cpu/cpu-pin.c	2026-12-07 19:07:41.733262640 +0100
+@@ -1,4 +1,5 @@
+ #include "cpu-pin.h"
++#include "cpu-options.h"
+ 
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -32,7 +33,7 @@
+ }
+ 
+ bool ggml_cpu_pin_mask(int n_threads, bool * mask, int mask_len) {
+-    const char * env = getenv("NODELLM_CPU_PIN");
++    const char * env = ggml_cpu_opt_pin();
+     if (env && strcmp(env, "0") == 0) {
+         return false;
+     }
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/src/ggml-cpu/cpu-pin.h c/ggml/src/ggml-cpu/cpu-pin.h
+--- a/ggml/src/ggml-cpu/cpu-pin.h	2026-12-07 19:07:37.730556316 +0100
++++ b/ggml/src/ggml-cpu/cpu-pin.h	2026-12-07 19:07:41.733435977 +0100
+@@ -8,7 +8,7 @@
+ 
+ // Fills `mask` (GGML_MAX_N_THREADS entries) with the CPUs the n_threads compute threads may use.
+ // Returns false when no restriction applies (homogeneous CPU, more threads than fast cores, NODELLM_CPU_PIN=0).
+-// NODELLM_CPU_PIN: unset/"auto" = the n_threads cores with the highest cpuinfo_max_freq; "0" = off; hex mask (e.g. f0).
++// Option cpu_pin (env NODELLM_CPU_PIN): unset/"auto" = the n_threads cores with the highest cpuinfo_max_freq; "0" = off; hex mask (e.g. f0).
+ bool ggml_cpu_pin_mask(int n_threads, bool * mask, int mask_len);
+ 
+ #ifdef __cplusplus
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/src/ggml-cpu/ggml-cpu.cpp c/ggml/src/ggml-cpu/ggml-cpu.cpp
+--- a/ggml/src/ggml-cpu/ggml-cpu.cpp	2026-10-12 19:01:44.000000000 +0200
++++ b/ggml/src/ggml-cpu/ggml-cpu.cpp	2026-12-07 19:07:41.733791191 +0100
+@@ -5,6 +5,8 @@
+ #include "traits.h"
+ #include "ggml-impl.h"
+ #include "amx/amx.h"
++#include "cpu-options.h"
++#include "cpu-pin.h"
+ 
+ #include <cctype>
+ #include <string>
+@@ -680,6 +682,13 @@
+         return (void *)ggml_backend_cpu_set_use_ref;
+     }
+ 
++    if (strcmp(name, "ggml_cpu_pin_mask") == 0) {
++        return (void *)ggml_cpu_pin_mask;  // bool (*)(int n_threads, bool * mask, int mask_len): the fastest cores
++    }
++    if (strcmp(name, "ggml_backend_cpu_set_options") == 0) {
++        return (void *)ggml_cpu_options_set;  // void (*)(const struct nodellm_options *), see nodellm-options.h
++    }
++
+     // threadpool - TODO:  move to ggml-base
+     if (strcmp(name, "ggml_threadpool_new") == 0) {
+         return (void *)ggml_threadpool_new;
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/ggml/src/ggml-cpu/solo-ops.h c/ggml/src/ggml-cpu/solo-ops.h
+--- a/ggml/src/ggml-cpu/solo-ops.h	2026-12-07 19:07:37.731487151 +0100
++++ b/ggml/src/ggml-cpu/solo-ops.h	2026-12-07 19:07:41.734219314 +0100
+@@ -2,8 +2,9 @@
+ // Barrier elision for tiny graph nodes. A "solo" node is small enough that splitting it over the pool costs more
+ // than the barrier that follows it: thread 0 computes it alone (params ith=0, nth=1, the same per-element and
+ // per-row arithmetic as any split, so results are bit-identical), the other threads skip it, and consecutive
+-// solo nodes share one barrier. NODELLM_SOLO_MAX=<elements> tunes the size limit, 0 disables the feature.
++// solo nodes share one barrier. Option solo_max (env NODELLM_SOLO_MAX) = <elements> tunes the size limit, 0 disables the feature.
+ #include "ggml.h"
++#include "cpu-options.h"
+ 
+ #include <stdbool.h>
+ #include <stdlib.h>
+@@ -11,29 +12,9 @@
+ #include <stdatomic.h>
+ #endif
+ 
+-// First read parses the environment once. Concurrent first calls (two contexts computing at the same time) all store the
+-// same value, and the atomic makes that race-free; a negative setting means off, like 0.
++// The limit comes from ggml_cpu_options_set, else NODELLM_SOLO_MAX, else 4096 (cpu-options.c); a negative setting means off.
+ static inline int64_t ggml_cpu_solo_limit(void) {
+-#if defined(_MSC_VER)
+-    static volatile int64_t limit = -1;
+-    int64_t value = limit;
+-#else
+-    static _Atomic int64_t limit = -1;
+-    int64_t value = atomic_load_explicit(&limit, memory_order_relaxed);
+-#endif
+-    if (value < 0) {
+-        const char * env = getenv("NODELLM_SOLO_MAX");
+-        value = env ? strtoll(env, NULL, 10) : 4096;
+-        if (value < 0) {
+-            value = 0;
+-        }
+-#if defined(_MSC_VER)
+-        limit = value;
+-#else
+-        atomic_store_explicit(&limit, value, memory_order_relaxed);
+-#endif
+-    }
+-    return value;
++    return ggml_cpu_opt_solo_max();
+ }
+ 
+ static inline bool ggml_cpu_node_is_solo(const struct ggml_tensor * node) {
+@@ -77,27 +58,9 @@
+ 
+ // While thread 0 runs a solo chain the memory bus is idle: the other threads pull the start of the weights of the
+ // MUL_MAT that follows the chain into their L2, at the row where the pool hands each of them its first chunk
+-// (chunk `ith` of nth*4). Pure hint, no effect on any result. NODELLM_PREFETCH_KB=<per thread>, 0 disables.
++// (chunk `ith` of nth*4). Pure hint, no effect on any result. Option prefetch_kb (env NODELLM_PREFETCH_KB) = <per thread>, 0 disables.
+ static inline void ggml_cpu_prefetch_first_chunk(const struct ggml_tensor * next, int ith, int nth) {
+-#if defined(_MSC_VER)
+-    static volatile int cached = -1;
+-    int kb = cached;
+-#else
+-    static _Atomic int cached = -1;
+-    int kb = atomic_load_explicit(&cached, memory_order_relaxed);
+-#endif
+-    if (kb < 0) {
+-        const char * env = getenv("NODELLM_PREFETCH_KB");
+-        kb = env ? atoi(env) : 128;
+-        if (kb < 0) {
+-            kb = 0;
+-        }
+-#if defined(_MSC_VER)
+-        cached = kb;
+-#else
+-        atomic_store_explicit(&cached, kb, memory_order_relaxed);
+-#endif
+-    }
++    const int kb = ggml_cpu_opt_prefetch_kb();
+     if (kb == 0 || nth < 2 || next->op != GGML_OP_MUL_MAT) {
+         return;
+     }
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/include/llama.h c/include/llama.h
+--- a/include/llama.h	2026-12-07 19:07:37.771465291 +0100
++++ b/include/llama.h	2026-12-07 19:07:41.734880093 +0100
+@@ -5,6 +5,7 @@
+ #include "ggml-cpu.h"
+ #include "ggml-backend.h"
+ #include "ggml-opt.h"
++#include "nodellm-options.h"
+ #include "gguf.h"
+ 
+ #include <stddef.h>
+@@ -361,6 +362,9 @@
+         bool mmap_prefetch;   // mmap only: MAP_POPULATE and WILLNEED for the whole file (default true); false faults pages on demand
+         llama_tensor_preset_fn tensor_preset;        // NULL: every tensor is loaded from the file (see llama_tensor_preset_fn)
+         void * tensor_preset_user_data;
++        // Engine options read while the model loads (two-pass head), see nodellm-options.h. NULL: environment fallback.
++        // Copied during load; the pointer need not outlive llama_model_load_from_file.
++        const struct nodellm_options * options;
+     };
+ 
+     struct llama_sampler_seq_config {
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/src/llama.cpp c/src/llama.cpp
+--- a/src/llama.cpp	2026-12-07 19:07:37.765025237 +0100
++++ b/src/llama.cpp	2026-12-07 19:07:41.735655750 +0100
+@@ -316,6 +316,7 @@
+ // Returns 0 on success, -1 on error, and -2 on cancellation via llama_progress_callback
+ static std::pair<int, llama_model *> llama_model_load(struct gguf_context * metadata, llama_model_set_tensor_data_t set_tensor_data, void * set_tensor_data_ud,
+         const std::string & fname, std::vector<std::string> & splits, FILE * file, llama_model_params & params) {
++    llama_two_pass_options_scope options_scope(params.options);
+     try {
+         llama_model_loader ml(metadata, set_tensor_data, set_tensor_data_ud, fname, splits, file, params.load_mode,
+             params.check_tensors, params.no_alloc, params.load_mtp, params.kv_overrides, params.tensor_buft_overrides);
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/src/llama-model.cpp c/src/llama-model.cpp
+--- a/src/llama-model.cpp	2026-12-07 19:07:37.766767849 +0100
++++ b/src/llama-model.cpp	2026-12-07 19:07:41.736507256 +0100
+@@ -3351,6 +3351,7 @@
+         /*.mmap_prefetch               =*/ true,
+         /*.tensor_preset              =*/ nullptr,
+         /*.tensor_preset_user_data     =*/ nullptr,
++        /*.options                     =*/ nullptr,
+     };
+ 
+     return result;
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/src/llama-two-pass-head.cpp c/src/llama-two-pass-head.cpp
+--- a/src/llama-two-pass-head.cpp	2026-12-07 19:07:37.767640844 +0100
++++ b/src/llama-two-pass-head.cpp	2026-12-07 19:07:41.737541089 +0100
+@@ -6,6 +6,7 @@
+ #include "ggml-backend.h"
+ 
+ #include <algorithm>
++#include <cstdio>
+ #include <cstdlib>
+ #include <cstring>
+ #include <thread>
+@@ -41,13 +42,46 @@
+     return ggml_backend_dev_buffer_type(cpu);
+ }
+ 
++// Options of the model load running on this thread: the explicit struct first, the environment as fallback.
++static thread_local nodellm_options g_load_options = NODELLM_OPTIONS_INIT;
++static thread_local char g_head_type[24];
++
++llama_two_pass_options_scope::llama_two_pass_options_scope(const nodellm_options * options) {
++    g_load_options = NODELLM_OPTIONS_INIT;
++    g_head_type[0] = 0;
++    if (options) {
++        g_load_options = *options;
++        if (options->two_pass_head) {
++            snprintf(g_head_type, sizeof(g_head_type), "%s", options->two_pass_head);
++            g_load_options.two_pass_head = g_head_type;  // own copy: the caller's string may not outlive the load
++        }
++    }
++}
++
++llama_two_pass_options_scope::~llama_two_pass_options_scope() {
++    g_load_options = NODELLM_OPTIONS_INIT;
++    g_head_type[0] = 0;
++}
++
++static const char * head_type_option() {
++    return g_load_options.two_pass_head ? g_load_options.two_pass_head : getenv("LLAMA_TWO_PASS_HEAD");
++}
++
++static int int_option(int32_t value, const char * env_name) {
++    if (value >= 0) {
++        return value;
++    }
++    const char * env = getenv(env_name);
++    return env ? atoi(env) : -1;
++}
++
+ bool llama_two_pass_head_requested() {
+-    const char * env = getenv("LLAMA_TWO_PASS_HEAD");
++    const char * env = head_type_option();
+     return env && *env && strcmp(env, "0") != 0 && parse_type(env) != GGML_TYPE_COUNT;
+ }
+ 
+ std::shared_ptr<llama_two_pass_head> llama_two_pass_head_prepare(const llama_model & model) {
+-    const char * env = getenv("LLAMA_TWO_PASS_HEAD");
++    const char * env = head_type_option();
+     const ggml_tensor * out = model.output;
+     const ggml_tensor * emb = model.tok_embd;
+     if (!env || !*env || strcmp(env, "0") == 0 || !out || !emb || model.output_s || model.output_b) {
+@@ -67,11 +101,11 @@
+     }
+     const int64_t n_embd = src->ne[0], n_vocab = src->ne[1];
+     auto st = std::make_shared<llama_two_pass_head>();
+-    if (const char * c = getenv("LLAMA_TWO_PASS_CANDIDATES")) {
+-        st->n_cand = std::max(1, atoi(c));
++    if (const int c = int_option(g_load_options.two_pass_candidates, "LLAMA_TWO_PASS_CANDIDATES"); c >= 0) {
++        st->n_cand = std::max(1, c);
+     }
+-    if (const char * r = getenv("LLAMA_TWO_PASS_MAX_ROWS")) {
+-        st->max_rows = std::max(1, atoi(r));
++    if (const int r = int_option(g_load_options.two_pass_max_rows, "LLAMA_TWO_PASS_MAX_ROWS"); r >= 0) {
++        st->max_rows = std::max(1, r);
+     }
+     st->exact = src;
+     ggml_init_params ip = { ggml_tensor_overhead() * 2, nullptr, true };
+diff --color -ruN --no-dereference -x '*.orig' -x '*.rej' -x .nodellm-stamp a/src/llama-two-pass-head.h c/src/llama-two-pass-head.h
+--- a/src/llama-two-pass-head.h	2026-12-07 19:07:37.767721923 +0100
++++ b/src/llama-two-pass-head.h	2026-12-07 19:07:41.737756566 +0100
+@@ -5,6 +5,7 @@
+ // coarse copy instead of the full-precision matrix; logits outside the candidates keep the coarse value.
+ 
+ #include "ggml.h"
++#include "nodellm-options.h"
+ 
+ #include <memory>
+ 
+@@ -16,6 +17,12 @@
+ // Returns nullptr (feature off) when the model does not qualify; never throws.
+ std::shared_ptr<llama_two_pass_head> llama_two_pass_head_prepare(const llama_model & model);
+ 
++// Scopes the options of one model load on the calling thread (llama_model_params.options; nullptr = environment only).
++struct llama_two_pass_options_scope {
++    explicit llama_two_pass_options_scope(const nodellm_options * options);
++    ~llama_two_pass_options_scope();
++};
++
+ // True when LLAMA_TWO_PASS_HEAD asks for a coarse copy (the loader then keeps an untied output unrepacked).
+ bool llama_two_pass_head_requested();
+ 

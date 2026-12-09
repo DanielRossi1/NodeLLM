@@ -7,6 +7,7 @@ package nodellm.core
 object TuningGate {
     const val LOW_MEMORY = "low-memory"
     const val MODEL_CHANGED = "model-changed"
+    const val NO_ROOM_FOR_CONTEXT = "no-room-for-context"
     const val ERROR = "error"
     const val MIN_AVAILABLE_BYTES = 400L shl 20
     const val STARTUP_QUIET_MILLIS = 60_000L
@@ -24,6 +25,16 @@ object TuningGate {
         else -> null
     }
 
+    /** Fixed allowance for compute buffers and runtime beside the KV cache when the tuner has to create the context itself. */
+    const val CONTEXT_MARGIN_BYTES = 512L shl 20
+
+    /**
+     * True when the tuner may create the inference context: it already exists, or free RAM covers the KV cache plus the larger of
+     * the tuning margin and [CONTEXT_MARGIN_BYTES]. An unknown KV size (null) counts as zero but the margin still applies.
+     */
+    fun hasContextRoom(contextExists: Boolean, availableBytes: Long, kvBytes: Long?): Boolean =
+        contextExists || availableBytes >= (kvBytes ?: 0L) + maxOf(MIN_AVAILABLE_BYTES, CONTEXT_MARGIN_BYTES)
+
     /** True when free RAM leaves the safe margin; an unknown value (negative) counts as no margin. */
     fun hasMargin(availableBytes: Long): Boolean = availableBytes >= MIN_AVAILABLE_BYTES
 
@@ -34,5 +45,5 @@ object TuningGate {
     fun mayStore(startedKey: String, loadedKey: String?): Boolean = loadedKey == startedKey
 
     /** The stop reason recorded for a sweep that threw: the low-memory guard keeps its own reason, anything else is [ERROR]. */
-    fun stopReason(error: Exception): String = if (error.message == LOW_MEMORY) LOW_MEMORY else ERROR
+    fun stopReason(error: Exception): String = when (error.message) { LOW_MEMORY -> LOW_MEMORY; MODEL_CHANGED -> MODEL_CHANGED; NO_ROOM_FOR_CONTEXT -> NO_ROOM_FOR_CONTEXT; else -> ERROR }
 }

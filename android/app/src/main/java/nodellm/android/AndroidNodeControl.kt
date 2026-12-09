@@ -44,6 +44,7 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
             "maximumModelBytes" to field("maximumModelBytes") { node.maximumModelBytes() },
             "parallelRequests" to field("parallelRequests") { ParallelRequestsSetting.read(node.preferences) },
             "parallelLanes" to field("parallelLanes") { node.backend.parallel.clients }, "parallelReason" to field("parallelReason") { node.backend.parallel.reason },
+            "inferenceDevice" to field("inferenceDevice") { GpuDeviceView.snapshot(node, node.gpu.running || node.modelTask.state == "LOADING") },
             "readErrors" to failures)
     }
 
@@ -58,6 +59,19 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
         node.operations.requireIdle()
         ParallelRequestsSetting.save(node.preferences, value)
         if (node.backend.models.isNotEmpty() && node.backend.parallel.clients != value) models.reload()
+    }
+
+    /** Saved after the gate (probe, self-test for this model and driver, F16 and resident); a loaded model reloads on the new device. */
+    override fun setInferenceDevice(device: String) {
+        node.operations.requireIdle()
+        val chosen = nodellm.core.InferenceDevice.parse(device) ?: throw IllegalArgumentException("Unknown inference device")
+        node.gpu.select(chosen)
+        if (node.backend.models.isNotEmpty() && node.gpu.active != chosen) models.reload()
+    }
+
+    override fun runGpuSelfTest() {
+        node.operations.requireIdle()
+        models.run("LOADING", "Checking the GPU against the CPU…", "GPU check finished.") { node.modelStorage.loadNotice = node.gpu.selfTest() }
     }
 
     override fun retuneThreads(): Map<String, Any?> = node.tuning.retune(node.modelStorage.activeId() ?: throw NodeBusy("Load a model before tuning its threads."))

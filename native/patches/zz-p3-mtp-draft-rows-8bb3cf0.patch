@@ -1,0 +1,123 @@
+# Patch: truncated MTP draft head (llama.cpp 8bb3cf0, NodeLLM). The NextN draft head computes only the first K rows of the
+# tied output matrix (nodellm_options.mtp_draft_rows; default 16384 when the model has an MTP block, 0 = full head); the
+# other logits are zero-padded and the draft argmax ignores them (native/mtp-draft.cpp). Drafts only: the target verifies
+# every token, so the output is unchanged. Measured on the SM-A528B as a bench (not the app): draft step 37 ms -> 8 ms.
+diff -ruN a/ggml/include/nodellm-options.h b/ggml/include/nodellm-options.h
+--- a/ggml/include/nodellm-options.h	2026-12-07 20:43:03.201680003 +0100
++++ b/ggml/include/nodellm-options.h	2026-12-07 20:43:23.890127406 +0100
+@@ -18,9 +18,10 @@
+     int32_t solo_max;              // < 0: NODELLM_SOLO_MAX, then 4096; 0 disables single-thread tiny nodes
+     int32_t prefetch_kb;           // < 0: NODELLM_PREFETCH_KB, then 128; 0 disables
+     int32_t wide_gemm;             // < 0: NODELLM_WIDE_GEMM, then on; 0 off, 1 on
++    int32_t mtp_draft_rows;        // < 0: default (16384 when the model has an MTP block); 0 full head; K first K rows
+ };
+ 
+-#define NODELLM_OPTIONS_INIT { NULL, -1, -1, NULL, -1, -1, -1 }
++#define NODELLM_OPTIONS_INIT { NULL, -1, -1, NULL, -1, -1, -1, -1 }
+ 
+ #ifdef __cplusplus
+ }
+diff -ruN a/include/llama.h b/include/llama.h
+--- a/include/llama.h	2026-12-07 20:43:03.205679927 +0100
++++ b/include/llama.h	2026-12-07 20:43:23.893698271 +0100
+@@ -613,6 +613,8 @@
+     LLAMA_API int32_t llama_model_n_embd_out   (const struct llama_model * model);
+     LLAMA_API int32_t llama_model_n_layer      (const struct llama_model * model);
+     LLAMA_API int32_t llama_model_n_layer_nextn(const struct llama_model * model);
++    // Token rows the MTP draft head computes (the first K of the tied output matrix); 0 = full head or no MTP block.
++    LLAMA_API int32_t llama_model_mtp_draft_rows(const struct llama_model * model);
+     LLAMA_API int32_t llama_model_n_head       (const struct llama_model * model);
+     LLAMA_API int32_t llama_model_n_head_kv    (const struct llama_model * model);
+     LLAMA_API int32_t llama_model_n_swa        (const struct llama_model * model);
+diff -ruN a/src/llama.cpp b/src/llama.cpp
+--- a/src/llama.cpp	2026-12-07 20:43:03.214679755 +0100
++++ b/src/llama.cpp	2026-12-07 20:43:23.895770163 +0100
+@@ -325,6 +325,7 @@
+ 
+         ml.print_info();
+         std::unique_ptr<llama_model> model_ptr(llama_model_create(ml, params));
++        if (model_ptr) model_ptr->mtp_draft_rows_option = llama_load_option_mtp_draft_rows(); // inside the options scope
+ 
+         bool ok = llama_prepare_model_devices(params, model_ptr.get());
+         if (!ok) {
+diff -ruN a/src/llama-model.cpp b/src/llama-model.cpp
+--- a/src/llama-model.cpp	2026-12-07 20:43:03.211679812 +0100
++++ b/src/llama-model.cpp	2026-12-07 20:43:23.895005247 +0100
+@@ -3393,6 +3393,18 @@
+     return model->hparams.n_layer_nextn;
+ }
+ 
++int64_t llama_model::mtp_draft_rows() const {
++    // Default: the first 16384 rows of the tied output matrix when the model has an MTP block (measured on the
++    // SM-A528B as a bench: the draft step drops from ~37 ms to ~8 ms). Drafts only; the target verifies every token.
++    constexpr int32_t kDefaultRows = 16384;
++    const int32_t rows = mtp_draft_rows_option >= 0 ? mtp_draft_rows_option : (hparams.n_layer_nextn > 0 ? kDefaultRows : 0);
++    return rows > 0 && rows < vocab.n_tokens() ? rows : 0;
++}
++
++int32_t llama_model_mtp_draft_rows(const llama_model * model) {
++    return static_cast<int32_t>(model->mtp_draft_rows());
++}
++
+ int32_t llama_model_dflash_selector_top_k(const llama_model * model) {
+     return model->hparams.dflash_selector_top_k;
+ }
+diff -ruN a/src/llama-model.h b/src/llama-model.h
+--- a/src/llama-model.h	2026-12-07 20:43:03.208679870 +0100
++++ b/src/llama-model.h	2026-12-07 20:43:23.894536636 +0100
+@@ -685,6 +685,9 @@
+     llama_hparams hparams = {};
+     llama_vocab   vocab;
+ 
++    int32_t mtp_draft_rows_option = -1;  // nodellm_options.mtp_draft_rows of the load (-1: default), see mtp_draft_rows()
++    int64_t mtp_draft_rows() const;      // effective MTP draft rows, 0 = full head
++
+     // per-tensor activation precision policy
+     llama_prec_policy prec_policy;
+ 
+diff -ruN a/src/llama-two-pass-head.cpp b/src/llama-two-pass-head.cpp
+--- a/src/llama-two-pass-head.cpp	2026-12-07 20:43:03.220679640 +0100
++++ b/src/llama-two-pass-head.cpp	2026-12-07 20:43:23.896044308 +0100
+@@ -63,6 +63,10 @@
+     g_head_type[0] = 0;
+ }
+ 
++int32_t llama_load_option_mtp_draft_rows() {
++    return g_load_options.mtp_draft_rows;
++}
++
+ static const char * head_type_option() {
+     return g_load_options.two_pass_head ? g_load_options.two_pass_head : getenv("LLAMA_TWO_PASS_HEAD");
+ }
+diff -ruN a/src/llama-two-pass-head.h b/src/llama-two-pass-head.h
+--- a/src/llama-two-pass-head.h	2026-12-07 20:43:03.217679697 +0100
++++ b/src/llama-two-pass-head.h	2026-12-07 20:43:23.895943380 +0100
+@@ -23,6 +23,9 @@
+     ~llama_two_pass_options_scope();
+ };
+ 
++// nodellm_options.mtp_draft_rows of the load running on this thread (-1 unset); only meaningful inside the scope.
++int32_t llama_load_option_mtp_draft_rows();
++
+ // True when LLAMA_TWO_PASS_HEAD asks for a coarse copy (the loader then keeps an untied output unrepacked).
+ bool llama_two_pass_head_requested();
+ 
+diff -ruN a/src/models/qwen35.cpp b/src/models/qwen35.cpp
+--- a/src/models/qwen35.cpp	2026-12-07 20:43:03.223679582 +0100
++++ b/src/models/qwen35.cpp	2026-12-07 20:43:23.896188425 +0100
+@@ -661,7 +661,15 @@
+     ggml_tensor * head_w = layer.nextn.shared_head_head ? layer.nextn.shared_head_head : model.output;
+     ggml_tensor * head_s = layer.nextn.shared_head_head ? layer.nextn.shared_head_head_s : model.output_s;
+     GGML_ASSERT(head_w && "QWEN35 MTP: missing LM head (nextn.shared_head_head or model.output)");
++    // Truncated draft head (llama_model_mtp_draft_rows): the first draft_rows rows of the tied output matrix are computed,
++    // the rest of the logits is zero-padded so the output keeps its width. Drafts only: the target verifies every token.
++    // Untied or scaled heads keep the full matrix.
++    const int64_t n_vocab    = model.vocab.n_tokens();
++    const int64_t draft_rows = model.mtp_draft_rows();
++    const bool truncated = draft_rows > 0 && head_s == nullptr && head_w->ne[1] == n_vocab;
++    if (truncated) head_w = ggml_view_2d(ctx0, head_w, head_w->ne[0], draft_rows, head_w->nb[1], 0);
+     cur = build_lora_mm(head_w, cur, head_s);
++    if (truncated) cur = ggml_pad(ctx0, cur, n_vocab - draft_rows, 0, 0, 0);
+     cb(cur, "result_output", -1);
+ 
+     res->t_logits = cur;

@@ -6,29 +6,39 @@ import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.io.File
 class NativeBackend : InferenceBackend {
-    internal var handle = 0L; private set
+    @Volatile internal var handle = 0L; private set
+    /** Identity of the loaded engine instance, replaced atomically at every load and close (x10 p-android 1.4: tuner stamp). */
+    @Volatile private var identity = LoadStamp(null, 0L, 0L)
+    private var epochCounter = 0L
+    fun stamp(): LoadStamp = identity
+    /** ADPF hint session of the single-sequence path; set by the runtime, null on host and in tests. */
+    @Volatile internal var hints: AdpfHints? = null
     @Volatile private var model: ModelCapabilities? = null
     @Volatile var systemPrompt: String = DEFAULT_SYSTEM_PROMPT
     @Volatile var loadedThreads: Int = 0; internal set; @Volatile var loadedThreadsBatch: Int = 0; internal set
-    @Volatile var loadedKvCache: KvCacheMode = KvCacheMode.F16; private set; @Volatile var loadedStreaming: Boolean = false; private set; @Volatile var loadedWeightsInRam: Boolean = false; private set
+    @Volatile var loadedKvCache: KvCacheMode = KvCacheMode.F16; private set; @Volatile var loadedValueCache: KvCacheMode = KvCacheMode.F16; private set; @Volatile var loadedStreaming: Boolean = false; private set; @Volatile var loadedWeightsInRam: Boolean = false; private set
     @Volatile var loadedBatch: BatchSettings = BatchSettings(0, 0); private set
+    /** Where the layers of the loaded model run (GPU: native/gpu-backend.hpp); CPU while nothing is loaded. */
+    @Volatile var loadedDevice: InferenceDevice = InferenceDevice.CPU; private set
+    /** K and V precisions of the loaded context. */
+    val loadedKv: KvFormat get() = KvFormat(loadedKvCache, loadedValueCache)
     /** Master diagnostic of the last load (see NativeLoadSummary); empty before the first load. */
     @Volatile var loadSummary: Map<String,Any?> = emptyMap(); private set; @Volatile var memorySnapshot: Map<String,Any?> = emptyMap(); private set
     internal val prefix = PrefixCacheSupport(this); private val waiters = InferenceWaiters() // a warm-up yields while requestWaiting()
     fun requestWaiting(): Boolean = waiters.waiting
     override val models: List<ModelCapabilities> get() = listOfNotNull(model); init { System.loadLibrary("nodellm") }
-
+    // MTP drafts stay off until the verify cost model is refit on the device (docs/decode-speed.md §8).
     @Synchronized fun load(file: File, name: String, contextSize: Int, threads: Int, sampling: SamplingSettings = SamplingSettings(), prompt: String = systemPrompt, cache: KvCacheMode = KvCacheMode.F16, streaming: Boolean = false, threadsBatch: Int = threads,
-             batch: BatchSettings = BatchPlanning.resolve(0, 0, streaming), weightsInRam: Boolean = false) {
-        val descriptor = ModelDescriptor.inspect(file)
-        nodellm.core.KvFormatRules.unsupportedReason(descriptor, cache)?.let { throw IllegalArgumentException("KV cache $cache is not supported: $it") }
+             batch: BatchSettings = BatchPlanning.resolve(0, 0, streaming), weightsInRam: Boolean = false, device: InferenceDevice = InferenceDevice.CPU, valueCache: KvCacheMode = cache, flashMemoryGuard: Boolean = false, mtpDrafts: Boolean = false) {
+        val descriptor = ModelDescriptor.inspect(file); val kv = KvFormat(cache, valueCache)
+        nodellm.core.KvFormatRules.unsupportedReason(descriptor, kv)?.let { throw IllegalArgumentException("KV cache ${kv.label} is not supported: $it") }
         CpuBackend.report["variant"] ?: throw IllegalStateException("CPU backend unavailable: ${CpuBackend.report["error"]}")
         // The resident engine is released before the new allocation, so both never coexist in RAM (see ModelSwap).
         close()
-        val replacement = nativeLoad(file.absolutePath.toByteArray(), contextSize, threads, threadsBatch, cache.ggmlType, streaming, batch.batch, batch.microBatch, if (streaming) StreamingReserve.nativeBytes(descriptor, contextSize, cache) else 0L, weightsInRam)
+        val replacement = nativeLoad(NativeLoadRequest(file.absolutePath.toByteArray(), contextSize, threads, threadsBatch, kv, batch.batch, batch.microBatch, streaming, if (streaming) StreamingReserve.nativeBytes(descriptor, contextSize, cache) else 0L, weightsInRam, device == InferenceDevice.GPU, flashMemoryGuard, mtpDrafts))
         check(replacement != 0L) { "The runtime could not load the model: unsupported GGUF, excessive context size or insufficient RAM." }
-        prefix.configure(replacement, file)
         val next = try {
+            prefix.configure(replacement, file)   // inside the try: a failure here closes the new engine instead of leaking it
             // The reasoning-prefix probe renders a system message, which fixed-system templates reject;
             // those templates end at the assistant header, so nothing is prefilled.
             val fixed = fixedSystem(replacement); val config = nativeConfiguration(replacement)
@@ -41,8 +51,8 @@ class NativeBackend : InferenceBackend {
             val jinja = error.message?.substringAfter("Jinja Exception: ", "")?.trim()?.take(240)
             throw if (jinja.isNullOrEmpty()) error else IllegalStateException("Unsupported model chat template: $jinja", error)
         }
-        handle = replacement; systemPrompt = prompt; model = next.first; loadedThreads = next.second; loadedThreadsBatch = threadsBatch
-        loadedKvCache=cache; loadedStreaming=streaming; loadedWeightsInRam=weightsInRam && !streaming; loadedBatch=batch; captureMemory()
+        handle = replacement; identity = LoadStamp(next.first.id, replacement, ++epochCounter); systemPrompt = prompt; model = next.first; loadedThreads = next.second; loadedThreadsBatch = threadsBatch
+        loadedDevice=device; loadedKvCache=cache; loadedValueCache=valueCache; loadedStreaming=streaming; loadedWeightsInRam=weightsInRam && !streaming; loadedBatch=batch; captureMemory()
         loadSummary = nativeBatchSizes(handle).let { sizes -> NativeLoadSummary.capture(this, handle, LoadedRuntime(streaming, !streaming, sizes[0].toInt(), sizes[1].toInt(), next.first.contextSize ?: 0, weightsInRam && !streaming)) }
         prefetch.refresh(); NativeLoadSummary.log(name, prefetch.value)
     }
@@ -104,7 +114,7 @@ class NativeBackend : InferenceBackend {
     @Synchronized
     override fun close() {
         if (handle != 0L) nativeClose(handle)
-        handle = 0; model = null; parallel = ParallelPlan(1, 0, 0); memorySnapshot=emptyMap(); prefix.forget()
+        handle = 0; identity = LoadStamp(null, 0L, ++epochCounter); model = null; loadedDevice = InferenceDevice.CPU; parallel = ParallelPlan(1, 0, 0); memorySnapshot=emptyMap(); prefix.forget()
     }
 
     @Synchronized fun configureGeneration(sampling: SamplingSettings, prompt: String) {
@@ -122,11 +132,16 @@ class NativeBackend : InferenceBackend {
     private external fun nativePrefetchStats(handle: Long): LongArray
     private external fun nativeReasoningPrefix(handle: Long,thinking: Boolean): Boolean
     private external fun nativeConfiguration(handle: Long): IntArray
-    internal fun captureMemory() { memorySnapshot=runCatching { NativeMemory.view(nativeMemory(handle),loadedKvCache) + prefix.stats() + NativeBatchJni.view(NativeBatchJni.nativeParallelStats(handle), parallel.reason) }.getOrElse { emptyMap() } }
+    internal fun captureMemory() { memorySnapshot=runCatching { NativeMemory.view(nativeMemory(handle),loadedKvCache,loadedValueCache) + mapOf("kvResidentBytes" to nativeKvResident(handle)) + prefix.stats() + NativeBatchJni.view(NativeBatchJni.nativeParallelStats(handle), parallel.reason) }.getOrElse { emptyMap() } }
     private external fun nativeMemory(handle: Long): LongArray
+    private external fun nativeKvResident(handle: Long): Long
+    /** True once the inference context exists (F16 contexts are created lazily by the first request or benchmark). Under the backend lock. */
+    internal fun contextAllocated(): Boolean = handle != 0L && runCatching { nativeMemory(handle)[5] == 1L }.getOrDefault(false)
+    /** Gives memory back at [level]; false when nothing is loaded or the runtime lacks the trim entry point. See NativeRuntimeJni. */
+    @Synchronized fun trim(level: TrimLevel): Boolean = (handle != 0L && NativeRuntimeJni.trim(handle, level)).also { captureMemory() }
     external fun nativeConfigurePrefixCache(handle: Long, directory: ByteArray, tag: ByteArray)
     external fun nativePrefixStats(handle: Long): LongArray?
-    external fun nativeLoad(path: ByteArray, contextSize: Int, threads: Int, threadsBatch: Int, cache: Int, streaming: Boolean, batch: Int, microBatch: Int, streamingReserve: Long, weightsInRam: Boolean): Long
+    private external fun nativeLoad(request: NativeLoadRequest): Long
     external fun nativeBuffers(handle: Long): Array<String>?; external fun nativeLogLines(): Array<String>; external fun nativeBatchSizes(handle: Long): LongArray // [batch, ubatch] of the loaded context
     private external fun nativeGenerate(handle: Long, roles: Array<ByteArray>, contents: Array<ByteArray>, sink: TokenSink, request: NativeGenerateRequest): IntArray
     private external fun nativeTemplate(handle: Long): ByteArray

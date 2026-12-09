@@ -58,7 +58,8 @@ fun main() {
         "attention.head_count_kv" to 2L, "full_attention_interval" to 4L, "ssm.conv_kernel" to 4L, "ssm.inner_size" to 2048L,
         "ssm.state_size" to 128L, "ssm.group_count" to 16L)
     // State per recurrent layer: F32 * ((4-1) * (2048 + 2*16*128) + 128*2048) = 4 * 280576 = 1122304; * 18 layers.
-    check(kv(qwen35, 4096) == 50_331_648L + 18L * 1_122_304L) { "6 attention layers + 18 recurrent states" }
+    // Rollback snapshots: llama.cpp keeps (1 + n_rs_seq) state rows per sequence (RuntimeLimits.RECURRENT_SNAPSHOTS).
+    check(kv(qwen35, 4096) == 50_331_648L + 18L * 1_122_304L * (1 + RuntimeLimits.RECURRENT_SNAPSHOTS)) { "6 attention layers + 18 recurrent states" }
     // Promoted (24 Nov): the memory verdict uses the same layout as the planner, not UNKNOWN.
     val qwenVerdict = ModelMemory.estimate(qwen35, 4096, Long.MAX_VALUE / 4, true)
     check(qwenVerdict.kvBytes == kv(qwen35, 4096) && qwenVerdict.fit != "UNKNOWN") { "qwen35 verdict: ${qwenVerdict.fit} ${qwenVerdict.kvBytes}" }
@@ -70,7 +71,7 @@ fun main() {
     val granite = model("granitehybrid", "block_count" to 4L, "embedding_length" to 1024L, "attention.head_count" to 4L,
         "attention.head_count_kv" to listOf(0L, 2L, 0L, 2L), "ssm.conv_kernel" to 4L, "ssm.inner_size" to 2048L,
         "ssm.state_size" to 128L, "ssm.group_count" to 16L)
-    check(kv(granite, 1024) == 2L * 1024 * 2048 + 2L * 1_122_304L) { "2 attention layers + 2 recurrent states" }
+    check(kv(granite, 1024) == 2L * 1024 * 2048 + 2L * 1_122_304L * (1 + RuntimeLimits.RECURRENT_SNAPSHOTS)) { "2 attention layers + 2 recurrent states" }
 
     // deepseek2 MLA: one latent head of 576 = kv_lora_rank 512 + rope 64, keys only (no V tensor).
     val mla = model("deepseek2", "block_count" to 27L, "embedding_length" to 2048L, "attention.head_count" to 16L,
@@ -104,6 +105,11 @@ fun main() {
     val odd = model("llama", "block_count" to 2L, "embedding_length" to 800L, "attention.head_count" to 8L, "attention.head_count_kv" to 1L,
         "attention.key_length" to 100L, "attention.value_length" to 100L)
     check(kv(odd, 512) != null && kv(odd, 512, q8) == null && KvFormatRules.unsupportedReason(odd,q8)!=null && KvFormatRules.unsupportedReason(odd,f16)==null) { "block alignment" }
+
+    // minicpm5_moe (MiniCPM5-15B-A2.5B): 28 layers, 2 KV heads of 128, MoE feed-forward; regression: refused as "KV layout unsupported".
+    val minicpm = model("minicpm5_moe", "block_count" to 28L, "embedding_length" to 2048L, "attention.head_count" to 32L,
+        "attention.head_count_kv" to 2L, "attention.key_length" to 128L, "attention.value_length" to 128L)
+    check(kv(minicpm, 1024) == 29_360_128L) { "minicpm5_moe: 28 * 1024 * (256*2 + 256*2)" }
 
     // Integration: the memory verdict no longer depends on the old llama/limite allow-list.
     val fit = ModelMemory.estimate(gemma3, 8192, Long.MAX_VALUE / 4, true)

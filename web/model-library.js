@@ -1,4 +1,5 @@
 import { editor } from './model-preset.js';
+import * as context from './model-context.js';
 export const bytes = value => value >= 2**30 ? `${(value/2**30).toFixed(2)} GiB` : `${(value/2**20).toFixed(1)} MiB`;
 /** A one-off notice that clears itself unless something newer replaced it; the progress bar stays the source of truth. */
 export const notice = (node,message,ms=4000) => { node.textContent=message; setTimeout(()=>{ if (node.textContent===message) node.textContent=''; },ms); };
@@ -30,16 +31,19 @@ export function render(root,library,{action,send,working,client,active}) {
     const blocked=library.notLoadable?.[model.id],task=library.task?.modelId===model.id?library.task:null;
     if(blocked){card.dataset.blocked='true';fit.textContent='Not a language model';card.append(element('p',blocked,'small muted model-row-note'));}
     if(task?.state==='FAILED'){const failure=element('p',task.message,'error model-row-note');failure.setAttribute('role','alert');card.append(failure);}
+    // The context control next to Load/Reload: the master picks the window, the planner places the weights for it; the button sends that window.
+    const loading=task?.state==='LOADING',slider=kept?.slider||context.create(model.id,client);
+    slider.onChange=()=>{act.disabled=working||!!blocked||slider.blocked();};
+    const act=action(loading?'Loading…':loaded?'Reload':'Load',()=>{if(slider.blocked())return;const body=slider.body();return body?send(`/api/admin/models/${model.id}/load`,body):send(`/api/admin/models/${model.id}/load`);});
+    act.className='primary model-load';act.disabled=working||!!blocked||slider.blocked();
+    act.setAttribute('aria-label',`${loaded?'Reload':'Load'} ${model.displayName}`);card.append(act);if(!blocked){slider.refresh();slider.node.dataset.libraryContext=model.id;}
     if(!loaded) {
-      const loading=task?.state==='LOADING';
-      const load=action(loading?'Loading…':'Load',()=>send(`/api/admin/models/${model.id}/load`));load.className='primary model-load';load.disabled=working||!!blocked;
-      load.setAttribute('aria-label',`Load ${model.displayName}`);card.append(load);
       const remove=action('Delete model',async()=>{if(window.confirm('Delete this model from the phone?'))await send(`/api/admin/models/${model.id}`,{},'DELETE');});
       remove.className='danger';remove.disabled=working;body.append(remove);
     }
-    details.append(body);card.append(details);root.append(card);
+    details.append(body);card.append(details);if(!blocked)card.append(slider.node);if(loaded){const note=context.measured(library);if(note)card.append(note);}root.append(card);
     const sections=[details,estimate,provenance];kept?.sections.forEach((old,index)=>{sections[index].open=old.open;});
-    state.rows.set(model.id,{preset,sections});preset.dispatchEvent(new Event('model-preset-refresh'));
+    state.rows.set(model.id,{preset,sections,slider});preset.dispatchEvent(new Event('model-preset-refresh'));
   }
   // Moving a kept editor detaches the field being typed in: give back focus and caret (number inputs have no caret).
   if(focused?.isConnected&&root.contains(focused)&&focused!==document.activeElement){focused.focus({preventScroll:true});try{if(caret[0]!=null)focused.setSelectionRange(caret[0],caret[1]);}catch{}}

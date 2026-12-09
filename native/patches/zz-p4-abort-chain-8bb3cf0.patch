@@ -1,0 +1,27 @@
+--- a/ggml/src/ggml-cpu/ggml-cpu.c	2026-12-09 01:03:01.967211020 +0100
++++ b/ggml/src/ggml-cpu/ggml-cpu.c	2026-12-09 01:03:01.978090382 +0100
+@@ -3200,15 +3200,20 @@
+             ggml_compute_forward(solo ? &params_solo : &params, node);
+         }
+ 
+-        if (state->ith == 0 && cplan->abort_callback &&
++        // Barrier-free chains of solo nodes must not decide an abort: the other threads have usually run past the chain
++        // already and would never see a node index that only thread 0 stopped at. The decision is taken on the node that
++        // ends the chain, right before the barrier every thread takes, so all of them read it after that barrier.
++        const bool more = node_n + 1 < cgraph->n_nodes;
++        const int  next = more ? ggml_cpu_next_compute_node(cgraph, node_n + 1) : cgraph->n_nodes;
++        const bool chained = more && solo && next < cgraph->n_nodes && ggml_cpu_node_is_solo(cgraph->nodes[next]);
++
++        if (!chained && state->ith == 0 && cplan->abort_callback &&
+                 cplan->abort_callback(cplan->abort_callback_data)) {
+             atomic_store_explicit(&tp->abort, node_n + 1, memory_order_relaxed);
+             tp->ec    = GGML_STATUS_ABORTED;
+         }
+ 
+-        if (node_n + 1 < cgraph->n_nodes) {
+-            const int next = ggml_cpu_next_compute_node(cgraph, node_n + 1);
+-            const bool chained = solo && next < cgraph->n_nodes && ggml_cpu_node_is_solo(cgraph->nodes[next]);
++        if (more) {
+             if (solo && !chained && next < cgraph->n_nodes && state->ith != 0) {
+                 ggml_cpu_prefetch_first_chunk(cgraph->nodes[next], state->ith, params.nth);
+             }

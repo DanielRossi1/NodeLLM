@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <chrono>
 
 namespace fs = std::filesystem;
 
@@ -72,21 +73,51 @@ static void file_checks(const std::string &dir) {
     assert(read_with(path, snapshot.key, snapshot.tokens, state, detail) == PrefixFileIssue::Absent && detail.empty()); // missing: plain miss
 }
 
+// A mapped read validates like read_prefix_file, exposes the state without a copy and refreshes the file's modification time (LRU).
+static void map_checks(const std::string &dir) {
+    const auto snapshot = snap("mapkey", {5, 6, 7}, 4096, 3);
+    const auto path = prefix_file_path(dir, "c3", snapshot.key, snapshot.tokens);
+    assert(write_prefix_file_with(path, snapshot.key, snapshot.tokens, snapshot.state.size(), [&](uint8_t *out) {
+        for (size_t i = 0; i < snapshot.state.size(); ++i) out[i] = snapshot.state[i];  // filled in place, no vector
+        return true;
+    }));
+    assert(!fs::exists(path + ".tmp") && fs::file_size(path) == prefix_map::header_size(snapshot.key, 3) + 4096);
+    fs::last_write_time(path, fs::file_time_type::clock::now() - std::chrono::hours(5));
+    const auto before = fs::last_write_time(path);
+    MappedPrefixState mapped;
+    std::string detail;
+    assert(map_prefix_file(path, snapshot.key, snapshot.tokens, mapped, detail) == PrefixFileIssue::None);
+    assert(mapped.size == 4096 && mapped.state[0] == 3 && mapped.state[4095] == 3);
+    assert(fs::last_write_time(path) > before + std::chrono::hours(4)); // LRU: a hit makes the file the newest
+    mapped.file.release();
+    assert(!write_prefix_file_with(path + "x", "k", {1}, 0, [](uint8_t *) { return true; }) && !fs::exists(path + "x")); // empty state refused
+    assert(!write_prefix_file_with(path + "y", "k", {1}, 8, [](uint8_t *) { return false; }) && !fs::exists(path + "y")); // failed fill leaves nothing
+    assert(!fs::exists(path + "y.tmp") && !fs::exists(path + "x.tmp"));
+    MappedPrefixState wrong;
+    assert(map_prefix_file(path, "mapkez", snapshot.tokens, wrong, detail) == PrefixFileIssue::Invalid && !fs::exists(path));
+    assert(map_prefix_file(path, "mapkey", snapshot.tokens, wrong, detail) == PrefixFileIssue::Absent);
+}
+
 static void prune_checks(const std::string &dir) {
-    const auto old_path = prefix_file_path(dir, "m1", "k", {1});
-    const auto mid_path = prefix_file_path(dir, "m1", "k", {2});
-    const auto new_path = prefix_file_path(dir, "m2", "k", {3});
+    const auto old_path = prefix_file_path(dir, "a1", "k", {1});
+    const auto mid_path = prefix_file_path(dir, "a1", "k", {2});
+    const auto new_path = prefix_file_path(dir, "b2", "k", {3});
     assert(write_prefix_file(old_path, snap("k", {1}, 400)) && write_prefix_file(mid_path, snap("k", {2}, 400)) &&
            write_prefix_file(new_path, snap("k", {3}, 400)));
     fs::last_write_time(old_path, fs::file_time_type::clock::now() - std::chrono::hours(3));
     fs::last_write_time(mid_path, fs::file_time_type::clock::now() - std::chrono::hours(2));
     std::ofstream(old_path + ".tmp") << "leftover";
+    const auto foreign = dir + "/summary.signature.tmp"; // Kotlin's own temporary files share the directory
+    const auto odd_tag = dir + "/xyz-0123456789abcdef.nlpc.tmp";
+    std::ofstream(foreign) << "keep"; std::ofstream(odd_tag) << "keep";
     prune_prefix_files(dir, 900, new_path);                     // three files of ~400 bytes: the oldest goes
     assert(!fs::exists(old_path) && fs::exists(mid_path) && fs::exists(new_path) && !fs::exists(old_path + ".tmp"));
+    assert(fs::exists(foreign) && fs::exists(odd_tag));          // only <hex tag>-<16 hex>.nlpc.tmp is pruned
+    fs::remove(foreign); fs::remove(odd_tag);
     prune_prefix_files(dir, 0, mid_path);                       // limit zero still keeps the file being written
     assert(!fs::exists(new_path) && fs::exists(mid_path));
     assert(write_prefix_file(new_path, snap("k", {3}, 400)));
-    assert(remove_prefix_files_of(dir, "m1") == 1 && !fs::exists(mid_path) && fs::exists(new_path)); // other tags stay
+    assert(remove_prefix_files_of(dir, "a1") == 1 && !fs::exists(mid_path) && fs::exists(new_path)); // other tags stay
 }
 
 // The save line is the only evidence of snapshot size and of a refused RAM copy on device: its text is part of the contract.
@@ -97,13 +128,19 @@ static void save_line_checks() {
            "Prefix snapshot saved: tokens=1343 bytes=120000000 ram=refused disk=none ram_cap=100663296");
 }
 
+static void mapped_line_check() {
+    assert(prefix_save_line_mapped(1343, 36700000) == "Prefix snapshot saved: tokens=1343 bytes=36700000 disk=mapped ram=page-cache");
+}
+
 int main(int argc, char **argv) {
     store_checks();
     save_line_checks();
+    mapped_line_check();
     const std::string dir = argc > 1 ? argv[1] : "build/native-tests/prefix-snapshot-files";
     fs::remove_all(dir);
     fs::create_directories(dir);
     file_checks(dir);
+    map_checks(dir);
     prune_checks(dir);
     fs::remove_all(dir);
     std::puts("Prefix snapshot checks passed: save log line, RAM cap and LRU, exact matching, disk validation, pruning, removal by model");

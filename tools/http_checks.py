@@ -92,7 +92,7 @@ try:
                     {"prompt": "hi", "parameters": {"temperature": "0.7"}},
                     {"prompt": "hi", "parameters": {"maximumTokens": 1.5}},
                     {"prompt": "hi", "parameters": {"topP": 0}},
-                    {"prompt": "hi", "parameters": {"maximumTokens": 99999}}):
+                    {"prompt": "hi", "parameters": {"maximumTokens": 2000000}}):
         assert request("/api/jobs", "POST", invalid, True)[0] == 400, invalid
     assert request("/api/jobs", "POST", b"x" * 65537, True)[0] == 413
     assert request("/api/jobs", "POST", {}, True, {"Content-Type": "text/plain"})[0] == 415

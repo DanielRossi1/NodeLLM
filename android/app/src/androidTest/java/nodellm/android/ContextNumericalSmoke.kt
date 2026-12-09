@@ -15,7 +15,7 @@ object ContextNumericalSmoke {
             val fresh = backend.promptLogits(messages)
             var chunks = 0
             backend.generate("numerical", listOf(ChatMessage("user", "Another user's private conversation about cats.")),
-                GenerationParameters(16, 0.0), { chunks >= 3 }) { chunks++ }
+                GenerationParameters(16, 0.0, nodeClock = FixedClock.NOW), { chunks >= 3 }) { chunks++ }
             val reused = backend.promptLogits(messages)
             check(fresh.size > 1 && fresh.size == reused.size)
             check(fresh.all { it.isFinite() } && reused.all { it.isFinite() })

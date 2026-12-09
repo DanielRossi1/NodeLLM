@@ -43,7 +43,8 @@ ResidentMemory read_resident_memory() {
     return parse_resident_memory(text.str());
 }
 
-static uint64_t between(uint64_t from, uint64_t to) { return to >= from ? to - from : 0; }
+uint64_t counter_delta(uint64_t from, uint64_t to) { return to >= from ? to - from : 0; }
+static uint64_t between(uint64_t from, uint64_t to) { return counter_delta(from, to); }
 
 PhaseMajorFaults split_major_faults(const PageFaults &planned, const PageFaults &prefilled, bool prefill_finished,
                                     const PageFaults &ended) {

@@ -35,7 +35,7 @@ fun main() {
         check(fixture.request(request, restricted.secret).status == 403)
         check(fixture.request(request.replace("\"test\"", "\"missing\"")).status == 400)
         val invalid = listOf("{}", request.replace("\"user\"", "\"system\""),
-            request.replace("16", "1.5"), request.replace("16", "99999"),
+            request.replace("16", "1.5"), request.replace("16", "2000000"),
             request.dropLast(1) + ",\"tools\":[]}", request.dropLast(1) + ",\"priority\":100}",
             request.dropLast(1) + ",\"stream\":\"true\"}", request.dropLast(1) + ",\"n\":2}",
             request.dropLast(1) + ",\"max_completion_tokens\":8}", request.dropLast(1) + ",\"temperature\":\"0\"}")

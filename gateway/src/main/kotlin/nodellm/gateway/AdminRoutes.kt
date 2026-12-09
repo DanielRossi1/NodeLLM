@@ -45,6 +45,10 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
             require(value in 1..ParallelSlots.MAXIMUM)
             control.setParallelRequests(value); saved()
         }
+        path == "/api/admin/inference-device" && method == "PUT" -> {
+            control.setInferenceDevice(JsonFields(body, setOf("device")).string("device", 8).also { require(it == "cpu" || it == "gpu") }); saved()
+        }
+        path == "/api/admin/inference-device/selftest" && method == "POST" -> { JsonFields(body, emptySet()); control.runGpuSelfTest(); Reply.json(202, mapOf("started" to true)) }
         path == "/api/admin/system-prompt" && method == "PUT" -> {
             control.setSystemPrompt(JsonFields(body, setOf("systemPrompt")).string("systemPrompt", 8000)); saved()
         }
@@ -82,6 +86,6 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
     private fun saved() = Reply.json(200, mapOf("saved" to true))
 
     companion object {
-        val managedTools = listOf("web.search", "web.fetch", UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME, "web.images", CodeRunTool.NAME, ProjectWriteTool.NAME, ProjectWriteTool.READ, ProjectEditTool.NAME, ProjectDeleteTool.NAME, ProjectMoveTool.NAME, ChatSearchTool.NAME, ModelSkills.CREATE, BuiltinSkills.NAME, "deep.research", "mcp.tools", "mcp.call", "skills.run")
+        val managedTools = listOf("web.search", "web.fetch", *BrowserTool.NAMES.toTypedArray(), UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME, "web.images", CodeRunTool.NAME, ProjectWriteTool.NAME, ProjectWriteTool.READ, ProjectEditTool.NAME, ProjectDeleteTool.NAME, ProjectMoveTool.NAME, ChatSearchTool.NAME, ModelSkills.CREATE, BuiltinSkills.NAME, "deep.research", "mcp.tools", "mcp.call", "skills.run")
     }
 }

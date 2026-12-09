@@ -63,14 +63,15 @@ fun main(args: Array<String>) {
                 if (path.endsWith("/memory")) {
                     val automatic = json.getAsJsonObject("automatic")
                     val kv = automatic.get("kvBytes")
-                    // with 1 GiB free the largest automatic candidate that fits (16384 here) is chosen; KV is that context's size.
+                    // with 1 GiB free the model ceiling (32768 here, the engine maximum) fits and is chosen; KV is that context's size.
                     // The legacy record re-derives its recurrent layout from the header, so it equals the fresh read (not all 24 layers).
-                    val expected = mapOf("fresh" to 221528064L, "recurrent" to 26935296L, "legacy" to 221528064L)
+                    // State rows are 1 + 3 (n_rs_seq snapshots, KvLayout): the fixture has 18 recurrent layers, 18 x 280576 x 4 x 3 = 60604416 bytes extra.
+                    val expected = mapOf("fresh" to 483459072L, "recurrent" to 107741184L, "legacy" to 483459072L)
                     if (mode == "unknown") {
                         good(kv.isJsonNull && automatic.get("contextSize").asInt == 8192, "UNKNOWN fallback changed")
                     } else {
                         good(kv.asLong == expected.getValue(mode), "$mode Automatic KV differs: $automatic")
-                        good(automatic.get("contextSize").asInt == 16384, "$mode Automatic context differs: $automatic")
+                        good(automatic.get("contextSize").asInt == 32768, "$mode Automatic context differs: $automatic")
                     }
                     observations += mapOf("mode" to mode, "automatic" to automatic)
                 }

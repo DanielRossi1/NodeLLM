@@ -1,17 +1,24 @@
 #include "prompt-tokens.hpp"
 #include "prompt-controls.hpp"
+#include <algorithm>
+#include <cstdint>
 #include <stdexcept>
 
 static std::vector<llama_token> tokenize_fragment(const llama_vocab *vocab, std::string_view text,
                                                   bool add_special, bool parse_special) {
-    const int32_t count = -llama_tokenize(vocab, text.data(), static_cast<int32_t>(text.size()),
-        nullptr, 0, add_special, parse_special);
-    if (count < 0) throw std::runtime_error("Tokenization size failed");
-    std::vector<llama_token> out(static_cast<size_t>(count));
-    if (count > 0 && llama_tokenize(vocab, text.data(), static_cast<int32_t>(text.size()),
-            out.data(), count, add_special, parse_special) != count) {
-        throw std::runtime_error("Tokenization failed");
+    // One pass: UTF-8 text never yields more tokens than bytes (plus the special ones), so this buffer almost always
+    // fits; a negative result is the exact size needed and the call is repeated once.
+    std::vector<llama_token> out(std::min<size_t>(text.size() + 8, INT32_MAX));
+    auto run = [&] { return llama_tokenize(vocab, text.data(), static_cast<int32_t>(text.size()), out.data(),
+                                           static_cast<int32_t>(out.size()), add_special, parse_special); };
+    int32_t count = run();
+    if (count == INT32_MIN) throw std::runtime_error("Tokenization size failed");
+    if (count < 0) {
+        out.resize(static_cast<size_t>(-static_cast<int64_t>(count)));
+        count = run();
+        if (count != static_cast<int32_t>(out.size())) throw std::runtime_error("Tokenization failed");
     }
+    out.resize(static_cast<size_t>(count));
     return out;
 }
 

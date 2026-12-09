@@ -33,6 +33,10 @@ class SmokeInstrumentation : Instrumentation() {
                 report["modelStorage"] = ModelStorageSmoke.check(node)
                 report["passed"] = true; return finishReport(report)
             }
+            if(arguments.getString("browser")=="true") {
+                report["browser"] = BrowserSmoke.check(targetContext)
+                report["passed"] = true; return finishReport(report)
+            }
             if(arguments.getString("historyTitle")=="true") {
                 report["historyTitle"] = HistoryTitleSmoke.check(node)
                 report["passed"] = true; return finishReport(report)

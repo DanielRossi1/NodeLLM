@@ -40,7 +40,7 @@ std::vector<int64_t> diagnostic_fields(const StreamDiagnostics &d) {
 }
 
 std::unique_ptr<StreamedWeights> StreamedWeights::open(const std::string &path, uint64_t budget_bytes, size_t ring_slots) {
-    const auto tensors = read_tensor_ranges(path);
+    const auto tensors = read_graph_tensor_ranges(path);
     StreamPlan plan = plan_streaming(group_layers(tensors), budget_bytes, ring_slots);
     if (plan.streamed_count == 0) return nullptr; // the whole model fits: a plain mmap load
     uint64_t need = plan.fixed_bytes + static_cast<uint64_t>(ring_slots) * plan.slot_bytes;
@@ -90,6 +90,7 @@ StreamedWeights::StreamedWeights(const std::vector<NamedRange> &tensors, StreamP
     for (const auto &[layer, memory] : layers_) {
         if (memory.planned.streamed) streamed[static_cast<size_t>(layer)] = true;
     }
+    walk_ = std::make_unique<StreamMarkerWalk>(static_cast<int>(blocks));
     ring_ = std::make_unique<StreamRing>(slots_.size(), std::move(streamed), [this](int layer, size_t slot) {
         return read_layer(layers_.at(layer), slots_[slot].get());
     });
@@ -114,8 +115,8 @@ void *StreamedWeights::tensor_preset(const char *tensor_name, void *user_data) {
 
 void StreamedWeights::account_decode(PageFaults before, PageFaults after, int32_t tokens) {
     decode_tokens_ += static_cast<uint64_t>(tokens > 0 ? tokens : 0);
-    major_faults_ += after.major - before.major;
-    minor_faults_ += after.minor - before.minor;
+    major_faults_ += counter_delta(before.major, after.major);
+    minor_faults_ += counter_delta(before.minor, after.minor);
 }
 
 StreamDiagnostics StreamedWeights::diagnostics() const {

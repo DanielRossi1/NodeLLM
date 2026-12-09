@@ -36,7 +36,11 @@ data class SamplingSettings(val maximumTokens: Int = 512, val temperature: Doubl
             pick("dryPenaltyLastN", dryPenaltyLastN, current.dryPenaltyLastN), pick("sequenceBreakers", sequenceBreakers, current.sequenceBreakers),
         ).applyTo(parameters)
     }
+    /** Opt-in speed preset: truncates the candidate list to [SPEED_TOP_K] before top-p, so the sampler no longer sorts the
+     *  whole vocabulary on every token. Changes sampled output (not greedy output); an explicit topK is kept. Never applied by default. */
+    fun withSpeedTopK() = if (topK == 0) copy(topK = SPEED_TOP_K) else this
     companion object {
+        const val SPEED_TOP_K = 96
         val DEFAULT_SEQUENCE_BREAKERS = listOf("\n", ":", "\"", "*")
         val fields = setOf("maximumTokens","temperature","topP","topK","minP","repeatPenalty","repeatLastN","seed",
             "presencePenalty","frequencyPenalty","dryMultiplier","dryBase","dryAllowedLength","dryPenaltyLastN","sequenceBreakers")

@@ -18,11 +18,16 @@ Session::~Session() {
 bool Session::init_backends() {
     sampler.set_phase("backend_init");
     long long t = monotonic_ns();
+    // ggml dlopens libggml-*.so from the executable's directory (or GGML_BACKEND_DIR), not from LD_LIBRARY_PATH.
     ggml_backend_load_all();
     llama_backend_init();
     res.backend_init_ms = ms_since(t);
     res.devices = list_devices();
     res.system_info = llama_print_system_info();
+    if (ggml_backend_dev_count() == 0) {
+        res.error = "no ggml backend loaded: copy libggml*.so next to llm-profiler (or set GGML_BACKEND_DIR)";
+        return false;
+    }
     return true;
 }
 

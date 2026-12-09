@@ -21,7 +21,7 @@ class HybridApiRepository(val directory: File, private val fixture: File) : Mode
         reads++
         return mapOf("models" to listOf(registry.list().single().copy(descriptor = descriptor())))
     }
-    override fun memory(id: String, context: Int, cache: KvCacheMode, streaming: Boolean): Any {
+    override fun memory(id: String, context: Int, cache: nodellm.core.KvFormat, streaming: Boolean): Any {
         reads++
         val model = descriptor()
         require(KvFormatRules.unsupportedReason(model, cache) == null)

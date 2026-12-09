@@ -6,6 +6,7 @@ const node = () => ({value:0,textContent:'',hidden:true,disabled:true,attrs:{},s
 for (const id of ['composer-plus','composer-menu','tool-selection-note','chat-effort','chat-effort-value','chat-approvals','chat-approvals-value']) fields.set(id,node());
 const buttons = ['web.search','deep.research','code.run','web.images','mcp.call'].map(tool=>({...node(),dataset:{tool},querySelector:()=>node()}));
 fields.get('composer-menu').querySelectorAll = () => buttons;
+fields.get('composer-menu').querySelector = () => node(); // the Skills entry inside the menu (it opens the sheet)
 globalThis.document = {querySelector:selector=>fields.get(selector.slice(1)),addEventListener:(name,fn)=>documentListeners.set(name,fn),removeEventListener:name=>documentListeners.delete(name)};
 const listeners=new Map();
 globalThis.window = {addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)};

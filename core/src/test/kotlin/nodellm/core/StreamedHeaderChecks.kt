@@ -40,7 +40,7 @@ fun main() {
         val state = fromSource.hybrid!!.stateBytes
         check(state == (3L * (4096 + 2 * 16 * 128) + 128L * 4096) * 4 * 24) { "state bytes $state" }
         val kv = fromSource.kvBytes(2048, KvCacheMode.F16)
-        check(kv == (8L * 4 * (256 + 256) * 2 * 2048) + state) { "KV at 2048 tokens: $kv" }
+        check(kv == (8L * 4 * (256 + 256) * 2 * 2048) + state * (1 + RuntimeLimits.RECURRENT_SNAPSHOTS)) { "KV at 2048 tokens: $kv" }
         check(served <= size && served > 0 && reads > 0) { "served $served of $size in $reads reads" }
         // A source that ends early is an error, never a partial descriptor.
         val truncated = object : GgufByteSource {

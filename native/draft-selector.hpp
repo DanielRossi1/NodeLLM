@@ -19,6 +19,7 @@ struct DraftSelectorConfig {
     float mtp_step_cost = 0.3f;     // cost of one MTP step in plain-step units (measured per device, see REPORT)
     float mtp_probe_below = 0.25f;  // when fewer than this share of recent MTP calls gave a usable draft, ask only every probe_every-th step
     int mtp_probe_every = 6;
+    size_t reserve_tokens = 0;      // context + answer tokens to come: the index keeps room so compaction cannot move base_
 };
 
 class DraftSelector {
@@ -26,8 +27,8 @@ public:
     // `history` = per-user corpus that outlives the request (nullptr: a private index holding only this context).
     DraftSelector(SuffixIndex *history, ContextDrafter *model_drafter, DraftSelectorConfig config);
     ~DraftSelector();
-    // Draft for the context `fed` (committed tokens) followed by `first` (sampled, not yet decoded).
-    std::vector<llama_token> propose(const std::vector<llama_token> &fed, llama_token first);
+    // Draft for the context `fed` (committed tokens) followed by `first` (sampled, not yet decoded), at most `cap` long.
+    std::vector<llama_token> propose(const std::vector<llama_token> &fed, llama_token first, int cap = INT32_MAX);
     void observe_verify(int rows, double ms, double plain_ms) { cost_.observe(rows, ms, plain_ms); }
     bool last_from_model() const { return from_model_; }
 
@@ -40,6 +41,8 @@ private:
     DraftSelectorConfig config_;
     BatchCostModel cost_;
     size_t base_ = 0, synced_ = 0;  // index position where this context starts; context tokens appended so far
+    bool provisional_ = false;      // the index ends with `first` of the last proposal (not yet in the context)
+    llama_token provisional_token_ = 0;
     bool from_model_ = false;
     float model_useful_ = 0.5f;  // smoothed share of model-source calls that produced a draft worth verifying
     int skipped_ = 0;

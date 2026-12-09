@@ -8,13 +8,20 @@ internal object ArgumentCorrection {
     fun message(schema: ModelTool,call: ToolCall, example: String? = null): String {
         require(call.arguments.keys.all { key -> schema.arguments.any { it.first==key } }) { "Invalid tool arguments" }
         val required=schema.arguments.filterNot { it.first in schema.optional }
-        val missing=required.filterNot { it.first in call.arguments }
-        require(missing.isNotEmpty()) { "Invalid tool arguments" }
+        val missing=missing(schema, call)
+        // Every required field is present but a value is not of its type: the normal correction, naming the values, not a failed run.
+        if (missing.isEmpty()) {
+            val mistyped = call.arguments.filter { (key, value) -> schema.typeOf(key).coerce(value) == null }.keys
+            return invalid(call, "the value of ${mistyped.joinToString().ifEmpty { "an argument" }} does not match its type", example)
+        }
         return ModelJson.write(mapOf("tool" to call.name,"callId" to call.id,"failed" to true,
             "output" to "No tool was executed. Missing required string fields: ${missing.joinToString { it.first }}. " +
                 "Make one complete call with all required fields. ${required.joinToString { "${it.first}: ${it.second}" }}" + withExample(example),
             "contentTrusted" to false))
     }
+    /** Required fields the call does not name; empty when every required field is present (a value may still be mistyped). */
+    fun missing(schema: ModelTool, call: ToolCall): List<Pair<String, String>> =
+        schema.arguments.filterNot { it.first in schema.optional }.filterNot { it.first in call.arguments }
     /** A value the tool rejected before running (e.g. an unknown id): the model may fix it; nothing was executed. */
     fun invalid(call: ToolCall, reason: String, example: String? = null): String = ModelJson.write(mapOf("tool" to call.name, "callId" to call.id, "failed" to true,
         "output" to "No tool was executed: ${reason.take(300)}. Fix the arguments or use another tool; do not repeat the same call." + withExample(example), "contentTrusted" to false))

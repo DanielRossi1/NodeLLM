@@ -1,14 +1,15 @@
 #include "prefix-snapshot-file.hpp"
+#include "prefix-snapshot-map.hpp"
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
 #include <cstdint>
 
 namespace {
-constexpr char kMagic[8] = {'N', 'L', 'P', 'C', 'v', '1', '\n', '\0'};
 constexpr char kSuffix[] = ".nlpc";
 
 // FNV-1a 64: a stable name for a key and its tokens; the stored key and tokens are compared on read.
@@ -18,22 +19,24 @@ uint64_t fnv1a(const std::string &text, uint64_t seed) {
     return hash;
 }
 
-bool write_all(std::FILE *file, const void *data, size_t size) { return size == 0 || std::fwrite(data, 1, size, file) == size; }
+/** True for "<tag 1-32 hex>-<16 hex>.nlpc.tmp", the temporary name write_prefix_file_with creates. */
+bool is_snapshot_temporary(const std::string &name) {
+    const std::string tail = std::string(kSuffix) + ".tmp";
+    if (name.size() < tail.size() + 18 || name.compare(name.size() - tail.size(), tail.size(), tail) != 0) return false;
+    const std::string stem = name.substr(0, name.size() - tail.size());
+    const size_t dash = stem.size() - 17;
+    if (stem[dash] != '-' || dash < 1 || dash > 32) return false;
+    for (size_t at = 0; at < stem.size(); ++at) {
+        const char c = stem[at];
+        if (at != dash && !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return false;
+    }
+    return true;
+}
 
-bool read_all(std::FILE *file, void *data, size_t size) { return size == 0 || std::fread(data, 1, size, file) == size; }
-
-/** Null when the header matches; otherwise the name of the first check that failed. */
-const char *read_header(std::FILE *file, const std::string &key, const std::vector<int32_t> &tokens, uint64_t &state_size) {
-    char magic[sizeof(kMagic)];
-    uint32_t key_size = 0, count = 0;
-    if (!read_all(file, magic, sizeof(magic)) || std::memcmp(magic, kMagic, sizeof(kMagic)) != 0) return "bad magic";
-    if (!read_all(file, &key_size, sizeof(key_size)) || key_size != key.size()) return "key length differs";
-    std::string stored(key_size, '\0');
-    if (!read_all(file, stored.data(), key_size) || stored != key) return "key differs";
-    if (!read_all(file, &count, sizeof(count)) || count != tokens.size()) return "token count differs";
-    std::vector<int32_t> stored_tokens(count);
-    if (!read_all(file, stored_tokens.data(), count * sizeof(int32_t)) || stored_tokens != tokens) return "tokens differ";
-    return read_all(file, &state_size, sizeof(state_size)) ? nullptr : "header truncated";
+/** Marks [path] as just used for the disk LRU (prune sorts by modification time) without touching the access time. */
+void touch_modified(const std::string &path) {
+    const timespec times[2] = {{0, UTIME_OMIT}, {0, UTIME_NOW}};
+    utimensat(AT_FDCWD, path.c_str(), times, AT_SYMLINK_NOFOLLOW);
 }
 } // namespace
 
@@ -46,42 +49,54 @@ std::string prefix_file_path(const std::string &directory, const std::string &mo
     return directory + "/" + model_tag + "-" + name + kSuffix;
 }
 
-bool write_prefix_file(const std::string &path, const PrefixSnapshot &snapshot) {
+bool write_prefix_file_with(const std::string &path, const std::string &key, const std::vector<int32_t> &tokens,
+                            uint64_t state_size, const std::function<bool(uint8_t *)> &fill) {
+    if (state_size == 0 || state_size >= prefix_map::kMaxState) return false;
     const std::string temporary = path + ".tmp";
-    std::FILE *file = std::fopen(temporary.c_str(), "wb");
-    if (!file) return false;
-    const uint32_t key_size = static_cast<uint32_t>(snapshot.key.size());
-    const uint32_t count = static_cast<uint32_t>(snapshot.tokens.size());
-    const uint64_t state_size = snapshot.state.size();
-    bool ok = write_all(file, kMagic, sizeof(kMagic)) && write_all(file, &key_size, sizeof(key_size))
-        && write_all(file, snapshot.key.data(), key_size) && write_all(file, &count, sizeof(count))
-        && write_all(file, snapshot.tokens.data(), count * sizeof(int32_t)) && write_all(file, &state_size, sizeof(state_size))
-        && write_all(file, snapshot.state.data(), snapshot.state.size());
-    ok = std::fflush(file) == 0 && ok && fsync(fileno(file)) == 0;
-    ok = std::fclose(file) == 0 && ok;
-    if (ok && std::rename(temporary.c_str(), path.c_str()) == 0) return true;
+    const size_t header = prefix_map::header_size(key, tokens.size());
+    const bool written = prefix_map::write_mapped(temporary, header + state_size, [&](uint8_t *base) {
+        prefix_map::write_header(base, key, tokens, state_size);
+        return fill(base + header);
+    });
+    if (written && std::rename(temporary.c_str(), path.c_str()) == 0) return true;
     std::remove(temporary.c_str());
     return false;
 }
 
+bool write_prefix_file(const std::string &path, const PrefixSnapshot &snapshot) {
+    return write_prefix_file_with(path, snapshot.key, snapshot.tokens, snapshot.state.size(), [&](uint8_t *out) {
+        std::memcpy(out, snapshot.state.data(), snapshot.state.size());
+        return true;
+    });
+}
+
+PrefixFileIssue map_prefix_file(const std::string &path, const std::string &key, const std::vector<int32_t> &tokens,
+                                MappedPrefixState &mapped, std::string &detail) {
+    bool absent = false;
+    mapped.file.release();
+    const bool opened = mapped.file.open(path, absent);
+    if (absent) return PrefixFileIssue::Absent;
+    size_t body = 0;
+    uint64_t state_size = 0;
+    const char *problem = opened ? prefix_map::parse_header(mapped.file.data(), mapped.file.size(), key, tokens, body, state_size) : "unreadable or empty file";
+    if (!problem) {
+        mapped.state = mapped.file.data() + body; mapped.size = static_cast<size_t>(state_size);
+        touch_modified(path);
+        return PrefixFileIssue::None;
+    }
+    mapped.file.release();
+    std::remove(path.c_str());
+    detail = std::string(problem) + "; file removed";
+    return PrefixFileIssue::Invalid;
+}
+
 PrefixFileIssue read_prefix_file(const std::string &path, const std::string &key, const std::vector<int32_t> &tokens,
                                  std::vector<uint8_t> &state, std::string &detail) {
-    std::FILE *file = std::fopen(path.c_str(), "rb");
-    if (!file) return PrefixFileIssue::Absent;
-    uint64_t state_size = 0;
-    const char *problem = read_header(file, key, tokens, state_size);
-    if (!problem) {
-        const long body = std::ftell(file);
-        const bool sized = body >= 0 && std::fseek(file, 0, SEEK_END) == 0 && std::ftell(file) - body == static_cast<long>(state_size);
-        if (!sized || std::fseek(file, body, SEEK_SET) != 0) problem = "state size differs from the file";
-        else if (state_size == 0 || state_size >= (uint64_t{1} << 32)) problem = "state size out of range";
-    }
-    if (!problem) { state.resize(static_cast<size_t>(state_size)); if (!read_all(file, state.data(), state.size())) problem = "state truncated"; }
-    std::fclose(file);
-    if (!problem) return PrefixFileIssue::None;
-    std::remove(path.c_str());
-    state.clear(); detail = std::string(problem) + "; file removed";
-    return PrefixFileIssue::Invalid;
+    MappedPrefixState mapped;
+    const PrefixFileIssue issue = map_prefix_file(path, key, tokens, mapped, detail);
+    if (issue == PrefixFileIssue::None) state.assign(mapped.state, mapped.state + mapped.size);
+    else state.clear();
+    return issue;
 }
 
 namespace {
@@ -107,7 +122,9 @@ std::vector<Candidate> list_files(const std::string &directory, const std::strin
 
 void prune_prefix_files(const std::string &directory, uint64_t limit, const std::string &keep) {
     bool ok = false;
-    for (const auto &temporary : list_files(directory, ".tmp", ok)) std::remove(temporary.path.c_str());
+    // Only this module's own leftovers: the Kotlin side keeps other *.tmp files (signatures) in the same directory.
+    for (const auto &temporary : list_files(directory, ".tmp", ok))
+        if (is_snapshot_temporary(temporary.path.substr(temporary.path.find_last_of('/') + 1))) std::remove(temporary.path.c_str());
     auto files = list_files(directory, kSuffix, ok);
     uint64_t total = 0;
     for (const auto &file : files) total += file.size;

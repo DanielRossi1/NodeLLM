@@ -18,8 +18,11 @@ fun main() {
         fixture.answer = { _, parameters -> if (parameters.tools.isEmpty() || call == 3) "Answer." else "<function name=\"code.run\"><param name=\"language\">javascript</param><param name=\"code\">${++call}</param></function>" }
         val run = fixture.terminal(fixture.submit(tokens = 512))
         val closed = run.getAsJsonArray("events").any { it.asJsonObject["type"].asString == "tools_closed" }
-        // Today two different blocked sites close every tool after the second page; named failures leave the third page reachable.
-        check(run["state"].asString == "COMPLETED" && closed == !named && fixture.executions.get() == (if (named) 3 else 2)) { "named=$named $run" }
+        // Two different blocked sites with the same words are one identical result: the second page is labelled as a repeat, which is
+        // false for different sites. Naming the site keeps the texts different, so no false label appears. The third page is new in
+        // both cases, so the tools stay open and all three pages run.
+        val labelled = run.getAsJsonArray("transcript").any { it.asJsonObject["content"].asString.contains("returned exactly this 2 times") }
+        check(run["state"].asString == "COMPLETED" && !closed && fixture.executions.get() == 3 && labelled == !named) { "named=$named labelled=$labelled $run" }
     }
     println("Fetch failure checks passed: failures name their site, different sites never count as an identical result")
 }

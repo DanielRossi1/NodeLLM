@@ -19,6 +19,7 @@ struct Args {
     int outputs_max = 0;   // --n-outputs-max (0 = llama default: n_batch)
     bool op_timing = false;
     bool verbose = false;  // --verbose: pass llama/ggml log through to stderr
+    bool thermal_gate = false;  // --thermal-gate=required: refuse to measure unless status <= 1 and battery <= 32.5 C
     std::string argv_line; // reconstructed command line (for the report)
 };
 

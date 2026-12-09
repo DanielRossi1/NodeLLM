@@ -12,6 +12,7 @@ Versions and checksums of fetched sources are pinned in `tools/ci/pins.env`.
 | SQLite (vendored amalgamation) | 3.54.1 | Public domain | `native/third_party/sqlite/LICENSE.md` |
 | nlohmann/json (vendored by llama.cpp, used by the native build) | 3.12.0 | MIT | `web/licenses/nlohmann-json.txt` |
 | LLVM libc++ / libc++abi (Android NDK runtime) | NDK 30.0.16248370 | Apache-2.0 with LLVM exceptions | `web/licenses/libc++.txt` |
+| Khronos OpenCL headers v2025.07.22 (compile-time declarations for the optional GPU backend; the ICD loader is built as a link stub and not packaged, the phone's own `libOpenCL.so` is used) | v2025.07.22 | Apache-2.0 | `web/licenses/opencl-headers.txt` |
 | NanoHTTPD (HTTPS server) | 2.3.1 | BSD-3-Clause | `web/licenses/nanohttpd.txt` |
 | Gson | 2.10.1 | Apache-2.0 | `web/licenses/gson.txt` |
 | Bouncy Castle (bcpkix, bcprov, bcutil) | 1.86 | MIT | `web/licenses/bouncycastle.txt` |

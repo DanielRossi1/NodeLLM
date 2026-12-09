@@ -3,6 +3,7 @@
 // scanning nativeLibraryDir; the caller lists the names it found in the installed package.
 #include "engine.hpp"
 #include "llama-log.hpp"
+#include "cpu-variant-pick.hpp"
 #include "ggml-backend.h"
 #include <dlfcn.h>
 #include <mutex>
@@ -27,10 +28,13 @@ Java_nodellm_android_CpuBackend_nativeLoad(JNIEnv *env, jobject, jobjectArray li
     std::lock_guard<std::mutex> lock(guard);
     if (!report.empty()) return env->NewStringUTF(report.c_str());
     try {
+        if (!libraries) throw std::runtime_error("CPU backend library list missing");
         std::string best, scores;
         int best_score = 0;
-        for (jsize index = 0; index < env->GetArrayLength(libraries); ++index) {
+        const jsize count = env->GetArrayLength(libraries);
+        for (jsize index = 0; index < count; ++index) {
             auto value = static_cast<jstring>(env->GetObjectArrayElement(libraries, index));
+            if (!value || env->ExceptionCheck()) throw std::runtime_error("CPU backend library name missing");
             const char *chars = env->GetStringUTFChars(value, nullptr);
             if (!chars) { env->DeleteLocalRef(value); throw std::runtime_error("CPU backend library name unavailable"); }
             std::string library(chars);
@@ -44,7 +48,7 @@ Java_nodellm_android_CpuBackend_nativeLoad(JNIEnv *env, jobject, jobjectArray li
                 dlclose(handle);
             }
             scores += (scores.empty() ? "" : ",") + ("\"" + variant_name(library) + "\":" + std::to_string(score));
-            if (score > best_score) { best_score = score; best = library; }
+            if (prefers_cpu_variant(score, library, best_score, best)) { best_score = score; best = library; }
         }
         if (best.empty()) throw std::runtime_error("Nessuna variante CPU compatibile con questo processore");
         ggml_backend_reg_t reg = ggml_backend_load(best.c_str());

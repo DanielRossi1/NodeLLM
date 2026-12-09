@@ -17,13 +17,15 @@ private class QueueBackend(private val onBench: () -> Unit) : InferenceBackend, 
     override fun setThreads(decode: Int, batch: Int) { decodeThreads = decode }
     private var benchRuns = 0
     override fun bench(promptTokens: Int, decodeTokens: Int): DoubleArray {
-        onBench(); Thread.sleep(5)
+        benchCalls++; onBench(); Thread.sleep(5)
         // Distinct times per run, as real timings are; identical samples are rejected by the sanity rule.
         val jitter = (1.0 + 0.002 * (++benchRuns % 3)) * if (decodeThreads == 2) 0.7 else 1.0
         return doubleArrayOf(10.0 * jitter, promptTokens.toDouble(), 10.0 * jitter, decodeTokens.toDouble())
     }
     override fun thermal() = ThermalReading(0, Double.NaN, null)
 }
+
+private var benchCalls = 0
 
 fun main() {
     val master = Identity("master", "native-master", Role.MASTER, Scopes.user)
@@ -62,6 +64,10 @@ fun main() {
         check(switched.state == TuningState.KEPT && switched.stopReason == TuningGate.MODEL_CHANGED && cache.get(other) == null) {
             "a result measured for a replaced model must be discarded: $switched"
         }
+        // The engine instance changed while the control job waited (reload with a reused handle): nothing is measured at all.
+        val benchesBefore = benchCalls
+        val stale = runner.attempt("d".repeat(64), 4, 4, 0L, verify = { throw IllegalStateException(TuningGate.MODEL_CHANGED) })
+        check(stale.stopReason == TuningGate.MODEL_CHANGED && benchCalls == benchesBefore && cache.get("d".repeat(64)) == null) { "stale stamp must not bench: $stale" }
     } finally {
         engine.close()
         directory.deleteRecursively()

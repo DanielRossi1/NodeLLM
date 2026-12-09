@@ -9,6 +9,7 @@ internal object ToolArgumentAliases {
     private val pathKeys = setOf("path", "to")
 
     fun normalize(tool: String, arguments: Map<String, String>): Map<String, String> {
+        if (BrowserArguments.isBrowser(tool)) return BrowserArguments.normalize(tool, arguments)
         if (!CodeRunTool.isCodeTool(tool) && "project" !in arguments) return arguments
         return arguments.mapValues { (key, value) -> if (key in pathKeys) canonical(value) else value }
     }

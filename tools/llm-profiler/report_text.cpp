@@ -3,6 +3,7 @@
 #include <string>
 
 #include "report.hpp"
+#include "thermal_gate.hpp"
 
 namespace prof {
 
@@ -28,19 +29,23 @@ double max_prefix(const PhaseRecord & p, const std::string & prefix) {
 
 std::string cell(double v, const char * f) { return std::isnan(v) ? "n/a" : fmt(f, v); }
 
+std::string gate_line(const ThermalGate & g) { return std::string(gate_passes(g) ? "PASS " : "FAIL ") + gate_reason(g); }
+
 void phase_table(std::string & o, const Sampler & s) {
     o += "\nPhases (sampler aggregates; n/a = metric unreadable or no sample landed in the phase)\n";
     char line[256];
-    std::snprintf(line, sizeof line, "%-13s %10s %9s %9s %9s %7s %8s %8s %8s %7s\n", "phase", "wall_ms", "rss_mean", "rss_max",
-                  "pss_max", "cpu%", "pwr_W", "energy_J", "maxTemp", "majflt");
+    std::snprintf(line, sizeof line, "%-13s %10s %9s %9s %9s %7s %6s %8s %8s %8s %7s\n", "phase", "wall_ms", "rss_mean", "rss_max",
+                  "pss_max", "cpu%", "gpu%", "pwr_W", "energy_J", "maxTemp", "majflt");
     o += line;
     for (const auto & p : s.phases()) {
         const Agg *rss = find(p, "VmRSS_kb"), *pss = find(p, "Pss_kb"), *cpu = find(p, "cpu_pct_of_one_core"),
-                  *pw = find(p, "batt_power_w"), *en = find(p, "energy_j"), *mf = find(p, "majflt");
+                  *gpu = find(p, "gpu_busy_pct"), *pw = find(p, "batt_power_w"), *en = find(p, "energy_j"),
+                  *mf = find(p, "majflt");
         double t = max_prefix(p, "temp_c.");
-        std::snprintf(line, sizeof line, "%-13s %10.1f %9s %9s %9s %7s %8s %8s %8s %7s\n", p.name.c_str(), p.wall_ms,
+        std::snprintf(line, sizeof line, "%-13s %10.1f %9s %9s %9s %7s %6s %8s %8s %8s %7s\n", p.name.c_str(), p.wall_ms,
                       cell(rss ? rss->mean() / 1024 : NAN, "%.0fMB").c_str(), cell(rss ? rss->max / 1024 : NAN, "%.0fMB").c_str(),
                       cell(pss ? pss->max / 1024 : NAN, "%.0fMB").c_str(), cell(cpu ? cpu->mean() : NAN, "%.0f").c_str(),
+                      cell(gpu ? gpu->mean() : NAN, "%.0f").c_str(),
                       cell(pw ? pw->mean() : NAN, "%.2f").c_str(), cell(en ? en->sum : NAN, "%.2f").c_str(),
                       cell(t, "%.1fC").c_str(), cell(mf ? mf->last - mf->first : NAN, "%.0f").c_str());
         o += line;
@@ -70,7 +75,8 @@ std::string to_text(const Results & r, const Sampler & s) {
     o += fmt("backend_init %.1f ms, model_load %.1f ms", r.backend_init_ms, r.load_ms);
     o += fmt(" (25/50/75/100%%: %.0f", r.load_progress_ms[0]) + fmt("/%.0f", r.load_progress_ms[1]) +
          fmt("/%.0f", r.load_progress_ms[2]) + fmt("/%.0f ms)", r.load_progress_ms[3]) + "\n";
-    o += "RSS before/after load: " + std::to_string(r.rss_before_kb / 1024) + " / " + std::to_string(r.rss_after_kb / 1024) + " MiB\n";
+    o += "RSS before/after load: " + format_mib(r.rss_before_kb) + " / " + format_mib(r.rss_after_kb) + " MiB\n";
+    if (r.args.thermal_gate) o += "thermal gate start: " + gate_line(r.gate_start) + "\n";
     o += fmt("ctx_create %.1f ms, warmup %.1f ms", r.ctx_ms, r.warmup_ms) + ", n_ctx " + std::to_string(r.n_ctx) +
          ", state " + std::to_string(r.state_bytes >> 20) + " MiB\n";
     o += "memory breakdown (MiB: model/context/compute):\n";
@@ -79,10 +85,11 @@ std::string to_text(const Results & r, const Sampler & s) {
              "/" + std::to_string(b.compute >> 20) + "\n";
     phase_table(o, s);
     Summary pf = summarize(r.prefill_tps), dl = summarize(r.decode_ms);
-    o += fmt("\nprefill %.0f tok", r.args.prompt) + fmt(": mean %.1f tok/s, median %.1f tok/s", pf.mean, pf.median) +
-         " over " + std::to_string(pf.n) + " reps\n";
-    o += fmt("decode latency ms: mean %.2f median %.2f", dl.mean, dl.median) + fmt(" p90 %.2f p99 %.2f", dl.p90, dl.p99) +
-         fmt(" min %.2f max %.2f", dl.min, dl.max) + fmt(" -> %.2f tok/s (median)", 1e3 / dl.median) + "\n";
+    o += fmt("\nprefill %.0f tok", r.args.prompt) + fmt(": tok/s mean %.1f p50 %.1f", pf.mean, pf.p50) +
+         fmt(" p90 %.1f p99 %.1f", pf.p90, pf.p99) + " over " + std::to_string(pf.n) + " reps\n";
+    o += fmt("decode latency ms: mean %.2f p50 %.2f", dl.mean, dl.p50) + fmt(" p90 %.2f p99 %.2f", dl.p90, dl.p99) +
+         fmt(" min %.2f max %.2f", dl.min, dl.max) + fmt(" -> %.2f tok/s (1000/p50)", 1e3 / dl.p50) + "\n";
+    if (r.args.thermal_gate) o += "thermal gate end: " + gate_line(r.gate_end) + "\n";
     o += fmt("llama_perf: prompt eval %.1f ms", r.perf_p_eval_ms) + " / " + std::to_string(r.perf_n_p_eval) +
          fmt(" tok, eval %.1f ms", r.perf_eval_ms) + " / " + std::to_string(r.perf_n_eval) + " tok\n";
     if (r.args.op_timing) {

@@ -5,6 +5,7 @@
 #include "prefix-snapshot-llama.hpp"
 #include "step-checkpoint-engine.hpp"
 #include "llama-log.hpp"
+#include "kv-clear.hpp"
 #include "prompt-tokens.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -12,7 +13,7 @@
 
 // Owner, KV format, context and batch sizes: the state is only valid for the same runtime configuration.
 std::string prefix_key(const Engine &engine, const std::string &owner) {
-    return owner + "|" + std::to_string(engine.cache_type) + "|" + std::to_string(engine.context_size) + "|" +
+    return owner + "|" + std::to_string(engine.kv.type_k) + "/" + std::to_string(engine.kv.type_v) + "/" + (engine.kv.flash ? "f" : "u") + "|" + std::to_string(engine.context_size) + "|" +
            std::to_string(engine.batch_size) + "|" + std::to_string(engine.micro_batch_size);
 }
 
@@ -39,10 +40,10 @@ PrefixReuseMode prefix_reuse_mode(const Engine &engine) {
 
 size_t settle_request_memory(PrefixReuseMode mode, llama_memory_t memory, size_t reused) {
     struct LlamaMemory {
-        llama_memory_t memory;
+        llama_memory_t memory; bool zero;
         bool seq_rm(size_t from) { return llama_memory_seq_rm(memory, 0, static_cast<llama_pos>(from), -1); }
-        void clear() { llama_memory_clear(memory, true); }
-    } adapter{memory};
+        void clear() { llama_memory_clear(memory, zero); } // clean reset: zeroing only for recurrent state (kv-clear.hpp)
+    } adapter{memory, mode == PrefixReuseMode::ExactState};
     return settle_turn_memory(mode, reused, adapter);
 }
 
@@ -104,18 +105,21 @@ PrefixPlan plan_prefix(Engine &engine, llama_context *context, const std::string
 void save_prefix(Engine &engine, llama_context *context, const std::string &owner,
                  const std::vector<llama_token> &tokens, size_t boundary) {
     auto &cache = engine.prefix;
-    PrefixSnapshot snapshot{prefix_key(engine, owner), leading(tokens, boundary), capture_sequence(context)};
-    if (snapshot.state.empty()) { record_native_log("Prefix snapshot not saved: the context exported no state"); return; }
-    const size_t token_count = snapshot.tokens.size(), bytes = snapshot.state.size();
-    bool on_disk = false;
-    if (!cache.directory.empty()) {
-        const auto path = prefix_file_path(cache.directory, cache.model_tag, snapshot.key, snapshot.tokens);
-        on_disk = write_prefix_file(path, snapshot);
-        if (on_disk) {
+    const std::string key = prefix_key(engine, owner);
+    const auto prefix = leading(tokens, boundary);
+    if (!cache.directory.empty()) { // disk tier: serialized straight into the mapped file, the page cache is the RAM tier
+        const auto path = prefix_file_path(cache.directory, cache.model_tag, key, prefix);
+        if (const size_t written = save_sequence_file(context, path, key, prefix)) {
             ++cache.disk_saves;
             prune_prefix_files(cache.directory, kPrefixDiskBytes, path);
-        } else record_native_log("Prefix snapshot disk write failed: " + path);
+            record_native_log(prefix_save_line_mapped(prefix.size(), written));
+            return;
+        }
+        record_native_log("Prefix snapshot disk write failed: " + path);
     }
+    PrefixSnapshot snapshot{key, prefix, capture_sequence(context)}; // no disk (or it failed): bounded RAM copy
+    if (snapshot.state.empty()) { record_native_log("Prefix snapshot not saved: the context exported no state"); return; }
+    const size_t bytes = snapshot.state.size();
     const bool in_ram = cache.memory.put(std::move(snapshot));
-    record_native_log(prefix_save_line(token_count, bytes, in_ram, on_disk, kPrefixMemoryBytes));
+    record_native_log(prefix_save_line(prefix.size(), bytes, in_ram, false, kPrefixMemoryBytes));
 }

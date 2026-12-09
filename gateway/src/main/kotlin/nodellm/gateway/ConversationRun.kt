@@ -19,7 +19,9 @@ internal class ConversationRun(val identity: Identity, val request: GenerationRe
                                /** Total output tokens of the run when it exceeds one reply (Work); null keeps a single reply budget. */
                                val outputBudget: Int? = null,
                                /** Facts of the earlier runs of this conversation; the claim check judges this run's answer against them. */
-                               inherited: RunFacts = RunFacts.EMPTY) {
+                               inherited: RunFacts = RunFacts.EMPTY,
+                               /** Skills the chat selected for this turn; null when no selection applies. Checked again at each skills.read. */
+                               val selectedSkills: Set<String>? = null) {
     val bindings: Map<String, String> get() = listOfNotNull(project?.let { "project" to it }, chat?.let { "chat" to it }).toMap()
     val id = UUID.randomUUID().toString()
     val createdAt = System.currentTimeMillis()
@@ -133,7 +135,7 @@ internal class ConversationRun(val identity: Identity, val request: GenerationRe
         "activeJob" to activeJob, "activeTool" to activeTool, "events" to events.toList(),
         "completionTokens" to completionTokens, "promptTokens" to promptTokens, "promptFallbacks" to promptFallbacks, "steps" to steps, "calls" to calls,
         "turnTimings" to turnTimings.toList(), "timings" to timingTotals(), "contextWindow" to contextWindow,"finishReason" to finishReason,"maximumTokens" to request.parameters.maximumTokens, "maximumSteps" to maximumSteps, "timeoutMillis" to timeoutMillis,
-        "typedUrls" to typedUrls.sorted(), "reasoningPrefilled" to reasoningPrefilled, "facts" to RunFacts.of(progress).toJson()) + (chat?.let { mapOf("chat" to it) } ?: emptyMap()) + (project?.let { mapOf("project" to it) } ?: emptyMap()) + (persistenceError?.let { mapOf("persistenceError" to it) } ?: emptyMap()) +
+        "typedUrls" to typedUrls.sorted(), "reasoningPrefilled" to reasoningPrefilled, "facts" to RunFacts.of(progress).toJson()) + (chat?.let { mapOf("chat" to it) } ?: emptyMap()) + (project?.let { mapOf("project" to it) } ?: emptyMap()) + (persistenceError?.let { mapOf("persistenceError" to it) } ?: emptyMap()) + (progress.kvNote?.let { mapOf("kvNote" to it) } ?: emptyMap()) +
         (if (identity.role == Role.MASTER && parseFailures.isNotEmpty()) mapOf("toolDiagnostics" to parseFailures.map { it.view() }) else emptyMap())
     companion object {
         val terminalStates = setOf("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED")

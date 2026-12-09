@@ -10,15 +10,15 @@ fun main() {
         AutomaticLimits.compute(descriptor, cache, available, loaded)
 
     // Regression: the fixed 2048/512 fallback truncated every long answer although RAM allowed far more.
-    // Policy: automatic context never exceeds the 16384 cap, even with abundant RAM; output is half the context.
+    // Policy: automatic context never exceeds the engine ceiling (32768), even with abundant RAM; output is half the context.
     val cold = limits(4096 * mib)
     check(cold.contextSize == RuntimeLimits.AUTOMATIC_CONTEXT_CAP && cold.maximumTokens == RuntimeLimits.AUTOMATIC_CONTEXT_CAP / 2 && !cold.ramLimited) { cold.toString() }
-    check(RuntimeLimits.AUTOMATIC_CONTEXT_CAP == 16384) { "cap" }
-    // Small-KV model (about 192 MiB of cache at 16384): the 16384 candidate is chosen when RAM covers it.
+    check(RuntimeLimits.AUTOMATIC_CONTEXT_CAP == 32768 && RuntimeLimits.MAX_CONTEXT > RuntimeLimits.AUTOMATIC_CONTEXT_CAP) { "cap" }
+    // Small-KV model (about 384 MiB of cache at 32768): the full trained length is chosen when RAM covers it.
     val smallKv = model.copy(layers = 24, keyDimensions = 64, valueDimensions = 64, kvHeads = 2, contextLength = 32768, bytes = 900_000_000L)
     check(smallKv.kvBytes(16384) == 24L * 2 * 128 * 2 * 16384) { "small KV formula" }
     val roomy = AutomaticLimits.compute(smallKv, KvCacheMode.F16, 4096 * mib, null)
-    check(roomy.contextSize == 16384 && roomy.fits == true && !roomy.ramLimited) { "16384 candidate: $roomy" }
+    check(roomy.contextSize == 32768 && roomy.fits == true && !roomy.ramLimited) { "full trained length: $roomy" }
     check(limits(64 * 1024 * mib).contextSize == RuntimeLimits.AUTOMATIC_CONTEXT_CAP) { "cap ignored" }
 
     // Reload of the loaded model: its weights stay counted in used RAM, its resident KV is released.
@@ -27,16 +27,17 @@ fun main() {
     check(reload.contextSize == RuntimeLimits.AUTOMATIC_CONTEXT_CAP && reload.freeBytes == 1_962_291_200L + 352_321_536L) { reload.toString() }
 
     // Tight RAM: the minimum needs only the margin and KV.
-    // 800 MiB free: 4096 needs 688 MiB (KV + margin), 8192 needs 864 MiB, so the largest fitting candidate is 4096.
+    // 800 MiB free: 288 MiB of KV after the margin holds 7022 tokens, so the largest multiple of 1024 is 6144.
     val tight = limits(800 * mib, AutomaticLimits.Loaded(true, 0, false))
-    check(tight.contextSize == 4096 && tight.maximumTokens == 2048 && tight.ramLimited && tight.fits == true) { "$tight" }
+    check(tight.contextSize == 6144 && tight.maximumTokens == 3072 && tight.ramLimited && tight.fits == true) { "$tight" }
     check(model.kvBytes(4096)!! + 512 * mib <= 800 * mib && model.kvBytes(8192)!! + 512 * mib > 800 * mib)
     // Regression (23 Nov, phone 2141,7 MiB available, 5,2 GB total): MiniCPM5 weights + 8192 KV + margin fit the resident budget,
     // so the automatic context must be 8192; no extra 1 GiB of headroom is required for growth.
     val phoneTotal = 5_583_457_484L
     val phoneRoom = AutomaticLimits.compute(model, KvCacheMode.F16, (2141.7 * mib).toLong(), null, totalBytes = phoneTotal)
-    // 16384 (KV 704 MiB) does not fit that budget, so RAM keeps the 8192 choice; the cap alone does not raise it.
-    check(phoneRoom.contextSize == RuntimeLimits.LEGACY_CONTEXT && phoneRoom.fits == true && phoneRoom.ramLimited) { "$phoneRoom" }
+    // The budget leaves about 660 MiB for KV: the largest multiple of 1024 that fits is 15360 (16384 needs 672 MiB), above the old 8192.
+    check(phoneRoom.contextSize == 15360 && phoneRoom.fits == true && phoneRoom.ramLimited) { "$phoneRoom" }
+    check(phoneRoom.contextSize % AutomaticLimits.CONTEXT_STEP == 0 && model.kvBytes(16384)!! + 2001L * mib > ResidentBudget.bytes((2141.7 * mib).toLong(), phoneTotal) + 1 * mib) { "a larger step must not fit" }
     // Candidates step down: exactly the 4096 budget (KV + margin, weights already resident) selects 4096, not 2048.
     val exact4096 = model.kvBytes(4096)!! + RuntimeLimits.RUNTIME_MARGIN_BYTES
     val step = AutomaticLimits.compute(model, KvCacheMode.F16, exact4096, AutomaticLimits.Loaded(true, 0, false), totalBytes = null)

@@ -1,5 +1,6 @@
 #include "draft-model.hpp"
 #include "llama-log.hpp"
+#include "kv-clear.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -73,9 +74,8 @@ std::vector<llama_token> DraftModel::draft(llama_token last, int count) {
 }
 
 void DraftModel::reset() {
-    llama_memory_clear(llama_get_memory(ctx_.get()), true);
-    tokens_.clear();
-    snapshots_.clear();
+    clear_kv(ctx_.get());
+    tokens_.clear(); snapshots_.clear();
 }
 
 void DraftModel::snapshot() {

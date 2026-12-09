@@ -25,7 +25,7 @@ object KvCacheSmoke {
             val errors=logits.indices.map { abs(logits[it].toDouble()-control[it].toDouble()) }
             fun generate():Pair<String,Double> {
                 val text=StringBuilder();val before=System.nanoTime()
-                backend.generate(model.displayName,prompt,GenerationParameters(maximumTokens=12,temperature=0.0),{false}) { text.append(it) }
+                backend.generate(model.displayName,prompt,GenerationParameters(maximumTokens=12,temperature=0.0,nodeClock=FixedClock.NOW),{false}) { text.append(it) }
                 return text.toString() to (System.nanoTime()-before)/1e6
             }
             generate() // one warm-up, excluded

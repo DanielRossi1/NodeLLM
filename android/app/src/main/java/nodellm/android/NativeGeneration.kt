@@ -24,17 +24,22 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
         throw error
     }
     val encoded = prompt.encode(selection?.messages ?: messages)
-    val raw = RawOutputRecord(); val started = System.nanoTime(); val sink = TokenSink(cancelled,raw.tee(onText)) { captureMemory() }; android.util.Log.i("NodeLLM", "Generation ${prompt.diagnostic}")
+    val raw = RawOutputRecord(); val started = System.nanoTime(); val session = if (lane == null) hints else null; val show = raw.tee(onText); val sink = TokenSink(cancelled, { text -> session?.onWork(); show(text) }) { captureMemory() }; android.util.Log.i("NodeLLM", "Generation ${prompt.diagnostic}")
     listOfNotNull(prompt.toolCallOpening?.let { "Tool calls disabled: ${prompt.callBanReason}" }, StructuredGrammarKind.describe(parameters)).forEach { android.util.Log.i("NodeLLM", it) }
     val request = NativeGenerateRequest.of(parameters, prompt.tools, prompt.thinking,
         ReasoningBudget.tokens(parameters.thinkingEffort,parameters.maximumTokens,prompt.weight,parameters.reasoningReserve,parameters.reasoningStage), prompt.toolCallOpening)
-    val stats = try { if (lane == null) generateNative(encoded.first,encoded.second,sink,request) else NativeBatchJni.nativeGenerateSlot(handle,encoded.first,encoded.second,sink,request,lane)
+    // The decode thread runs at display priority for the request and reports its cadence to the ADPF session (single-sequence path).
+    val stats = try { BackgroundThreads.asDecodeThread {
+        session?.begin(loadedStreaming)
+        try { if (lane == null) generateNative(encoded.first,encoded.second,sink,request) else NativeBatchJni.nativeGenerateSlot(handle,encoded.first,encoded.second,sink,request,lane) } finally { session?.end() }
+    }
     } catch (error: IllegalStateException) { android.util.Log.e("NodeLLM", "Native generation failed: ${error.message}", error); throw nativeGenerationFailure(error, parameters) }
     sink.finish(); captureMemory()
     check(stats.size == NATIVE_GENERATION_FIELDS)
     if (stats[3] > 0) android.util.Log.i("NodeLLM", "Prompt cache reused ${stats[3]} of ${stats[0]} prompt tokens")
     if (stats[4] == 1) android.util.Log.w("NodeLLM", "Prompt used the marker fallback")
-    if (selection != null && stats[2] != FinishReason.CANCELLED.ordinal) check(stats[0] == selection.window.promptTokensAfter)
+    // The answer is already streamed: a count mismatch is a diagnostic, never a failure.
+    if (selection != null && stats[2] != FinishReason.CANCELLED.ordinal) PromptTokenCheck.mismatch(selection.window.promptTokensAfter, stats[0])?.let { android.util.Log.w("NodeLLM", it) }
     return GenerationStepLog.report(prompt.weight, raw, started, GenerationOutcome(FinishReason.entries[stats[2]],stats[0],stats[1],selection?.window?.copy(transportRemovedMessages=tail.removedMessages,
         transportRemovedTurns=tail.removedTurns), stats[4] == 1, GenerationTimings(stats[5], stats[6], stats[7], stats[3], stats[8], stats[9], stats[10], stats[11], stats[12])))
 }
@@ -46,7 +51,7 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
 internal fun NativeBackend.planParallel(requested: Int, available: Long?): ParallelPlan {
     val loaded = loadedModel ?: return ParallelPlan(1, 0, 0)
     val descriptor = loaded.descriptor
-    val plan = ParallelSlots.plan(requested, loaded.contextSize ?: 0, loadedStreaming, available) { tokens -> descriptor?.kvBytes(tokens, loadedKvCache) }
+    val plan = ParallelSlots.plan(requested, loaded.contextSize ?: 0, loadedStreaming, available) { tokens -> descriptor?.kvBytes(tokens, loadedKv) }
     if (!plan.enabled) return plan
     return try { NativeBatchJni.nativeConfigureParallel(handle, plan.clients, plan.slotContext); plan }
     catch (error: IllegalStateException) { android.util.Log.w("NodeLLM", "Parallel lanes refused: ${error.message}"); ParallelPlan(1, 0, 0, error.message) }

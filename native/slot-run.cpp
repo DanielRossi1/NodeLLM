@@ -30,8 +30,13 @@ SlotResult run_slot(BatchEngine &batch, const llama_vocab *vocab, const SlotRequ
     if (!sampler) throw std::runtime_error("Sampler unavailable");
     auto &group = batch.group();
     size_t offset = batch.reuse(lane.seq, request.owner, tokens);
+    if (offset == 0) {
+        offset = batch.adopt_prefix(lane.seq, tokens);
+        batch.fed(lane.seq, tokens.data(), static_cast<int>(offset)); // the master lane records what it now holds
+    }
     result.reused_tokens = static_cast<int>(offset);
-    GroupMember member(group);
+    bool pinning = request.prefix_boundary > offset && batch.prefix_accepts(request.prefix_boundary) && request.prefix_boundary < tokens.size();
+    GroupMember member(group, lane.seq);
     const auto prefill_start = SlotClock::now();
     SlotClock::time_point decode_start{};
     auto done = [&]() -> SlotResult {
@@ -51,10 +56,12 @@ SlotResult run_slot(BatchEngine &batch, const llama_vocab *vocab, const SlotRequ
     llama_token next = LLAMA_TOKEN_NULL;
     while (offset < tokens.size()) {
         if (sink.cancelled()) return done();
-        const int count = std::min(group.chunk(), size - static_cast<int>(offset));
+        int count = std::min(group.chunk(), size - static_cast<int>(offset));
+        if (pinning) count = std::min(count, static_cast<int>(request.prefix_boundary - offset)); // stop exactly at the boundary
         const bool last = offset + static_cast<size_t>(count) == tokens.size();
         next = decode(static_cast<llama_pos>(offset), tokens.data() + offset, count, last);
         offset += static_cast<size_t>(count);
+        if (pinning && offset == request.prefix_boundary) { batch.capture_prefix(lane.seq, tokens, offset); pinning = false; }
     }
     decode_start = SlotClock::now();
     result.prefill_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(decode_start - prefill_start).count());

@@ -13,7 +13,10 @@ fun main() {
     check(fitted.messages == recent && fitted.window.removedMessages == 3 && fitted.window.removedTurns == 1)
     check(fitted.window.promptTokensBefore == 80 && fitted.window.promptTokensAfter == 50)
     check(messages == old+recent) // Archive remains untouched.
-    check(runCatching { RollingContext.fit(messages,80,40,count=::count) }.exceptionOrNull() is ContextWindowOverflow)
+    val overflow = runCatching { RollingContext.fit(messages,80,40,count=::count) }.exceptionOrNull()
+    check(overflow is ContextWindowOverflow)
+    // The refusal names the window, the output reserve and what took the space.
+    check("Window 80 tokens" in overflow.message!! && "output reserve 40" in overflow.message!! && "instructions with tools and skills about 30" in overflow.message!!) { overflow.message!! }
     var counts = 0
     check(runCatching { RollingContext.fit(messages,100,40,{true}) { counts++; count(it) } }.isFailure && counts == 0)
     var last = emptyList<ChatMessage>()

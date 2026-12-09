@@ -28,9 +28,8 @@ struct Session {
     void capture_memory();  // fills res.buffers / sizes
 };
 
-// Decode phases (warmup / prefill / decode); require a created context.
+// Warm-up and measured repetitions (prefill + decode per repetition); require a created context.
 bool run_warmup(Session & s);
-bool run_prefill(Session & s);
-bool run_decode(Session & s);
+bool run_measured(Session & s);
 
 }  // namespace prof

@@ -20,6 +20,6 @@ fun main(args: Array<String>) {
         node.exitListener = { Observed.exits.incrementAndGet(); throw IllegalStateException("synthetic UI listener fault") }
         NodeShutdown.perform(service, node); check(Observed.finished.await(2, TimeUnit.SECONDS))
     }
-    check(Observed.kills.get() == 1 && Observed.closes.get() == 3 && Observed.uncaught.get() == 0) { "Shutdown did not complete exactly once" }
-    println("{\"case\":\"${args.single()}\",\"exits\":${Observed.exits.get()},\"componentCloses\":${Observed.closes.get()},\"kills\":${Observed.kills.get()},\"uncaught\":${Observed.uncaught.get()}}")
+    check(Observed.kills.get() == 1 && Observed.closes.get() == 3 && Observed.browserCloses.get() == 1 && Observed.uncaught.get() == 0) { "Shutdown did not complete exactly once" }
+    println("{\"case\":\"${args.single()}\",\"exits\":${Observed.exits.get()},\"componentCloses\":${Observed.closes.get()},\"browserSessionCloses\":${Observed.browserCloses.get()},\"kills\":${Observed.kills.get()},\"uncaught\":${Observed.uncaught.get()}}")
 }

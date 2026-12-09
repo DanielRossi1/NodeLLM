@@ -6,7 +6,7 @@ import java.security.MessageDigest
 data class TuningIdentity(val deviceFingerprint: String, val appVersionCode: Long, val modelSha256: String,
                           val backend: String, val variant: String, val llamaCommit: String) {
     fun key(): String = sha256(listOf("device=$deviceFingerprint", "app=$appVersionCode", "model=$modelSha256",
-        "backend=$backend", "variant=$variant", "llama=$llamaCommit", "timing=$TIMING_METHOD").joinToString("\n"))
+        "backend=$backend", "variant=$variant", "llama=$llamaCommit", "timing=$TIMING_METHOD", "candidates=${TuningPolicy.CANDIDATE_REVISION}").joinToString("\n"))
 
     companion object {
         /** Version of the timing method behind every sample. Results measured with another method (such as the zero-valued llama_perf timings) never match. */

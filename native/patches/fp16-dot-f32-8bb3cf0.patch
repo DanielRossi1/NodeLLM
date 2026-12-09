@@ -1,0 +1,25 @@
+# Patch: F16 dot products accumulate in fp32 on ARM NEON FP16 variants (llama.cpp 8bb3cf0). On the armv8.2_2+ CPU variants the
+# stock GGML_F16_DOT_* macros keep fp16 accumulators, which return garbage from the first token on models with large attention
+# logits (MiniCPM5 MoE, F16 KV cache; fp32 KV or the armv8.0/8.2_1 variants are coherent). Same shape as the AVX512-FP16 branch.
+--- a/ggml/src/ggml-cpu/simd-mappings.h	2026-12-08 08:53:01.557779245 +0100
++++ b/ggml/src/ggml-cpu/simd-mappings.h	2026-12-08 08:53:01.557779245 +0100
+@@ -1348,6 +1348,19 @@
+ #define GGML_F16_DOT_VEC_FMA        GGML_F32x16_FMA
+ #define GGML_F16_DOT_VEC_REDUCE     GGML_F32x16_REDUCE
+ 
++#elif defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
++
++// NodeLLM: fp16 accumulators overflow or lose the dot product on models with large attention logits (MiniCPM5 MoE
++// returned garbage from the first token); the F16 values are widened and accumulated in fp32, as on the armv8.0/8.2_1 variants.
++#define GGML_F16_DOT_STEP           GGML_F32_STEP
++#define GGML_F16_DOT_EPR            GGML_F32_EPR
++#define GGML_F16_DOT_ARR            GGML_F32_ARR
++#define GGML_F16_DOT_VEC            GGML_F32x4
++#define GGML_F16_DOT_VEC_ZERO       GGML_F32x4_ZERO
++#define GGML_F16_DOT_VEC_LOAD(p, i) vcvt_f32_f16(vld1_f16((const __fp16 *)(p)))
++#define GGML_F16_DOT_VEC_FMA        GGML_F32x4_FMA
++#define GGML_F16_DOT_VEC_REDUCE     GGML_F32x4_REDUCE
++
+ #else
+ 
+ #define GGML_F16_DOT_STEP           GGML_F16_STEP

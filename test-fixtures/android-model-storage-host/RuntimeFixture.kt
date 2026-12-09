@@ -54,7 +54,10 @@ class NativeBackend {
     val models = emptyList<ModelCapabilities>()
     val memorySnapshot = emptyMap<String, Any?>()
     fun prefetchStats(): Map<String, Any?> = emptyMap()
+    var loadedDevice = nodellm.core.InferenceDevice.CPU
     val loadedKvCache = KvCacheMode.F16
+    var loadedValueCache = KvCacheMode.F16
+    val loadedKv: KvFormat get() = KvFormat(loadedKvCache, loadedValueCache)
     val loadedThreads = 1
     val loadedThreadsBatch = 1
     var loadedStreaming = false
@@ -64,8 +67,10 @@ class NativeBackend {
     fun configureGeneration(settings: SamplingSettings, prompt: String): Unit = refuse()
     fun load(file: File, name: String, context: Int, threads: Int, settings: SamplingSettings,
              prompt: String, cache: KvCacheMode, streaming: Boolean = false, threadsBatch: Int = threads,
-             batch: nodellm.core.BatchSettings = nodellm.core.BatchPlanning.resolve(0, 0, streaming), weightsInRam: Boolean = false) {
+             batch: nodellm.core.BatchSettings = nodellm.core.BatchPlanning.resolve(0, 0, streaming), weightsInRam: Boolean = false,
+             device: nodellm.core.InferenceDevice = nodellm.core.InferenceDevice.CPU, valueCache: KvCacheMode = cache) {
         nativeLoads++
+        loadedValueCache = valueCache
         if (!acceptLoads) error("Unexpected native load")
         loadedContext = context
         loadedStreaming = streaming
@@ -80,6 +85,13 @@ class NativeBackend {
 /** Same contract as the Android ParallelRequestsSetting, on the fixture preferences. */
 object ParallelRequestsSetting {
     fun read(preferences: FixturePreferences): Int = preferences.getInt("parallel-requests", 1).coerceIn(1, nodellm.core.ParallelSlots.MAXIMUM)
+}
+/** The CPU-only device choice of the product GpuDevice: loads run once, on the CPU. */
+class FixtureGpu {
+    fun limit(preset: ModelPreset, kv: KvFormat, streamed: Boolean): String? = null
+    fun load(sha256: String, limit: String?, loadOn: (nodellm.core.InferenceDevice) -> Unit): nodellm.core.DeviceDecision {
+        loadOn(nodellm.core.InferenceDevice.CPU); return nodellm.core.DeviceDecision(nodellm.core.InferenceDevice.CPU)
+    }
 }
 class FixtureTuning {
     fun tunedThreads(id: String): nodellm.core.ThreadSettings? = null
@@ -113,6 +125,7 @@ class NodeRuntime(root: File) : AutoCloseable {
     val loadMarker = nodellm.core.LoadMarker(FixtureStore(preferences))
     val exitHistory = FixtureExitHistory()
     fun maximumModelBytes(): Long = nodellm.core.ModelSizeLimit.effective(null, modelStorage.registry.directory.usableSpace)
+    val gpu = FixtureGpu()
     val tuning = FixtureTuning()
     val prefixWarmup = FixturePrefixWarmup()
     val contextSize = 2048

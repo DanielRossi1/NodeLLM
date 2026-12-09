@@ -43,6 +43,6 @@ const control=controls(form,'id',preset,inputs,async(path,options)=>{
 const flush=async()=>{for(let i=0;i<10;i++)await Promise.resolve()};
 timers.shift()();await flush();
 assert(paths.includes('/api/admin/models/id/kv-formats'));
-const warningNode=form.children[3];assert.match(warningNode.textContent,/Saved IQ4_NL cannot be used/);
+const warningNode=form.children[5]; // label, K select, V label, V select, hint, warningassert.match(warningNode.textContent,/Saved IQ4_NL cannot be used/);
 assert.equal(control.cache.value,'IQ4_NL');assert.equal(preset.kvCache,'IQ4_NL');
 console.log('KV format selector checks passed: labels, disabled unsupported rows, saved-choice warning and no silent rewrite');

@@ -15,7 +15,7 @@ fun main(args: Array<String>) {
             "pass" to (bytes == expected))
     }
     val valid = HybridGgufFixture.write(root, "valid")
-    checkFile("valid", valid, expected = 422854656L)
+    checkFile("valid", valid, expected = 483459072L) // 18 recurrent layers x 280576 x 4 x (1 + 3 snapshot rows)
     for (key in HybridGgufFixture.common) {
         val name = "zero-" + key.replace('.', '-')
         checkFile(name, HybridGgufFixture.write(root, name, mapOf(key to HybridGgufFixture.u32(0))), expected = null)
@@ -26,8 +26,8 @@ fun main(args: Array<String>) {
         val name = "wrong-wire-$index"
         checkFile(name, HybridGgufFixture.write(root, name, mapOf("attention.key_length" to value)), expected = null)
     }
-    val optional = listOf("attention.key_length" to 422854656L, "attention.value_length" to 422854656L,
-        "attention.head_count_kv" to 825507840L)
+    val optional = listOf("attention.key_length" to 483459072L, "attention.value_length" to 483459072L,
+        "attention.head_count_kv" to 886112256L)
     for ((key, expected) in optional) {
         val name = "absent-" + key.replace('.', '-')
         checkFile(name, HybridGgufFixture.write(root, name, absent = setOf(key)), expected = expected)
@@ -42,11 +42,12 @@ fun main(args: Array<String>) {
     val truncated = File(root, "truncated.gguf").also { it.writeBytes(valid.readBytes().dropLast(1).toByteArray()) }
     checkFile("truncated", truncated, expected = null)
     checkFile("zero-context-argument", valid, context = 0, expected = null)
-    // Independent arbitrary-precision oracle: fixed F32 recurrent rows plus F16 dense attention cells.
+    // Independent arbitrary-precision oracle: F16 dense attention cells plus F32 recurrent state with 1 + 3 rows
+    // (the base state and the n_rs_seq = 3 rollback snapshots of llama-memory-recurrent.cpp, as KvLayout counts them).
     fun expected(context: Int, recurrent: Int): Long {
         val cells = ((context.toLong() + 255L) / 256L * 256L).toBigInteger()
         val dense = cells * BigInteger.valueOf((24L - recurrent) * 2048L)
-        val state = BigInteger.valueOf(recurrent.toLong()) * BigInteger.valueOf(280576L) * BigInteger.valueOf(4L)
+        val state = BigInteger.valueOf(recurrent.toLong()) * BigInteger.valueOf(280576L) * BigInteger.valueOf(4L) * BigInteger.valueOf(4L)
         return (dense + state).longValueExact()
     }
     for (recurrent in listOf(0, 6, 12, 18, 24)) {

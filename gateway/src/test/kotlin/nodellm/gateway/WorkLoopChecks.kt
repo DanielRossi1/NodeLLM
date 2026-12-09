@@ -71,8 +71,9 @@ fun main() {
     check(ConversationGuards.failureStreak(work, "a", true) == 3 && ConversationGuards.failureStreak(work, "a", false) == 0)
     check(ConversationGuards.failureStreak(work, "a", true) == 1) { "a success resets the streak" }
     check(ConversationGuards.failureStreak(work, "b", true) == 1 && ConversationGuards.failureStreak(work, "a", true) == 1) { "another call in between resets the streak" }
-    check(!ConversationGuards.closesTools(work, 2, failed = false) && ConversationGuards.closesTools(work, 2, failed = true)) { "unchanged successful reads do not close tools in Work" }
-    check(ConversationGuards.closesTools(chat, 2, failed = false)) { "chat keeps closing tools on identical results" }
+    val closeAt = RepeatedResults.CLOSE_AT
+    check(!ConversationGuards.closesTools(work, closeAt, failed = false) && ConversationGuards.closesTools(work, closeAt, failed = true)) { "unchanged successful reads do not close tools in Work" }
+    check(!ConversationGuards.closesTools(chat, 2, failed = false) && ConversationGuards.closesTools(chat, closeAt, failed = false)) { "chat closes tools on the second labelled repeat" }
     check(ConversationGuards.MAXIMUM_STEPS == 24 && ConversationGuards.MAXIMUM_CALLS == 20 && ConversationGuards.DEFAULT_CALLS == 6)
     println("Work loop checks passed: Work runs get 24 steps and 20 calls, chat keeps 8/6, identical failures stop with a message, repeated successful reads continue, deleted projects stop their run")
 }

@@ -14,7 +14,7 @@ object RollingSmoke {
             val current = listOf(ChatMessage("user","Say hello."))
             fun generate(messages: List<ChatMessage>,rolling: Boolean): Pair<String,GenerationOutcome> {
                 val text = StringBuilder()
-                val outcome = backend.generate("rolling-smoke",messages,GenerationParameters(maximumTokens=8,temperature=0.0,rollingContext=rolling),{false}) { text.append(it) }
+                val outcome = backend.generate("rolling-smoke",messages,GenerationParameters(maximumTokens=8,temperature=0.0,rollingContext=rolling,nodeClock=FixedClock.NOW),{false}) { text.append(it) }
                 return text.toString() to outcome
             }
             val plain = generate(current,false); val unchanged = generate(current,true)

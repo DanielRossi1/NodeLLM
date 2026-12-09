@@ -189,3 +189,18 @@ to that APK, a fresh on-device APK hash, the installed WebView Profile index
 and exact public HTTPS delivery with a pinned certificate and nosniff.
 The original validation remains unchanged; this closes only that notice's
 installed-artifact check, not the remaining complete audit or compatibility.
+
+## OpenCL GPU backend (3 December 2026)
+
+| Component | Version | License | Use |
+| --- | --- | --- | --- |
+| Khronos OpenCL-Headers | v2025.07.22, SHA-256 `98f0a3ea26b4aec051e533cb1750db2998ab8e82eda97269ed6efe66ec94a240` | Apache-2.0 | compile-time declarations for `libggml-opencl.so` |
+| Khronos OpenCL-ICD-Loader | v2025.07.22, SHA-256 `dff7a0b11ad5b63a669358e3476e3dc889a4a361674e5b69b267b944d0794142` | Apache-2.0 | built only as the link stub `libOpenCL.so` (`build/opencl-icd`); **never packaged** |
+
+- Pins live in `tools/ci/pins.env`; `tools/fetch-opencl.py` (called by `tools/build-native.sh`) downloads them into
+  `.tools/archives` after a checksum check and extracts them to `.tools/opencl`.
+- The APK adds `libggml-opencl.so` (llama.cpp, MIT) and declares `<uses-native-library android:name="libOpenCL.so"
+  android:required="false"/>`: the phone's own vendor driver answers at run time, and a phone without it keeps
+  running on the CPU.
+- The Apache-2.0 text of the headers is `web/licenses/opencl-headers.txt` (linked from the Profile license index).
+  No GPL component is involved.

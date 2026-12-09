@@ -16,8 +16,13 @@ data class ModelDownloadState(val variant: HubVariant? = null, val fileName: Str
 class ModelDownload(private val registry: () -> ModelRegistry, private val http: HubHttp, private val changed: () -> Unit,
                     private val maximumBytes: () -> Long, retry: DownloadRetry = DownloadRetry(), private val online: () -> Boolean = { true },
                     /** True while the node service runs: only then does a network pause resume by itself (see [DownloadAutoResume]). */
-                    private val autoResumeArmed: () -> Boolean = { false }) {
+                    private val autoResumeArmed: () -> Boolean = { false },
+                    /** True while a reply is generated: progress journal writes then skip their fsync (see [FsyncCoalescer]). */
+                    private val generating: () -> Boolean = { false },
+                    /** Run first on the download thread; the Android app lowers its priority behind the decode thread. */
+                    private val onWorkerStart: () -> Unit = {}) {
     private val lock = Any()
+    private val fsync = nodellm.core.FsyncCoalescer()
     private val gson = Gson()
     private val journal get() = File(registry().directory, "download.json")
     private var loaded = false
@@ -45,16 +50,17 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
         } }
         loaded = true
     }
-    private fun save() {
+    /** [durable] false skips the fsync: the rename stays atomic, and a progress tick lost in a crash is recomputed from the partial file length. */
+    private fun save(durable: Boolean = true) {
         val directory = registry().directory; check(directory.isDirectory || directory.mkdirs()) { "Could not create the model folder" }
         val partial = File(directory, "download.partial")
         val bytes = gson.toJson(record).toByteArray(); require(bytes.size <= 16_384) { "Download metadata exceed the limit" }
-        java.io.FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
+        java.io.FileOutputStream(partial).use { it.write(bytes); if (durable) it.fd.sync() }
         check(partial.renameTo(journal)) { "Could not save download progress" }
     }
     /** Called by the transfer for each progress tick, attempt start and retry notice; a notice also refreshes the UI. */
     private fun reportProgress(received: Long, failures: Int, notice: String?) {
-        synchronized(lock) { record.received = received; record.failedAttempts = failures; record.notice = notice; save() }
+        synchronized(lock) { record.received = received; record.failedAttempts = failures; record.notice = notice; save(durable = notice != null || fsync.due(System.currentTimeMillis(), generating())) }
         if (notice != null) changed()
     }
     fun view(): ModelDownloadState = synchronized(lock) { restore(); record.copy() }
@@ -90,7 +96,7 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
         check(!DownloadMessages.storageShort(variant.bytes - partial.length(), usable)) { DownloadMessages.notEnoughStorage(variant.bytes - partial.length(), usable) }
         stopped = false; record.state = "DOWNLOADING"; record.error = null; record.received = partial.length(); record.failedAttempts = 0; record.notice = null; record.pausedByNetwork = false
         try { save() } catch (error: Exception) { record.state = "FAILED"; record.error = "Progress was not saved: check free storage."; throw error }
-        worker = Thread({ perform(variant, partial) }, "nodellm-model-download").apply { start() }
+        worker = Thread({ onWorkerStart(); perform(variant, partial) }, "nodellm-model-download").apply { start() }
         changed()
     }
     private fun perform(variant: HubVariant, partial: File) {

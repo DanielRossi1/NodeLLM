@@ -7,7 +7,7 @@ object DocumentReadTool {
     const val NAME="documents.read"
     val definition=ToolDefinition(NAME,"Read document",true,"Reads extracted text from your own uploaded document")
     val schema=ModelTool(NAME,"Read the next part of an uploaded document's extracted text. Use only an attachment ID supplied in the conversation. No OCR, images or binary files.",
-        "id","Exact attachment UUID supplied with the document.",listOf("offset" to "Character offset as a decimal string, starting at 0. Use nextOffset from the result for another part."))
+        "id","Exact attachment UUID supplied with the document.",listOf("offset" to "Character offset as a decimal string, starting at 0. Use nextOffset from the result for another part."), types = mapOf("offset" to nodellm.core.ArgumentType.Integer(0, 9_999_999)))
     fun validate(arguments: Map<String,String>) {
         require(arguments.keys==setOf("id","offset"));java.util.UUID.fromString(arguments.getValue("id"))
         require(arguments.getValue("offset").matches(Regex("[0-9]{1,7}")))

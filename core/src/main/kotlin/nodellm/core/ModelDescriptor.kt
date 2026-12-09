@@ -19,7 +19,10 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
     val notLoadable: String? get() = if (architecture == "clip") "This file is a vision projector (mmproj), not a language model. " +
         "It only works together with its model file and vision support, which this app does not provide yet." else null
     /** KV cache bytes for [context] tokens, or null when the layout is unknown for this architecture or metadata. */
-    fun kvBytes(context: Int, cache: KvCacheMode = KvCacheMode.F16): Long? = runCatching {
+    fun kvBytes(context: Int, cache: KvCacheMode = KvCacheMode.F16): Long? = kvBytes(context, KvFormat.symmetric(cache))
+    /** Same for an asymmetric K/V [format]; [microBatch] and [recurrentSnapshots] are the loaded engine's values when known. */
+    fun kvBytes(context: Int, format: KvFormat, microBatch: Int = RuntimeLimits.MICRO_BATCH,
+                recurrentSnapshots: Int = RuntimeLimits.RECURRENT_SNAPSHOTS): Long? = runCatching {
         require(context > 0)
         if (architecture !in KvShapeReader.SUPPORTED) return null
         val total = layers ?: return null; val heads = kvHeads ?: return null; val keyDim = keyDimensions ?: return null
@@ -29,7 +32,7 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
         val state = hybrid?.stateBytes ?: 0L; require(state >= 0 && (recurrent == 0L) == (state == 0L))
         val full = KvClass(heads, keyDim, if (keyOnlyCache) null else valueDimensions)
         val windowed = if (slidingWindow != null && slidingLayers != null && slidingLayers in 0..total - recurrent) slidingLayers else 0L
-        KvAllocation.bytes(context, cache, full, total - recurrent - windowed, windowKv ?: full, windowed, slidingWindow, state)
+        KvAllocation.bytes(context, format, full, total - recurrent - windowed, windowKv ?: full, windowed, slidingWindow, state, microBatch, recurrentSnapshots)
     }.getOrNull()
     companion object {
         private val quantizations = mapOf(0 to "F32", 1 to "F16", 2 to "Q4_0", 3 to "Q4_1", 7 to "Q8_0", 8 to "Q5_0", 9 to "Q5_1",

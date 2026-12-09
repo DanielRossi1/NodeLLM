@@ -38,6 +38,18 @@ inline bool is_expert_tensor(const std::string &name) {
     return name.size() >= suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
+/** Drops the tensors of blocks at or beyond `graph_blocks` (multi-token-prediction heads): the decoded graph never runs them, so
+ *  streaming them would leave a block without a marker and the sweep could never complete. Unknown count (<0): nothing dropped. */
+inline std::vector<NamedRange> without_unused_blocks(const std::vector<NamedRange> &tensors, int64_t graph_blocks) {
+    if (graph_blocks < 0) return tensors;
+    std::vector<NamedRange> kept;
+    for (const auto &tensor : tensors) {
+        const auto block = block_index(tensor.name);
+        if (!block || *block < graph_blocks) kept.push_back(tensor);
+    }
+    return kept;
+}
+
 /** Non-block tensors: "output*" belongs to the post group, everything else (token_embd, rope_freqs) to the pre group. */
 inline int outside_layer(const std::string &name) {
     return name.compare(0, 6, "output") == 0 ? kPostLayer : kPreLayer;

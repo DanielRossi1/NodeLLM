@@ -1,6 +1,13 @@
 # Continuous batching (parallel requests)
 
-Status (2 December 2026): implemented and verified on the host only. Not installed or measured on the phone.
+Status (7 December 2026): compiled into the APK (assembleDebug passed). Phone: one bench session on the SM-A528B,
+not installed in the app; its numbers predate the fused-attention change. Host: `tools/batch-host-tests.sh` passes on
+Qwen3-0.6B Q8_0 and a Qwen3.5 0.8B hybrid. The parallel context uses fused attention, so a lane decodes bit-identically
+beside other lanes (drift test: logits and KL 0). Unfused attention summed over the unified cells and was not
+row-invariant. Residual: a lane released mid-run leaves free cells below the others, the next token lands in a lower
+cell and fused attention sums in cell order, so a near-tie can flip (tolerance 0.05 in batch-prefix). Prefill pieces
+over 64 rows keep their own rounding. Fused attention costs decode speed on the phone (earlier notes quote about 9%;
+not re-measured for the parallel context). The default (1 request) is unchanged and exact.
 
 ## Why
 
@@ -35,7 +42,8 @@ KV size is unknown, parallel requests stay off and the reason is shown in Admini
 The KV allocation is visible in the existing buffer breakdown (it is one context); Status also shows the lanes,
 their size and the aggregate sampled tokens/s over the last 32 steps.
 
-Other context options in parallel mode: `n_outputs_max ≥ N + 1` (one logits row per lane per step) and `n_rs_seq = 0`.
+Other context options in parallel mode: `n_outputs_max ≥ N + 1` (one logits row per lane per step), `n_rs_seq = 0`,
+and flash (fused) attention enabled (`apply_parallel_params`, see Numerics). The single-sequence path keeps its own choice.
 
 ## What parallel mode does not do
 
@@ -84,12 +92,24 @@ decode tokens, so running lanes keep producing tokens while it prefills (each su
 
 ## Numerics
 
-A lane run alone in the parallel context reproduces the single-sequence greedy output exactly. Lanes decoded together
-use batched matrix products whose rounding differs from one-token decodes: on the host, with llama.cpp alone, two
-sequences decoded in lockstep differ from the same sequence decoded alone by up to 0.52 (Qwen3-0.6B Q8_0) and 0.97
-(Qwen3.5-2B Q4_K_M) in a logit over 16 steps. The tests therefore accept a concurrent lane whose greedy text first
-differs from the solo reference only where the reference's top-2 gap is below twice that measured difference;
-observed divergence points had gaps of 0.0095–0.44.
+A lane run alone in the parallel context reproduces the single-sequence greedy output exactly.
+
+Before the fix, lanes decoded together were not exact. Unfused attention reduces over all unified-cell rows, so a
+lane's sum depended on where its cells sat among the other lanes' cells. On the host, Qwen3-0.6B Q8_0 lanes in
+lockstep differed from solo decoding by up to 0.56 in a logit over 16 steps, and a hybrid client lane flipped at
+step 16 with a gap of 0.054.
+
+The fix is fused attention in the parallel context. It visits only the lane's own cells, so a lane's arithmetic is
+the same as alone. Host result (Qwen3-0.6B Q8_0 and the Qwen3.5-0.8B hybrid): lanes decoded together give logits
+bit-identical to solo decoding (0 differing tensors, KL 0), and mixed decode and tail batches show 0 differing tensors.
+The single-sequence default path does not change.
+
+Residual: fused attention sums in cell order, not position order. When a lane is released, its cells become holes
+at lower indices. The next token of a surviving lane can land in one of those holes, so its newest position is summed
+first, and a near-tie can flip. One batch-prefix test shows this at step 15 with a gap of 0.016. The test tolerance is
+0.05, documented in the test. Exact decoding under this residual needs position-ordered cells per lane or a
+position-sorted kernel. Prefill pieces longer than 64 rows keep their own rounding (256 versus 64-row pieces differ by
+0.3 in a logit, KL 2e-5).
 
 ## Tests
 
@@ -102,8 +122,20 @@ observed divergence points had gaps of 0.0095–0.44.
 - Kotlin: `ParallelSlotChecks` (admission, priorities, master lane, cancel, exclusive drain, lane plan),
   `ParallelEngineChecks` (JobEngine with a lane backend), `AdminChecks` (route).
 
+## Measured on 7 December 2026 (one run per number, not medians)
+
+SM-A528B, Qwen3.5-2B hybrid (Q4_K_M by SHA-256), 4 threads, master context 2048, lane context 1024:
+aggregate 10.0 / 14.2 / 20.6 t/s for 1 / 2 / 4 lanes; a shared 314-token prefix: first prefill 5.4 s, adopting 0.19 s.
+These numbers were taken before the fused-attention change, so they describe unfused parallel attention. They must be
+re-measured with the current build before any speed claim for parallel mode. Phone-side exactness has not been measured.
+The latency budget did not lower the inter-token latency of a decoding lane during a long prefill (median 2.0 s on,
+1.1 s off), so it is opt-in (`set_latency_budget(true)`), off by default.
+
 ## Open
 
-- Phone measurement: aggregate t/s with 2–4 clients, master latency while clients run, RAM of the lanes.
+- Bit-exact parallel decoding is host-verified with fused attention (see Numerics). Open: the residual cell-order
+  near-tie after a lane finishes (position-ordered cells per lane or a position-sorted kernel), phone measurement with
+  fused attention, and the tolerance in the batch-prefix test (0.05) for as long as the residual exists.
+- Single-lane speculation: `DecodePort` / `LanePort` and `submit_rows` exist and are tested, but `slot-run` does not use them.
 - Per-lane prompt cache for clients, speculative decoding with one active lane, and a phone-side end-to-end test
   (androidTest) of `nativeGenerateSlot`.

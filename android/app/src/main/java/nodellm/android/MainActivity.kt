@@ -6,6 +6,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.Bundle
 import android.view.WindowManager
 import android.net.Uri
@@ -16,9 +17,10 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
+import nodellm.core.KeepAwakeGrace
 
 class MainActivity : Activity() {
-    private companion object { const val HOME = "https://nodellm.local/"; const val BACK_ANSWER_MS = 400L }
+    private companion object { const val HOME = "https://nodellm.local/"; const val BACK_ANSWER_MS = 400L; const val SCREEN_POLL_MS = 1000L }
     private val ui = Handler(Looper.getMainLooper())
     private val node get() = (application as NodeApplication).node
     private lateinit var web: WebView
@@ -32,7 +34,6 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
         startForegroundService(Intent(this, NodeService::class.java))
         web = newWebView()
@@ -69,8 +70,22 @@ class MainActivity : Activity() {
     private val updates: () -> Unit = { channel.event("updated") }
     private val exit: () -> Unit = { runOnUiThread { finishAndRemoveTask() } }
 
-    override fun onResume() { super.onResume(); node.foreground = true; EventNotifier.clear(this) } // the chat now shows them
-    override fun onPause() { node.foreground = false; super.onPause() }
+    override fun onResume() { super.onResume(); node.foreground = true; EventNotifier.clear(this); screenTick.run() } // the chat now shows them
+    override fun onPause() { node.foreground = false; ui.removeCallbacks(screenTick); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); screenOn = false; super.onPause() }
+
+    /** The screen stays on only while a reply streams and for [KeepAwakeGrace.GRACE_MILLIS] after it; the flag is changed only when the decision changes. */
+    private val awake = KeepAwakeGrace()
+    private var screenOn = false
+    private val screenTick: Runnable = object : Runnable {
+        override fun run() {
+            val keep = awake.keepOn(!node.engine.idle(), SystemClock.elapsedRealtime())
+            if (keep != screenOn) {
+                screenOn = keep
+                if (keep) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            ui.postDelayed(this, SCREEN_POLL_MS)
+        }
+    }
 
     override fun onActivityResult(request: Int, result: Int, data: Intent?) {
         super.onActivityResult(request, result, data)
@@ -114,7 +129,7 @@ class MainActivity : Activity() {
         if (node.modelPicker === picker) node.modelPicker = null
         if (node.uiListener === updates) node.uiListener = null
         if (node.exitListener === exit) node.exitListener = null
-        pendingFiles?.onReceiveValue(null); pendingFiles = null
+        ui.removeCallbacks(screenTick); pendingFiles?.onReceiveValue(null); pendingFiles = null
         historySaver.close(); exporter.close(); channel.close(); web.destroy(); super.onDestroy()
     }
 }

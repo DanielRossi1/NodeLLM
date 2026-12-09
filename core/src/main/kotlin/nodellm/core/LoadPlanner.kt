@@ -10,25 +10,43 @@ object LoadPlanner {
     /** [maximumTokens] is null for manual presets, which keep their own output limit. [notice] explains a streamed load. */
     data class Plan(val context: Int, val streamed: Boolean, val maximumTokens: Int?, val notice: String?)
 
+    /** Context from which a resident plan is kept even when streaming would allow more: storage-bound decoding costs more than the extra window. */
+    const val RESIDENT_ENOUGH = RuntimeLimits.LEGACY_CONTEXT
+
     const val STREAMED_NOTICE = "The model needs more RAM than is free when resident, so its weights are streamed from storage. Responses are slower."
 
     /** [totalBytes] is the device's total RAM; it bounds the resident budget (see [ResidentBudget]). */
     fun plan(descriptor: ModelDescriptor, cache: KvCacheMode, availableBytes: Long, totalBytes: Long, loaded: AutomaticLimits.Loaded?,
+             automatic: Boolean, requestedContext: Int, streamingRequested: Boolean): Plan =
+        plan(descriptor, KvFormat.symmetric(cache), availableBytes, totalBytes, loaded, automatic, requestedContext, streamingRequested)
+
+    /** Same plan for an asymmetric K/V [format]: the RAM check counts both halves of the cache. */
+    fun plan(descriptor: ModelDescriptor, cache: KvFormat, availableBytes: Long, totalBytes: Long, loaded: AutomaticLimits.Loaded?,
              automatic: Boolean, requestedContext: Int, streamingRequested: Boolean): Plan {
         val credit = loaded?.releasedBytes ?: 0L
         return if (automatic) automaticPlan(descriptor, cache, availableBytes, totalBytes, loaded, streamingRequested)
         else manualPlan(descriptor, cache, availableBytes, totalBytes, credit, requestedContext, streamingRequested)
     }
 
-    private fun automaticPlan(descriptor: ModelDescriptor, cache: KvCacheMode, available: Long, total: Long, loaded: AutomaticLimits.Loaded?,
+    /**
+     * Automatic: the largest context the model's trained length and the RAM allow. Resident weights are kept while they reach
+     * the ceiling; when they do not, the weights are streamed if that gives a larger context, because shrinking the context
+     * only to stay resident is not what automatic mode is for. Streaming a dense model reads its weights from storage for every
+     * token, so a resident plan that already reaches [RESIDENT_ENOUGH] tokens is kept (docs/automatic-limits.md). A model whose tensor layout cannot be streamed stays resident.
+     */
+    private fun automaticPlan(descriptor: ModelDescriptor, cache: KvFormat, available: Long, total: Long, loaded: AutomaticLimits.Loaded?,
                               streamingRequested: Boolean): Plan {
+        val released = loaded?.releasedBytes ?: 0L
         val limits = AutomaticLimits.compute(descriptor, cache, available, loaded, streamed = streamingRequested, totalBytes = total)
         if (limits.fits == null) return unknownLayoutPlan(descriptor, available, total, loaded, limits, streamingRequested)
-        if (limits.fits) return Plan(limits.contextSize, streamingRequested, limits.maximumTokens, null)
-        val released = loaded?.releasedBytes ?: 0L
-        if (streamingRequested) throw refusal(descriptor, cache, available, streamed = true, released)
-        val streamed = AutomaticLimits.compute(descriptor, cache, available, loaded, streamed = true)
-        if (streamed.fits != true) throw refusal(descriptor, cache, available, streamed = true, released)
+        if (streamingRequested) {
+            if (limits.fits != true) throw refusal(descriptor, cache, available, streamed = true, released)
+            return Plan(limits.contextSize, true, limits.maximumTokens, null)
+        }
+        val streamed = AutomaticLimits.compute(descriptor, cache, available, loaded, streamed = true).takeIf { it.fits == true }
+        val residentFits = limits.fits == true
+        if (residentFits && (streamed == null || streamed.contextSize <= limits.contextSize || limits.contextSize >= RESIDENT_ENOUGH)) return Plan(limits.contextSize, false, limits.maximumTokens, null)
+        if (streamed == null) throw refusal(descriptor, cache, available, streamed = true, released)
         return Plan(streamed.contextSize, true, streamed.maximumTokens, STREAMED_NOTICE)
     }
 
@@ -44,7 +62,7 @@ object LoadPlanner {
             "Choose a smaller model or one of a supported architecture.")
     }
 
-    private fun manualPlan(descriptor: ModelDescriptor, cache: KvCacheMode, available: Long, total: Long, credit: Long, requested: Int,
+    private fun manualPlan(descriptor: ModelDescriptor, cache: KvFormat, available: Long, total: Long, credit: Long, requested: Int,
                            streamingRequested: Boolean): Plan {
         if (!streamingRequested) {
             val resident = ModelMemory.estimate(descriptor, requested, available, true, cache, credit = credit, totalBytes = total)
@@ -63,7 +81,7 @@ object LoadPlanner {
     }
 
     /** Names the smallest case: even streamed weights leave the KV cache and the margin without enough free RAM. */
-    private fun refusal(descriptor: ModelDescriptor, cache: KvCacheMode, available: Long, streamed: Boolean, released: Long): IllegalStateException {
+    private fun refusal(descriptor: ModelDescriptor, cache: KvFormat, available: Long, streamed: Boolean, released: Long): IllegalStateException {
         val need = descriptor.kvBytes(AutomaticLimits.MINIMUM_CONTEXT, cache)?.let { kv ->
             val weights = if (streamed) StreamLayout.charge(descriptor.streamLayout) ?: return@let null else 0L
             runCatching { Math.addExact(Math.addExact(weights, kv), RuntimeLimits.RUNTIME_MARGIN_BYTES) }.getOrNull()

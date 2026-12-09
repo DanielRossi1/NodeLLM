@@ -22,6 +22,8 @@ public:
     void append(llama_token token);
     void append(const std::vector<llama_token> &tokens) { for (auto t : tokens) append(t); }
     void separator() { append(kSeparator); }       // conversation boundary: no match spans it
+    // Makes room for `extra` more appends without compaction (which would shift every position): compacts now if needed.
+    void reserve(size_t extra);
     void truncate(size_t length);                  // drops the tail (rolled-back or replaced context)
     // Continuation of the context's suffix, empty when no match. `avoid`: a first token that must not be proposed
     // (the second branch of a tree draft).
@@ -34,7 +36,7 @@ private:
     uint64_t window_key(size_t end, int order) const;  // hash of text_[end-order, end)
     void index(size_t end);
     void unindex(size_t end);
-    void compact();
+    void compact(size_t keep_tokens);
 
     size_t capacity_;
     std::vector<llama_token> text_;

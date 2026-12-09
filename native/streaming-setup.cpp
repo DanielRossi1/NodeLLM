@@ -1,21 +1,20 @@
 #include "streaming-setup.hpp"
+#include "kv-growth-guard.hpp"
+#include "placement.hpp"
 #include "streaming-budget.hpp"
-#include <fstream>
-#include <sstream>
+#include "streaming-gguf.hpp"
 
-namespace {
-std::optional<uint64_t> read_meminfo_available() {
-    std::ifstream meminfo("/proc/meminfo");
-    std::stringstream text;
-    text << meminfo.rdbuf();
-    return parse_mem_available(text.str());
-}
-} // namespace
-
-StreamingLoad open_streamed_weights(const std::string &path, uint64_t margin_bytes, uint64_t reserve_bytes) {
-    const uint64_t budget = prefetch_budget(read_meminfo_available(), margin_bytes, reserve_bytes);
+StreamingLoad open_streamed_weights(const std::string &path, uint64_t margin_bytes, uint64_t reserve_bytes, int placement) {
+    const auto available = read_available_memory();
+    const uint64_t budget = prefetch_budget(available, margin_bytes, reserve_bytes);
     StreamingLoad load;
     load.budget_bytes = budget;
+    const PageCachePlan page_cache = dense_page_cache_plan(read_graph_tensor_ranges(path), page_cache_room(available, reserve_bytes), placement);
+    if (page_cache.page_cache) {
+        load.populate = page_cache.populate;
+        load.decision = load_decision_line(load.mode, budget, 0, 0, 0, 0); // PLAIN_MMAP: the page cache decides, no resident prefix and no ring
+        return load;
+    }
     load.weights = StreamedWeights::open(path, budget, kStreamingRingSlots);
     StreamDiagnostics diagnostics;
     if (load.weights) {

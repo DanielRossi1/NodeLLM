@@ -1,7 +1,7 @@
 package nodellm.gateway
 
 interface ModelRepository {
-    fun memory(id: String,context: Int,cache: nodellm.core.KvCacheMode,streaming: Boolean = false): Any { throw UnsupportedOperationException("Memory preview unavailable") }
+    fun memory(id: String,context: Int,cache: nodellm.core.KvFormat,streaming: Boolean = false): Any { throw UnsupportedOperationException("Memory preview unavailable") }
     fun kvFormats(id: String, context: Int): Any { throw UnsupportedOperationException("KV format list unavailable") }
     fun estimate(repository: String, revision: String, path: String, context: Int): Any { throw UnsupportedOperationException("Estimate unavailable") }
     fun preset(id: String): nodellm.core.ModelPreset { throw UnsupportedOperationException("Presets unavailable") }
@@ -17,6 +17,10 @@ interface ModelRepository {
     fun resumeDownload(): Any
     fun cancelDownload(): Any
     fun load(id: String)
+    /** Slider data for [id]: range, default and a preview per context window (master only). */
+    fun contextChoice(id: String): Any { throw UnsupportedOperationException("Context choice unavailable") }
+    /** Saves [contextSize] as the model's manual context, then loads it; the loader decides RAM or streaming for that window. */
+    fun loadWithContext(id: String, contextSize: Int) { throw UnsupportedOperationException("Context choice unavailable") }
     fun unload()
     fun remove(id: String)
 }

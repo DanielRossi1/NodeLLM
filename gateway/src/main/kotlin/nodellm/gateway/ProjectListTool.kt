@@ -12,7 +12,7 @@ class ProjectListTool(private val workspace: UserWorkspace) : NodeTool {
     override val schema = ModelTool(NAME, "List the files of the current Work project, sorted by path, $PAGE per page. Use prefix to list one " +
         "folder, and offset with the nextOffset value of the previous result to read the next page.",
         "prefix", "Optional path prefix such as src/, at most 160 characters.",
-        listOf("offset" to "Start index as a decimal string; 0 for the first page."), optional = setOf("prefix", "offset"))
+        listOf("offset" to "Start index as a decimal string; 0 for the first page."), optional = setOf("prefix", "offset"), types = mapOf("offset" to nodellm.core.ArgumentType.Integer(0, 9_999_999)))
     override val readOnly = true
     override val bound = setOf("project")
 

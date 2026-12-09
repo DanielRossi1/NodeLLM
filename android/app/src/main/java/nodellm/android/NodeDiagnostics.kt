@@ -40,7 +40,7 @@ class NodeDiagnostics(private val node: NodeRuntime) {
         val values = linkedMapOf<String, Any?>(
             "platform" to "android", "status" to node.status, "urls" to field("urls", emptyList<String>()) { node.urls() },
             "uptimeMs" to now - started, "serverListening" to (node.server != null),
-            "runtime" to (CpuBackend.report["variant"]?.let { "llama.cpp CPU · $it" } ?: "llama.cpp CPU"), "cpuBackend" to CpuBackend.report,
+            "runtime" to runtimeLabel(), "inferenceDevice" to node.backend.loadedDevice.name, "cpuBackend" to CpuBackend.report,
             "model" to (node.backend.models.firstOrNull()?.id ?: "No model"), "runtimeReady" to node.backend.models.isNotEmpty(), "logicalCpus" to cpus,
             "cpuCores" to field("cpuCores", emptyList<Map<String, Any?>>()) { cpuReadings.snapshot() },
             "cpuTopology" to field("cpuTopology", null as Map<String, Any?>?) { nodellm.core.CpuTopologyView.describe(node.cpuTopology) },
@@ -66,4 +66,9 @@ class NodeDiagnostics(private val node: NodeRuntime) {
 
     /** Kernel counter since process start, read on each snapshot; -1 when /proc is unavailable. */
     private fun majorFaults(): Long = runCatching { nodellm.core.ProcessStat.majorFaults(File("/proc/self/stat").readText()) }.getOrNull() ?: -1L
+
+    /** Status "Runtime": the active inference device with its detail (CPU variant or GPU name), not only what is installed. */
+    private fun runtimeLabel(): String =
+        if (node.backend.loadedDevice == nodellm.core.InferenceDevice.GPU) "llama.cpp OpenCL GPU · ${node.gpu.probe().device}"
+        else CpuBackend.report["variant"]?.let { "llama.cpp CPU · $it" } ?: "llama.cpp CPU"
 }

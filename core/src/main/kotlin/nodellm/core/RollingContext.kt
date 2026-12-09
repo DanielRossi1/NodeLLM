@@ -6,7 +6,7 @@ data class ContextWindow(val contextSize: Int, val promptTokensBefore: Int, val 
                          val transportRemovedMessages: Int = 0, val transportRemovedTurns: Int = 0, val shortenedMessages: Int = 0)
 data class ContextSelection(val messages: List<ChatMessage>, val window: ContextWindow)
 open class PromptPreparationRejected(message: String) : IllegalArgumentException(message)
-class ContextWindowOverflow : PromptPreparationRejected("The last turn and instructions do not fit in context. Shorten the message or lower the output limit.")
+class ContextWindowOverflow(detail: String = "") : PromptPreparationRejected("The last turn and instructions do not fit in context.$detail Shorten the message, lower the output limit or raise the context in the model settings.")
 class PromptBudgetExceeded : PromptPreparationRejected("The conversation and response exceed the loaded context. Shorten messages, lower the output limit or enable rollingContext.")
 
 /**
@@ -27,9 +27,18 @@ object RollingContext {
         }
         val before = measure(original); val available = context - maximumTokens
         if (before <= available) return ContextSelection(original,ContextWindow(context,before,before,maximumTokens,0,0))
-        val (fitted, after) = ContextDegradation(original, lastUser, available, ::measure).choose()
+        val (fitted, after) = try { ContextDegradation(original, lastUser, available, ::measure).choose() }
+            catch (overflow: ContextWindowOverflow) { throw explained(original, lastUser, context, maximumTokens, ::measure) }
         val kept = fitted.count { message -> original.any { it === message } }
         return ContextSelection(fitted, ContextWindow(context, before, after, maximumTokens, original.size - fitted.size,
             original.count { it.role == "user" } - fitted.count { it.role == "user" }, shortenedMessages = fitted.size - kept))
+    }
+
+    /** Names what took the window: the fixed part (server instructions, skills, tool schemas, template) and the latest turn. */
+    private fun explained(messages: List<ChatMessage>, lastUser: Int, context: Int, reserved: Int, measure: (List<ChatMessage>) -> Int): ContextWindowOverflow {
+        val fixed = measure(listOf(ChatMessage("user", ".")))
+        val latest = (measure(messages.subList(lastUser, lastUser + 1)) - fixed).coerceAtLeast(0)
+        return ContextWindowOverflow(" Window $context tokens, output reserve $reserved, instructions with tools and skills about $fixed, " +
+            "latest message about $latest.")
     }
 }

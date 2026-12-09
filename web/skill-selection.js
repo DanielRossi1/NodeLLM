@@ -1,0 +1,65 @@
+import * as api from './api.js';
+// Skills for one chat: the guides the model may read here. Null selection means the user's default (the guides left on).
+// Names and descriptions come from the node and are data: always rendered with textContent by the sheet.
+let catalog = [], chosen = null, chatId = null, selectionRevision = 0, catalogRevision = 0, visible = false;
+const client = () => api.sessionClient();
+const listeners = new Set();
+/** The sheet re-renders when the selection or the catalog changes. Returns the unsubscribe. */
+export const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
+
+/** The names a chat with [picked] (null: default) uses, in catalog order. Pure, so the rule is checked without a browser. */
+export const selectionOf = (list, picked) => list.filter(skill => picked ? picked.has(skill.name) : skill.defaultOn).map(skill => skill.name);
+/** The selection that "All" (on) or "None" (off) produces for [list]. */
+export const bulkSelection = (list, on) => new Set(on ? list.map(skill => skill.name) : []);
+export const effective = () => selectionOf(catalog, chosen);
+export const request = () => effective();
+export const summary = () => visible ? `${effective().length} of ${catalog.length} on` : '';
+/** The guides offered to this chat, each with its current state; the sheet renders from this. */
+export const entries = () => { const on = new Set(effective()); return catalog.map(skill => ({ ...skill, on: on.has(skill.name) })); };
+export const available = () => visible;
+
+/** A new chat starts with the user's default selection. */
+export function reset() { chosen = null; chatId = null; selectionRevision++; repaint(); }
+/** Reopening a saved chat restores the selection it was sent with. */
+export async function restore(id) {
+  const captured = ++selectionRevision; chatId = id; chosen = null; repaint();
+  try {
+    const saved = (await client()(`/api/chats/${id}/skills`)).skills;
+    if (captured === selectionRevision && saved) chosen = new Set(saved);
+  } catch (_) { /* no saved selection: the default applies */ }
+  if (captured === selectionRevision) repaint();
+}
+/** Loads the catalog for the picker; [available] is the node's skills.read availability for this model. */
+export async function refresh(allowed) {
+  visible = allowed;
+  if (!allowed || !api.connected()) { catalog = []; repaint(); return; }
+  const captured = ++catalogRevision;
+  try {
+    const data = await client()('/api/skills');
+    if (captured === catalogRevision) catalog = data.skills.map(skill => ({ ...skill, defaultOn: skill.defaultOn !== false }));
+  } catch (_) { catalog = []; }
+  if (captured === catalogRevision) repaint();
+}
+/** Turns one guide on or off for this chat. */
+export function toggle(name, on) {
+  const next = new Set(effective()); on ? next.add(name) : next.delete(name);
+  chosen = next; changed();
+}
+/** Turns every guide on or off for this chat ("All" / "None" in the sheet). */
+export function setAll(on) { chosen = bulkSelection(catalog, on); changed(); }
+function changed() {
+  repaint();
+  if (chatId) client()(`/api/chats/${chatId}/skills`, { method: 'PUT', body: JSON.stringify({ skills: effective() }) }).catch(() => {});
+}
+
+/** Binds the Skills entry in the + menu; the returned cleanup drops any request still in flight. */
+export function bind() {
+  repaint();
+  return () => { selectionRevision++; catalogRevision++; };
+}
+function repaint() {
+  const button = document.querySelector('#skill-picker-toggle'), count = document.querySelector('#skill-picker-count');
+  if (button) button.hidden = !visible;
+  if (count) count.textContent = summary();
+  for (const listener of listeners) listener();
+}

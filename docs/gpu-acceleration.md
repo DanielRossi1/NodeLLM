@@ -159,7 +159,30 @@ would require new A6x kernels. Not pursued. The only published 642L figure (Qwen
 
 Bugs 1-3 are candidates for upstream reports; filing them is an outward action that awaits the owner's approval.
 
+### 4.1 Low-level decode work (2026-12-03, verified on phone, not integrated)
+
+Patch staged in `build/x10/gpu-lowlevel/opencl-lowlevel.patch` (on top of the gpu-bench tree with PR #30185; not in
+`native/patches`, which applies to the bare pin). Same-session llama-bench, Qwen3.5-2B Q4_0, ctx 4096:
+
+| Config | pp512 t/s | tg64 t/s |
+| --- | --- | --- |
+| Stock GPU | 41.3 | 6.31 |
+| Patched default: recurrent state in place, strided conv-state copy, GDN one column per subgroup | 41.4 | 8.51 |
+| Patched + `GGML_OPENCL_Q40_PLANAR=1` (int8 dot8 GEMV, image weights) | 27.3 | 9.13 |
+| CPU, 4 threads | 93.3 | 11.96 |
+
+- Correctness: greedy 64 tokens identical CPU/stock/patched; planar KLD vs CPU 0.00105 (stock GPU 0.00522);
+  test-backend-ops MUL_MAT, GATED_DELTA_NET, CPY, GET_ROWS all pass.
+- Per token: state copies 27 -> 0.7 ms, GDN 10.6 -> 5.9 ms, Q4_0 GEMV 85 -> 80 ms in-graph with planar (harness:
+  15.0-15.7 GB/s, read floor 15.7 GB/s). Disassembly: the stock GEMV is issue-bound (about 1050 slots per 2 KiB).
+- Planar stays opt-in because its batched GEMM halves prefill; a tiled int8 GEMM is still missing. Q4_K planar
+  reaches 15 GB/s in the harness (not integrated); Q6_K only 7-9 GB/s.
+- Ceiling: with every item at its floor GPU decode is about 12-13 t/s, parity with the CPU, because both share the
+  same DRAM bandwidth. The GPU does not beat the CPU for decode on this device.
+
 ## 5. Integration plan (for devices where the self-test passes)
+
+**Implemented 3 December 2026** (master choice CPU/GPU, self-test, fallback): see [inference-device.md](inference-device.md). Differences from this plan: the gate is a CPU-vs-GPU agreement and speed check in the app (not a 1.2x prefill rule), the GPU serves the whole model when selected, and the user, not the node, decides.
 
 1. **Build.** Add `-DGGML_OPENCL=ON -DGGML_OPENCL_EMBED_KERNELS=ON -DGGML_OPENCL_USE_ADRENO_KERNELS=ON
    -DGGML_OPENCL_TARGET_VERSION=200` to `native/CMakeLists.txt`.

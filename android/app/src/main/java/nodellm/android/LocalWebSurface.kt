@@ -23,8 +23,9 @@ object LocalWebSurface {
     }
 
     private fun WebView.configure(context: Context, chooser: FileChooser?, loaded: () -> Unit, rendererGone: (WebView, RenderProcessGoneDetail) -> Boolean) {
-        // Keeps the renderer at important priority while the app is shown; a renderer that still dies is replaced by the owner.
-        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+        // Important while the app is shown; waived when hidden, so the renderer does not keep memory the node needs for inference.
+        // A renderer that still dies is replaced by the owner.
+        setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
         settings.apply {
             javaScriptEnabled = true; domStorageEnabled = true
             allowFileAccess = false; allowContentAccess = false

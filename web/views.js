@@ -13,3 +13,4 @@ export const chat = () => `${work()}<section class="chat-main">
 <button class="primary send" type="submit" aria-label="Send message">↑</button><button class="secondary stop" type="button" id="stop-generation" aria-label="Stop response" hidden>■</button>${picker()}</form></section>`;
 export { node, models, profile } from './workspace-pages.js';
 export { markup as admin } from './administration.js';
+export { markup as skills } from './skills-library.js';

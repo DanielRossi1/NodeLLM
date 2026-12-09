@@ -1,4 +1,5 @@
 #include "streaming-setup.hpp"
+#include "streaming-layout.hpp"
 #include "ggml.h"
 #include <cstdlib>
 #include <cstring>
@@ -16,6 +17,17 @@ bool marker_layer(const char *name, int &layer) {
     layer = static_cast<int>(value);
     return true;
 }
+
+/** Every node that reads a ring tensor must do so inside that tensor's block (walk.ring_read). Views are traced to their source. */
+void check_ring_reads(StreamedWeights &weights, const ggml_tensor *node) {
+    for (int index = 0; index < GGML_MAX_SRC; ++index) {
+        const ggml_tensor *source = node->src[index];
+        if (!source || !source->data || !weights.in_ring(source->data)) continue;
+        const ggml_tensor *root = source->view_src ? source->view_src : source;
+        const auto block = block_index(root->name);
+        weights.walk().ring_read(block ? *block : -1);
+    }
+}
 } // namespace
 
 /**
@@ -26,7 +38,16 @@ bool marker_layer(const char *name, int &layer) {
 bool streaming_eval_callback(ggml_tensor *tensor, bool ask, void *user_data) {
     auto *weights = static_cast<StreamedWeights *>(user_data);
     int layer = 0;
-    if (!marker_layer(tensor->name, layer)) return false;
+    const bool marker = marker_layer(tensor->name, layer);
+    if (ask) { // before the node runs: order violations throw here, ahead of the kernel that would read stale weights
+        if (marker) weights->walk().marker(layer);
+        check_ring_reads(*weights, tensor);
+    }
+    if (!ask && std::strcmp(tensor->name, "result_norm") == 0 && weights->streams_blocks()) {
+        weights->ring().finish_sweep(); // end of a sweep: the post layers that follow read no streamed weight
+        return false;
+    }
+    if (!marker) return false;
     if (ask) {
         weights->ring().block_begin(layer);
         return true;

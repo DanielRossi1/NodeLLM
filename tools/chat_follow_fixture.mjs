@@ -56,7 +56,7 @@ async function fetch(path,options={}){
 // Retries back off in seconds on the phone; the synthetic flow keeps the same order with every delay capped at 1 ms.
 const context=vm.createContext({console,crypto:webcrypto,TextEncoder,TextDecoder,Response,Event,URL,AbortController,setTimeout:(callback,ms)=>setTimeout(callback,Math.min(ms??0,1)),clearTimeout,structuredClone,document,window,fetch});
 const noop=()=>{},cleanup=()=>noop,stubs={
- 'tool-controls.js':{bind:cleanup,flush:async()=>{},chosen:()=>[],mode:()=>kind==='job'?[]:['web.search'],preferences:()=>({thinkingEffort:'low',rollingContext:true}),reasoningPrefilled:()=>false},
+ 'tool-controls.js':{bind:cleanup,resetSkills:()=>{},restoreSkills:()=>{},flush:async()=>{},chosen:()=>[],mode:()=>kind==='job'?[]:['web.search'],preferences:()=>({thinkingEffort:'low',rollingContext:true}),reasoningPrefilled:()=>false},
  'chat-draft.js':{bind:cleanup,clear:noop,request:()=>({}),pending:()=>false},
  'chat-attachments.js':{bind:cleanup,ready:()=>true,take:()=>[],reset:async()=>{},render:noop,pending:()=>false},
  'message-actions.js':{bind:cleanup,update:noop},'message-timeline.js':{bind:()=>null},

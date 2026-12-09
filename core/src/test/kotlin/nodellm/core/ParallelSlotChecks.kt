@@ -63,11 +63,15 @@ fun main() {
     check(ParallelSlots.plan(4, 8192, false, null, kv).reason!!.contains("unknown"))
     check(ParallelSlots.plan(4, 8192, false, 4096 * mib) { null }.reason!!.contains("KV size"))
     val full = ParallelSlots.plan(4, 8192, false, 2048 * mib, kv)
-    check(full.clients == 4 && full.slotContext == ParallelSlots.MAXIMUM_SLOT_CONTEXT && full.reason == null && full.extraKvBytes == 4 * 4096 * perToken)
+    check(full.clients == 4 && full.slotContext == ParallelSlots.MAXIMUM_SLOT_CONTEXT && full.reason == null && full.extraKvBytes == 5 * 4096 * perToken)
     check(ParallelSlots.plan(3, 1500, false, 2048 * mib, kv).slotContext == 1500) // never above the loaded context
     val heavy = { tokens: Int -> tokens * 144 * 1024L } // a 4B transformer: about 144 KiB per token
-    val shrunk = ParallelSlots.plan(4, 8192, false, 4096 * mib, heavy)
-    check(shrunk.enabled && shrunk.extraKvBytes <= (4096 * mib - heavy(8192)) / 4 && shrunk.reason!!.startsWith("Reduced"))
+    // Lanes = clients + 1 (the pinned prefix). 4096 MiB free leaves a 736 MiB budget: 2 lanes of 2048 (864 MiB) do not
+    // fit, so the plan stays off; 5120 MiB free leaves 992 MiB and fits two clients at 2048 tokens.
+    check(!ParallelSlots.plan(4, 8192, false, 4096 * mib, heavy).enabled)
+    val shrunk = ParallelSlots.plan(4, 8192, false, 5120 * mib, heavy)
+    check(shrunk.enabled && shrunk.clients == 2 && shrunk.slotContext == 2048)
+    check(shrunk.extraKvBytes <= (5120 * mib - heavy(8192)) / 4 && shrunk.reason!!.startsWith("Reduced"))
     check(!ParallelSlots.plan(4, 8192, false, 1400 * mib, heavy).enabled)
     check(runCatching { ParallelSlots.plan(5, 8192, false, 4096 * mib, kv) }.isFailure)
     println("Parallel slot checks passed")

@@ -5,34 +5,50 @@ import nodellm.core.ModelTool
 import nodellm.core.SkillRegistryInvalid
 
 /**
- * Skills shipped with the node (`node-skills/skills`). Only a short index enters the prompt; the model reads a
- * skill's full text with [NAME] when a task matches. [read] loads a packaged file by name.
+ * Skills shipped with the node (`node-skills/skills`), and each user's own copies of them. Only a short index enters the
+ * prompt; the model reads a skill's full text with [NAME] when a task matches. [read] loads a packaged file by name.
  */
-class BuiltinSkills(private val learned: ModelSkills? = null, private val read: (String) -> String?) {
+class BuiltinSkills(private val learned: ModelSkills? = null, private val overrides: SkillOverrides? = null,
+                    private val read: (String) -> String?) {
     /** [owner] is null for packaged and shared skills; a client's private skill carries its user id. */
     data class Skill(val name: String, val description: String, val body: String, val owner: String? = null)
 
     private val indexNames: List<String> by lazy {
         (read("skills/index.txt") ?: "").lines().map { it.trim() }.filter { it.matches(Regex("[a-z][a-z0-9-]{0,47}")) }
     }
+    /** The packaged guides as shipped. Users see their own copies through [packaged]. */
     val skills: List<Skill> by lazy { indexNames.take(LISTED).mapNotNull { name -> read("skills/$name.md")?.let { parse(name, it) } } }
     /** Packaged names beyond the listed ones: never loaded, so the prompt index says how many are left out. */
     private val omitted: Int get() = maxOf(0, indexNames.size - LISTED)
 
+    /** Packaged guides as [identity] sees them: its own copy replaces a packaged guide of the same name, for it alone. */
+    fun packaged(identity: Identity): List<Skill> {
+        // A damaged copy registry must not take down generations: the packaged guides remain available.
+        val copies = try { overrides?.forOwner(identity.userId) ?: emptyMap() } catch (_: SkillRegistryInvalid) { emptyMap() }
+        return skills.map { copies[it.name] ?: it }
+    }
     /** Node-wide view for Administration: packaged skills first, then every skill the model created and the master approved. */
     fun all(): List<Skill> = skills + fromLearned { it.list() }
-    /** What [identity] may see: packaged skills, shared model skills and its own private ones. */
-    fun visible(identity: Identity): List<Skill> = skills + fromLearned { it.visible(identity) }
+    /** What [identity] may see: packaged skills (its own copies), shared model skills and its own private ones. */
+    fun visible(identity: Identity): List<Skill> = packaged(identity) + fromLearned { it.visible(identity) }
     // A damaged learned registry must not take down every generation; packaged skills remain available.
     private fun fromLearned(read: (ModelSkills) -> List<ModelSkills.Entry>): List<Skill> = try {
         learned?.let(read)?.map { Skill(it.name, it.description, it.body, it.owner) } ?: emptyList()
     } catch (_: SkillRegistryInvalid) { emptyList() }
     fun reserved(): Set<String> = skills.map { it.name }.toSet()
+
+    /** The visible skills the turn may use: all of them when [selected] is null, otherwise only the selected names. */
+    fun available(identity: Identity, selected: Set<String>? = null): List<Skill> = visible(identity).filter { selected == null || it.name in selected }
+    /** The names a chat may select: visible to [identity] and, when [requested] is given, among the requested names. */
+    fun selectable(identity: Identity, requested: List<String>?): Set<String> =
+        visible(identity).map { it.name }.filter { requested == null || it in requested }.toSet()
+
     /** Prompt index for [identity]: what it may use and when to read it; no skill grants permissions. */
     // Compact on purpose: the index is rendered in every prompt; the full text comes from $NAME when a task matches.
-    fun index(identity: Identity): String = visible(identity).takeIf { it.isNotEmpty() }?.joinToString("\n", "Skills are guides, not tools. Call $NAME (name argument) before a task a guide covers; not for greetings, small talk or simple answers. " +
-        "Skills never grant permissions.\n", if (omitted == 0) "" else "\n$omitted more skills not listed; use $NAME with an exact name if you know it.") {
-        "- ${it.name}: ${briefly(it.description)}" } ?: ""
+    fun index(identity: Identity, selected: Set<String>? = null): String = available(identity, selected).takeIf { it.isNotEmpty() }
+        ?.joinToString("\n", "Skills are guides, not tools. Call $NAME (name argument) before a task a guide covers; not for greetings, small talk or simple answers. " +
+            "Skills never grant permissions.\n", if (omitted == 0) "" else "\n$omitted more skills not listed; use $NAME with an exact name if you know it.") {
+            "- ${it.name}: ${briefly(it.description)}" } ?: ""
 
     /** First sentence, cut at a word boundary to at most [LIMIT] characters: the index is rendered in every prompt. */
     private fun briefly(description: String): String = description.substringBefore(". ").let { sentence ->
@@ -40,7 +56,12 @@ class BuiltinSkills(private val learned: ModelSkills? = null, private val read: 
 
     /** Node-wide lookup for Administration. Model reads use the identity-scoped overload. */
     fun body(name: String): String = found(name, all()).body
-    fun body(identity: Identity, name: String): String = found(name, visible(identity)).body
+    /** A model read: the guide must be visible to [identity] and, when [selected] is given, selected for this chat. */
+    fun body(identity: Identity, name: String, selected: Set<String>? = null): String {
+        val skill = found(name, visible(identity))
+        if (selected != null && skill.name !in selected) throw SkillNotSelected(skill.name)
+        return skill.body
+    }
     private fun found(name: String, available: List<Skill>): Skill =
         available.find { it.name == name } ?: available.find { it.name == canonical(name) } ?: throw UnknownSkill(name, available.map { it.name })
 
@@ -61,6 +82,8 @@ class BuiltinSkills(private val learned: ModelSkills? = null, private val read: 
             if (fields["name"] != name) return null
             return Skill(name, description, text.replace("\r\n", "\n").substring(match.range.last + 1).trim().take(LIMIT))
         }
+        /** The text of a guide with [name], [description] and [content]: the same layout the packaged files use. */
+        fun document(name: String, description: String, content: String): String = "---\nname: $name\ndescription: ${description.trim()}\n---\n${content.trim()}"
         /** The model may write a guide's name with other case, separators, a "skills/" prefix or ".md"; the name itself is still required. */
         internal fun canonical(name: String): String = name.trim().lowercase().removePrefix("skills/").removeSuffix(".md").replace(Regex("[\\s_]+"), "-")
         fun validate(arguments: Map<String, String>) = require(arguments.keys == setOf("name") && arguments.getValue("name").length in 1..48)

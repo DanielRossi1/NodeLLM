@@ -4,6 +4,7 @@
 #include "batch-engine.hpp"
 #include "slot-run.hpp"
 #include "prompt-tokens.hpp"
+#include "prefix-snapshot-engine.hpp"
 #include "jni-messages.hpp"
 #include "jni-guard.hpp"
 #include "llama-log.hpp"
@@ -42,8 +43,8 @@ private:
 
 void restore_single_context(Engine &engine) {
     engine.batch.reset(); engine.context.reset(); engine.parallel = 1; engine.slot_context = 0;
-    // As at load: quantized KV allocates its context eagerly, F16 lazily on the first request (bridge.cpp).
-    if (engine.cache_type != GGML_TYPE_F16) engine.context.reset(llama_init_from_model(engine.model.get(), context_params(engine)));
+    // As at load: quantized KV and GPU loads allocate their context eagerly, F16 on the CPU lazily on the first request (bridge.cpp).
+    if (eager_context(engine)) engine.context.reset(llama_init_from_model(engine.model.get(), context_params(engine)));
 }
 }
 
@@ -54,6 +55,7 @@ Java_nodellm_android_NativeBatchJni_nativeConfigureParallel(JNIEnv *env, jobject
         auto &engine = *reinterpret_cast<Engine *>(handle);
         if (engine.batch) throw std::runtime_error("Parallel requests are already configured");
         if (engine.streamed) throw std::runtime_error("Parallel requests need resident weights");
+        if (engine.gpu) throw std::runtime_error("Parallel requests run on the CPU only");
         if (clients < 2 || clients > BatchEngine::kMaximumClients || slot_context < 128) throw std::runtime_error("Invalid parallel lanes");
         engine.mtp.reset(); // mirrors the single-sequence context (engine-mtp.hpp)
         engine.context.reset();
@@ -84,9 +86,12 @@ Java_nodellm_android_NativeBatchJni_nativeGenerateSlot(JNIEnv *env, jobject, jlo
         if (request.temperature < 0 || request.temperature > 2 || request.top_p <= 0 || request.top_p > 1)
             throw std::runtime_error("Invalid sampling parameters");
         MeasuredPrompt measured;
+        size_t prefix_boundary = 0;
         {
             std::lock_guard<std::mutex> lock(batch.prompt_mutex);
             measured = measure_prompt(engine, role_values, content_values, request.tools, request.thinking);
+            if (!request.sampling.cache_owner.empty() || !master) // a lane request with a system message: pin or adopt its prefix
+                prefix_boundary = system_prefix_tokens(engine, role_values, content_values, request.tools, request.thinking, measured.tokens);
         }
         JniSink sink(env, callback);
         GenerationStats stats{static_cast<int>(measured.tokens.size()), 0, 2};
@@ -96,7 +101,7 @@ Java_nodellm_android_NativeBatchJni_nativeGenerateSlot(JNIEnv *env, jobject, jlo
         else {
             const auto *vocab = llama_model_get_vocab(engine.model.get());
             SlotRequest slot{std::move(measured.tokens), std::move(measured.text), request.maximum_tokens,
-                             request.sampling.reasoning_budget, request.sampling.cache_owner, master == JNI_TRUE};
+                             request.sampling.reasoning_budget, request.sampling.cache_owner, master == JNI_TRUE, prefix_boundary};
             const auto result = run_slot(batch, vocab, slot, [&](bool prefilled) {
                 auto options = request.sampling;
                 options.prefilled_reasoning = prefilled;

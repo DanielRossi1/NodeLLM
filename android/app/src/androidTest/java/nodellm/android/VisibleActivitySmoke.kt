@@ -31,11 +31,7 @@ object VisibleActivitySmoke {
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             val activity = monitor.waitForActivityWithTimeout(15_000) as? MainActivity
                 ?: error("NodeLLM activity did not start within 15 seconds")
-            instrumentation.runOnMainSync {
-                check(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0) {
-                    "NodeLLM does not keep its visible screen awake"
-                }
-            }
+            // The screen is kept on only while a reply streams (KeepAwakeGrace), so an idle activity must not hold the flag.
             return activity
         } finally { instrumentation.removeMonitor(monitor) }
     }
@@ -87,7 +83,7 @@ object VisibleActivitySmoke {
                 partial.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
                 check(partial.renameTo(File(directory, "$name.png")))
             }
-            return mapOf("focused" to true, "nativeMaster" to true, "keepScreenOn" to true, "layout" to layout,
+            return mapOf("focused" to true, "nativeMaster" to true, "keepScreenOnWhileIdle" to (activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON != 0), "layout" to layout,
                 "appWindowOnly" to true, "screenshot" to "smoke/$name.png", "width" to image.width, "height" to image.height)
         } finally { image.recycle() }
     }

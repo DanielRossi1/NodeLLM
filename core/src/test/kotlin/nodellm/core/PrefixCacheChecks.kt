@@ -13,6 +13,13 @@ fun main() {
     val signature = PrefixSignature("owner-1", "low", "Be brief.\n\nUse ✓.", "", listOf(tool), 1331, 26000)
     check(PrefixSignature.decode(signature.encode()) == signature)
     check(PrefixSignature.decode(PrefixSignature("o", "auto", "", "", emptyList(), 1, 0).encode()).tools.isEmpty())
+    // Argument types are part of the rendered tool schema: a replayed signature must keep them (regression: lost types changed the prefix).
+    val typed = ModelTool("user.ask", "Ask.", "question", "Question", listOf("choices" to "Options", "count" to "Count", "ids" to "Ids"),
+        setOf("choices"), mapOf("choices" to ArgumentType.Choice(listOf("A", "B|C")), "count" to ArgumentType.Integer(1, 9),
+            "ids" to ArgumentType.TextList))
+    val flagged = ModelTool("flag.set", "Set.", "flag", "Flag", emptyList(), emptySet(), mapOf("flag" to ArgumentType.Boolean))
+    val typedSignature = PrefixSignature("owner-2", "auto", "", "", listOf(typed, flagged), 10, 5)
+    check(PrefixSignature.decode(typedSignature.encode()) == typedSignature) { "argument types survive a signature round trip" }
     val older = FieldCodec.decode(signature.encode()).toMutableList().apply { this[0] = "prefix-signature-0" }
     runCatching { PrefixSignature.decode(FieldCodec.encode(older)) }
         .also { check(it.isFailure) { "unknown version must be rejected" } }

@@ -26,7 +26,7 @@ object BenchTask {
     }
 
     /** Same calls as the node's own Stop path (NodeShutdown), without ending the process: the model memory is released. */
-    private fun releaseResidentEngine(instrumentation: Instrumentation, node: NodeRuntime): Map<String, Any> {
+    internal fun releaseResidentEngine(instrumentation: Instrumentation, node: NodeRuntime): Map<String, Any> {
         val before = BenchEnv.memory()
         instrumentation.targetContext.stopService(Intent(instrumentation.targetContext, NodeService::class.java))
         runCatching { node.server?.stop(); node.server = null }

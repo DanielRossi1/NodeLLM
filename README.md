@@ -5,6 +5,17 @@ on the CPU with llama.cpp and serves a local chat and HTTPS APIs to clients on t
 The app is the master: only it loads models and changes server settings. It does not train or
 fine-tune models.
 
+## Screenshots
+
+<p>
+  <img src="docs/images/chat-answer.png" alt="Chat with a streamed answer" width="200">
+  <img src="docs/images/composer-tools.png" alt="Composer menu: thinking effort, approvals, skills and tools" width="200">
+  <img src="docs/images/models-context-slider.png" alt="Models page with the context window slider and RAM plan" width="200">
+  <img src="docs/images/status-resources.png" alt="Status page with battery and per-core CPU frequency" width="200">
+</p>
+
+Captured on a Samsung SM-A528B (CPU inference, Qwen3.5-2B Q4_K_M).
+
 ## Features
 
 - Local chat on the phone with streaming answers, Markdown, copyable code and collapsible reasoning.

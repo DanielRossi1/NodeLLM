@@ -4,15 +4,19 @@ import android.content.Context
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import nodellm.core.LoadStamp
 import nodellm.core.ThermalPoll
 import nodellm.core.ThermalReading
+import nodellm.core.TuningGate
 import nodellm.gateway.TuningHost
 
 /** Thread tuning on the loaded native engine. The tuner runs as a queued control job, so no generation shares the context. */
-class NativeTuningHost(private val backend: NativeBackend, private val context: Context, private val yielding: () -> Boolean) : TuningHost {
+class NativeTuningHost(private val backend: NativeBackend, private val context: Context, private val yielding: () -> Boolean,
+                       private val stamp: LoadStamp) : TuningHost {
     private val poll = ThermalPoll()
 
     override fun setThreads(decode: Int, batch: Int) = synchronized(backend) {
+        stamp.requireCurrent(backend.stamp())   // a reload may reuse the handle address: only the stamp proves it is the same engine
         check(backend.handle != 0L) { "No model is loaded" }
         NativeTuningJni.nativeSetThreads(backend.handle, decode, batch)
         backend.loadedThreads = decode; backend.loadedThreadsBatch = batch
@@ -20,10 +24,15 @@ class NativeTuningHost(private val backend: NativeBackend, private val context: 
 
     /** An empty array means queued work asked for the engine during the run; the sweep stops and the result is not kept. */
     override fun bench(promptTokens: Int, decodeTokens: Int): DoubleArray = synchronized(backend) {
+        stamp.requireCurrent(backend.stamp())
         check(backend.handle != 0L) { "No model is loaded" }
+        // nativeBench creates the F16 context lazily: refuse before that allocation when RAM cannot hold it (KV + margin).
+        val model = backend.loadedModel
+        val kv = model?.contextSize?.let { model.descriptor?.kvBytes(it, backend.loadedKvCache) }
+        if (!TuningGate.hasContextRoom(backend.contextAllocated(), availableRam(), kv)) throw IllegalStateException(TuningGate.NO_ROOM_FOR_CONTEXT)
         val values = BenchYieldWatch(yielding).during { NativeTuningJni.nativeBench(backend.handle, promptTokens, decodeTokens) }
         // The context exists now (created once, then reused by generation); a sweep that leaves too little RAM stops here.
-        check(nodellm.core.TuningGate.hasMargin(availableRam())) { nodellm.core.TuningGate.LOW_MEMORY }
+        check(TuningGate.hasMargin(availableRam())) { TuningGate.LOW_MEMORY }
         values ?: DoubleArray(0)
     }
 

@@ -25,6 +25,21 @@ int main() {
     expect(request.sampling.seed == LLAMA_DEFAULT_SEED, "seed -1 selects the llama default");
     expect(request.sampling.dry_penalty_last_n == 2048, "DRY window -1 resolves to the whole context");
 
+    request = valid(); request.sampling.dry_penalty_last_n = -1;
+    prepare_generate_request(request, 32768);
+    expect(request.sampling.dry_penalty_last_n == 2048, "DRY window -1 is capped at 2048 on a long context");
+    request = valid(); request.sampling.dry_penalty_last_n = 30000;
+    prepare_generate_request(request, 1024);
+    expect(request.sampling.dry_penalty_last_n == 1024, "an explicit DRY window never exceeds the context");
+    request = valid(); request.sampling.dry_penalty_last_n = 5000;
+    prepare_generate_request(request, 32768);
+    expect(request.sampling.dry_penalty_last_n == 2048, "an explicit DRY window is capped at 2048");
+    request = valid(); request.sampling.dry_penalty_last_n = 0;
+    prepare_generate_request(request, 4096);
+    expect(request.sampling.dry_penalty_last_n == 0, "DRY window 0 stays off");
+    request = valid(); request.sampling.dry_penalty_last_n = -2;
+    expect(rejects(request), "DRY window below -1 is rejected before the clamp");
+
     request = valid(); request.seed = 4294967294LL; request.sampling.dry_penalty_last_n = 0;
     prepare_generate_request(request, 2048);
     expect(request.sampling.seed == 4294967294u, "largest explicit seed is kept");

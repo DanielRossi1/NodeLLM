@@ -24,14 +24,14 @@ fun main() {
         check(run["state"].asString == "COMPLETED" && fixture.executions.get() == 0 && "bash is not available here" in feedback && "code.run" in feedback) { feedback }
     }
     // Regression (deep research on the phone): a repeated identical result ended the run with no answer. Tools now close
-    // and the next step answers with what was found.
+    // after the second labelled repeat (RepeatedResults.CLOSE_AT = 3 occurrences), and the next step answers with what was found.
     ConversationFixture().use { fixture ->
         var call = 0
         fixture.execution = { _, _ -> ToolExecution("404 page not found") }
         fixture.answer = { _, parameters -> if (parameters.tools.isEmpty()) "Python 3.14 is the latest (python.org); 3.15 notes were unavailable."
             else "<function name=\"code.run\"><param name=\"language\">javascript</param><param name=\"code\">print(${++call})</param></function>" }
         val run = fixture.terminal(fixture.submit(tokens = 512))
-        check(run["state"].asString == "COMPLETED" && "3.14" in run["output"].asString && fixture.executions.get() == 2) { run.toString() }
+        check(run["state"].asString == "COMPLETED" && "3.14" in run["output"].asString && fixture.executions.get() == RepeatedResults.CLOSE_AT) { run.toString() }
         check("No more tool calls are available" in fixture.turns.last().second.turnNotes && fixture.turns.last().second.tools.isEmpty())
     }
     println("Conversation argument checks passed: rejected values return to the model, nothing executes, repeated invalid calls stop")

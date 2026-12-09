@@ -11,10 +11,21 @@
 #include <string>
 #include <vector>
 #include "jni-guard.hpp"
+#include "llama-log.hpp"
 
 /** Flash attention as context_params requests it (flash-attention-policy.hpp): on for quantized KV only. */
-bool flash_attention_enabled(const Engine &engine) {
-    return flash_attention_type_for_kv(engine.cache_type) == LLAMA_FLASH_ATTN_TYPE_ENABLED;
+bool flash_attention_enabled(const Engine &engine) { return engine.kv.flash; }
+
+void choose_kv(Engine &engine, int cache_k, int cache_v) {
+    const auto model = engine.model.get();
+    // The context pads n_ctx to 256 (llama-context.cpp); the scores size uses the context the load will allocate.
+    const auto decision = decide_flash_attention(cache_v, model ? static_cast<uint32_t>(llama_model_n_head(model)) : 0,
+        static_cast<uint32_t>(engine.micro_batch_size), static_cast<uint32_t>(engine.context_size), engine.flash_memory_guard);
+    engine.kv = {cache_k, cache_v, decision.type == LLAMA_FLASH_ATTN_TYPE_ENABLED, decision.reason};
+    // Untouched KV pages cost no RAM (patch zz-p2-kv-lazy, identical logits); the GPU keeps its own buffers.
+    llama_kv_lazy_zero_set(!engine.gpu);
+    record_native_log(std::string("KV cache K=") + ggml_type_name(static_cast<ggml_type>(cache_k)) + " V=" + ggml_type_name(static_cast<ggml_type>(cache_v)) +
+                      " flash=" + (engine.kv.flash ? "on (" : "off (") + engine.kv.reason + ") lazy=" + (engine.gpu ? "off" : "on"));
 }
 
 // Isolates the version-pinned staging memory API from the rest of the adapter.
@@ -27,12 +38,13 @@ llama_context_params context_params(const Engine &engine) {
     // compute buffer reserves n_ubatch x n_vocab floats (about 250 MB at 256 x 248k vocab) that a prompt never touches.
     params.n_outputs_max = static_cast<uint32_t>(NgramDraftConfig{}.max_draft + 1);
     // Per-token recurrent snapshots let a rejected draft roll back without re-decoding (hybrid models, e.g. Qwen3.5).
-    params.n_rs_seq = static_cast<uint32_t>(NgramDraftConfig{}.max_draft);
+    params.n_rs_seq = recurrent_snapshots(engine.gpu, NgramDraftConfig{}.max_draft); // snapshots serve rejected drafts; none on the GPU
     params.n_threads = engine.threads; params.n_threads_batch = engine.threads_batch;
-    if (engine.cache_type != GGML_TYPE_F16) params.type_k = params.type_v = static_cast<ggml_type>(engine.cache_type);
-    // Explicit for every KV type: quantized V requires FA; AUTO would also enable it for F16, which is slower on CPU.
-    params.flash_attn_type = flash_attention_type_for_kv(engine.cache_type);
-    if (engine.streamed && engine.streamed->streams_blocks()) { // block streaming only; resident and expert-mapped contexts keep cb_eval null
+    params.type_k = static_cast<ggml_type>(engine.kv.type_k);
+    params.type_v = static_cast<ggml_type>(engine.kv.type_v);
+    // Explicit, never AUTO (which turns FA on for F16 too, slower on CPU): decided once by choose_kv.
+    params.flash_attn_type = engine.kv.flash ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    if (engine.streamed && engine.streamed->streams_blocks()) { // block streaming: block markers
         params.cb_eval = streaming_eval_callback;
         params.cb_eval_user_data = engine.streamed.get();
     }

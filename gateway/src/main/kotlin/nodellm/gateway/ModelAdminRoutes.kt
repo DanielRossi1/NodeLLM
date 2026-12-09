@@ -29,24 +29,31 @@ class ModelAdminRoutes(private val control: NodeControl) {
             }
             path == "/api/admin/models/unload" && method == "POST" -> { JsonFields(body, emptySet()); models.unload(); Reply.json(200, mapOf("unloaded" to true)) }
             path.startsWith("/api/admin/models/") -> {
-                val id = path.removePrefix("/api/admin/models/").removeSuffix("/load").removeSuffix("/preset").removeSuffix("/memory").removeSuffix("/kv-formats")
+                val id = path.removePrefix("/api/admin/models/").removeSuffix("/load").removeSuffix("/preset").removeSuffix("/memory").removeSuffix("/kv-formats").removeSuffix("/context-choice")
                 java.util.UUID.fromString(id)
                 when {
                     path.endsWith("/memory") && method == "POST" -> {
-                        val fields=JsonFields(body,setOf("contextSize","kvCache"),setOf("streaming"));val context=fields.int("contextSize")
+                        val fields=JsonFields(body,setOf("contextSize","kvCache"),setOf("streaming","kvValueCache"));val context=fields.int("contextSize")
                         require(context in 128..RuntimeLimits.MAX_CONTEXT)
                         val streaming = fields.data.get("streaming")?.also { require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) }?.asBoolean ?: false
-                        Reply.json(200,models.memory(id,context,nodellm.core.KvCacheMode.valueOf(fields.string("kvCache",16)),streaming))
+                        Reply.json(200,models.memory(id,context,nodellm.core.KvFormat.of(nodellm.core.KvCacheMode.valueOf(fields.string("kvCache",16)),fields.optionalValueCache()),streaming))
                     }
                     path.endsWith("/kv-formats") && method == "POST" -> {
                         val context = JsonFields(body, setOf("contextSize")).int("contextSize")
                         require(context in 128..RuntimeLimits.MAX_CONTEXT)
                         Reply.json(200, models.kvFormats(id, context))
                     }
+                    // The slider at Load: range, default and a preview row per window, computed by the loader's own planner.
+                    path.endsWith("/context-choice") && method == "GET" -> Reply.json(200, models.contextChoice(id))
                     path.endsWith("/preset") && method == "GET" -> Reply.json(200,PresetView.of(models.preset(id),models.performanceCores()))
                     // Absent optional fields keep the stored values (merge), so a partial client cannot reset thread planning.
                     path.endsWith("/preset") && method == "PUT" -> { models.savePreset(id,SamplingJson.preset(JsonInput.objectFrom(body),models.preset(id))); Reply.json(200,mapOf("saved" to true)) }
-                    path.endsWith("/load") && method == "POST" -> { JsonFields(body, emptySet()); models.load(id); Reply.json(202, mapOf("loading" to true)) }
+                    path.endsWith("/load") && method == "POST" -> {
+                        // With contextSize the chosen window is saved in the preset first; the loader then places the weights for it.
+                        val fields = JsonFields(body, emptySet(), setOf("contextSize"))
+                        if (fields.has("contextSize")) models.loadWithContext(id, fields.int("contextSize")) else models.load(id)
+                        Reply.json(202, mapOf("loading" to true))
+                    }
                     path == "/api/admin/models/$id" && method == "DELETE" -> { models.remove(id); Reply.json(200, mapOf("removed" to true)) }
                     else -> Reply.error(405, "METHOD_NOT_ALLOWED", "Method not supported")
                 }

@@ -10,7 +10,7 @@ fun kvCacheRouteChecks() {
         override fun library()=emptyMap<String,Any?>()
         override fun preset(id:String)=preset
         override fun savePreset(id:String,p:nodellm.core.ModelPreset){preset=p}
-        override fun memory(id:String,context:Int,cache:KvCacheMode,streaming:Boolean):Any { previews++;return mapOf("kvCache" to cache.name,"contextSize" to context) }
+        override fun memory(id:String,context:Int,cache:nodellm.core.KvFormat,streaming:Boolean):Any { previews++;return mapOf("kvCache" to cache.key.name,"kvValueCache" to cache.value.name,"contextSize" to context) }
         override fun kvFormats(id:String,context:Int):Any=mapOf("context" to context,"formats" to emptyList<Any>())
         override fun search(query:String):Any=error("Unexpected")
         override fun variants(repository:String):Any=error("Unexpected")

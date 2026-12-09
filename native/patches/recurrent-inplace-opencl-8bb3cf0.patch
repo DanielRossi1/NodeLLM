@@ -1,0 +1,650 @@
+--- a/ggml/src/ggml-backend.cpp
++++ b/ggml/src/ggml-backend.cpp
+@@ -1083,6 +1083,15 @@
+         }
+     }
+ 
++    // an op that overwrites its state source in place must run where that state lives (nodellm)
++    if (tensor->op == GGML_OP_GATED_DELTA_NET_INPLACE && tensor->src[5] != NULL) {
++        cur_backend_id = ggml_backend_sched_backend_from_buffer(sched, tensor->src[5], tensor);
++        if (cur_backend_id != -1) {
++            SET_CAUSE(tensor, "1.inplace");
++            return cur_backend_id;
++        }
++    }
++
+     if (tensor->buffer || (tensor->view_src && tensor->view_src->buffer)) {
+         // since the tensor is pre-allocated, it cannot be moved to another backend
+         ggml_backend_buffer_t buffer = tensor->view_src ? tensor->view_src->buffer : tensor->buffer;
+--- a/ggml/src/ggml-opencl/CMakeLists.txt
++++ b/ggml/src/ggml-opencl/CMakeLists.txt
+@@ -215,6 +215,7 @@
+     ssm_conv
+     ssm_scan
+     gated_delta_net
++    q40_planar
+     sub
+     sum_rows
+     cumsum
+--- a/ggml/src/ggml-opencl/ggml-opencl.cpp
++++ b/ggml/src/ggml-opencl/ggml-opencl.cpp
+@@ -669,6 +669,12 @@
+     bool has_subgroup_shuffle = false;       // cl_khr_subgroup_shuffle or cl_qcom_subgroup_shuffle
+     bool has_integer_dot      = false;       // cl_khr_integer_dot_product or cl_qcom_dot_product8
+     bool has_qcom_subgroup_shuffle = false;  // specifically cl_qcom_subgroup_shuffle
++    // nodellm: Q4_0 planar layout + int8 dot GEMV/GEMM (Adreno A6x, cl_qcom_dot_product8)
++    bool q40_planar = false;
++    cl_kernel kernel_q40p_quant_q8 = nullptr, kernel_q40p_gemv = nullptr, kernel_q40p_gemm4 = nullptr;
++    cl_kernel kernel_transpose_128_buf = nullptr;
++    cl_mem q40p_yq = nullptr, q40p_ydi = nullptr;
++    size_t q40p_yq_size = 0, q40p_ydi_size = 0;
+     bool has_qcom_dot8 = false;              // nodellm: cl_qcom_dot_product8 emulating the KHR ss dot
+     bool disable_fusion;
+     bool fuse_mm_glu = true;                     // opt-out GGML_OPENCL_FUSE_MM_GLU=0 (byte-identical gate+up GEMV + GLU, q4_K FFN)
+@@ -879,6 +885,7 @@
+     cl_kernel kernel_cpy_f16_f16, kernel_cpy_f16_f32, kernel_cpy_f32_f16, kernel_cpy_f32_f32, kernel_cpy_i32_i32;
+     cl_kernel kernel_cpy_f32_f32_pack = nullptr;
+     cl_kernel kernel_cpy_f32_f32_flat = nullptr;
++    cl_kernel kernel_cpy_f32_f32_rows = nullptr; // nodellm
+     cl_kernel kernel_mul_mat_f32_f32;
+     cl_kernel kernel_mul_mat_f16_f16;
+     cl_kernel kernel_mul_mat_f16_f32_1row;
+@@ -1006,6 +1013,7 @@
+     // [size_idx][kda][tgpp] where size_idx: 0=S_V=16, 1=32, 2=64, 3=128; kda: 0 or 1.
+     // tgpp 0 = TG variant (COLS_PER_LANE_GROUP=1), tgpp 1 = prefill variant (COLS_PER_LANE_GROUP=4).
+     cl_kernel kernel_gated_delta_net_f32[4][2][2] = {};
++    cl_kernel kernel_gated_delta_net_inplace_f32[4][2] = {}; // nodellm: single-token, state written in place
+     cl_kernel kernel_ssm_scan_f32 = nullptr;
+     cl_kernel kernel_ssm_scan_f32_mamba2_d128 = nullptr;
+     cl_kernel kernel_ssm_scan_f32_mamba2_d256 = nullptr;
+@@ -1559,6 +1567,12 @@
+     return compile_opts;
+ }
+ 
++// nodellm: decode (in-place) GDN geometry, overridable for tuning: lanes per column and columns per lane group.
++static int ggml_cl_gdn_tg_env(const char * name, int def) { const char * e = getenv(name); return e ? atoi(e) : def; }
++// default: one column per subgroup (sub_group_reduce_add); measured 0.32 ms against 0.54 ms for 8 lanes on Adreno 642L
++static int ggml_cl_gdn_tg_lpc(int S_V, int lpc, int sg) { return S_V >= 128 && S_V % sg == 0 ? ggml_cl_gdn_tg_env("GGML_OPENCL_GDN_TG_LPC", sg) : lpc; }
++static int ggml_cl_gdn_tg_cpl(int S_V) { return S_V >= 128 ? ggml_cl_gdn_tg_env("GGML_OPENCL_GDN_TG_CPL", 1) : 1; }
++
+ static void load_cl_kernels(ggml_backend_opencl_context *backend_ctx) {
+     if (backend_ctx->kernels_loaded) {
+         return;
+@@ -1696,6 +1710,13 @@
+         if (!no_cpy_pack) {
+             CL_CHECK((backend_ctx->kernel_cpy_f32_f32_pack = clCreateKernel(prog, "kernel_cpy_f32_f32_pack", &err), err));
+         }
++        {   // nodellm: optional short-row kernel
++            cl_int err_rows = CL_SUCCESS;
++            cl_kernel k = clCreateKernel(prog, "kernel_cpy_f32_f32_rows", &err_rows);
++            if (err_rows == CL_SUCCESS) {
++                backend_ctx->kernel_cpy_f32_f32_rows = k;
++            }
++        }
+         {   // optional: without it ggml_cl_cpy keeps the row-mapped kernel
+             cl_int err_flat = CL_SUCCESS;
+             cl_kernel k = clCreateKernel(prog, "kernel_cpy_f32_f32_flat", &err_flat);
+@@ -3691,12 +3712,45 @@
+                     CL_CHECK((backend_ctx->kernel_gated_delta_net_f32[si][kda][tgpp] =
+                                 clCreateKernel(prog, "kernel_gated_delta_net", &err), err));
+                     CL_CHECK(clReleaseProgram(prog));
++
++                    if (tgpp == 0) {
++                        std::string opts_ip = compile_opts;
++                        opts_ip += " -DS_V=" + std::to_string(S_V);
++                        opts_ip += " -DKDA=" + std::to_string(kda);
++                        opts_ip += " -DSUBGROUP_SIZE=" + std::to_string(sg_size);
++                        opts_ip += " -DLANES_PER_COLUMN=" + std::to_string(ggml_cl_gdn_tg_lpc(S_V, lanes_per_column, sg_size));
++                        opts_ip += " -DCOLS_PER_LANE_GROUP=" + std::to_string(ggml_cl_gdn_tg_cpl(S_V));
++                        opts_ip += " -DUSE_QCOM_SUBGROUP_SHUFFLE=" + std::to_string(use_qcom_shuffle);
++                        opts_ip += " -DSUBGROUPS_PER_WG=1";
++                        cl_program prog_ip = build_program_from_source(backend_ctx, kernel_src.c_str(),
++                            opts_ip + " -DINPLACE=1");
++                        CL_CHECK((backend_ctx->kernel_gated_delta_net_inplace_f32[si][kda] =
++                                    clCreateKernel(prog_ip, "kernel_gated_delta_net", &err), err));
++                        CL_CHECK(clReleaseProgram(prog_ip));
++                    }
+                 }
+             }
+         }
+         GGML_LOG_CONT(".");
+     }
+ 
++    // nodellm: q40_planar (int8 dot Q4_0 GEMV/GEMM)
++    if (backend_ctx->q40_planar) {
++    #ifdef GGML_OPENCL_EMBED_KERNELS
++        const std::string kernel_src {
++            #include "q40_planar.cl.h"
++        };
++    #else
++        const std::string kernel_src = read_file("q40_planar.cl");
++    #endif
++        cl_program prog = build_program_from_source(backend_ctx, kernel_src.c_str(), compile_opts);
++        CL_CHECK((backend_ctx->kernel_q40p_quant_q8 = clCreateKernel(prog, "kernel_q40p_quant_q8", &err), err));
++        CL_CHECK((backend_ctx->kernel_q40p_gemv     = clCreateKernel(prog, "kernel_q40p_gemv", &err), err));
++        CL_CHECK((backend_ctx->kernel_q40p_gemm4    = clCreateKernel(prog, "kernel_q40p_gemm4", &err), err));
++        CL_CHECK(clReleaseProgram(prog));
++        GGML_LOG_CONT(".");
++    }
++
+     // moe_combine (fused router-weight mul + cross-expert sum)
+     {
+     #ifdef GGML_OPENCL_EMBED_KERNELS
+@@ -3817,6 +3871,7 @@
+         CL_CHECK((backend_ctx->kernel_transpose_16_buf = clCreateKernel(backend_ctx->program_transpose, "kernel_transpose_16_buf", &err), err));
+         CL_CHECK((backend_ctx->kernel_transpose_32_buf = clCreateKernel(backend_ctx->program_transpose, "kernel_transpose_32_buf", &err), err));
+         CL_CHECK((backend_ctx->kernel_transpose_16_4x1 = clCreateKernel(backend_ctx->program_transpose, "kernel_transpose_16_4x1", &err), err));
++        CL_CHECK((backend_ctx->kernel_transpose_128_buf = clCreateKernel(backend_ctx->program_transpose, "kernel_transpose_128_buf", &err), err));
+         GGML_LOG_CONT(".");
+     }
+ 
+@@ -7015,6 +7070,13 @@
+         backend_ctx->has_qcom_subgroup_shuffle = true;
+     }
+ 
++    // nodellm: Q4_0 planar int8 path (needs cl_qcom_dot_product8), opt-in with GGML_OPENCL_Q40_PLANAR=1: decode
++    // +11% on Adreno 642L, but its batched GEMM (gemm4) cuts pp512 from 41 to 26 t/s until a tiled int8 GEMM exists.
++    backend_ctx->q40_planar = false;
++    if (const char * e = getenv("GGML_OPENCL_Q40_PLANAR")) {
++        backend_ctx->q40_planar = atoi(e) != 0 && strstr(ext_buffer.data(), "cl_qcom_dot_product8") != NULL;
++    }
++
+     // Check if ext_buffer contains cl_khr_fp16
+     backend_ctx->fp16_support = strstr(ext_buffer.data(), "cl_khr_fp16") != NULL;
+ 
+@@ -7345,6 +7407,8 @@
+ // they should always be allocated from the pool. Hence, they do not have an
+ // `offset`, which indicate their locations in the scratch buffer.
+ struct ggml_tensor_extra_cl_q4_0 {
++    // nodellm: planar layout (q plane uint4[b*M + r], d half[b*M + r]) for the int8 dot kernels
++    bool planar = false;
+     // Quantized values.
+     cl_mem q = nullptr;
+     // Quantized values in image1d_buffer_t.
+@@ -7363,6 +7427,7 @@
+     }
+ 
+     void reset() {
++        planar = false;
+         // q and d are subbuffers into the bigger buffer allocated in ggml_backend_buffer.
+         // They must be properly released so that the original buffer can be
+         // properly released to avoid memory leak.
+@@ -9355,12 +9420,16 @@
+                 const int64_t d_state = op->src[0]->ne[0];
+                 return d_state >= 1 && d_state <= 256 && (d_state & (d_state - 1)) == 0;
+             }
++        case GGML_OP_GATED_DELTA_NET_INPLACE:
+         case GGML_OP_GATED_DELTA_NET:
+             {
+                 // Match the Vulkan backend: only F32 -> F32, S_v in {16, 32, 64, 128}.
+                 if (op->src[0]->type != GGML_TYPE_F32 || op->type != GGML_TYPE_F32) {
+                     return false;
+                 }
++                if (op->op == GGML_OP_GATED_DELTA_NET_INPLACE && op->src[2]->ne[2] != 1) {
++                    return false; // only the single-token kernel has an in-place variant
++                }
+                 const int64_t S_v = op->src[2]->ne[0];
+                 return S_v == 16 || S_v == 32 || S_v == 64 || S_v == 128;
+             }
+@@ -10407,6 +10476,39 @@
+ #endif // GGML_OPENCL_USE_ADRENO_KERNELS
+ 
+ #ifdef GGML_OPENCL_USE_ADRENO_KERNELS
++        // nodellm: planar layout for the int8 dot kernels (ggml nibble order, quants transposed per 16-byte block)
++        if (backend_ctx->q40_planar && use_adreno_kernels(backend_ctx, tensor) && tensor->ne[1] % 256 == 0) {
++            cl_kernel kcvt = backend_ctx->kernel_convert_block_q4_0;
++            CL_CHECK(clSetKernelArg(kcvt, 0, sizeof(cl_mem), &data_device));
++            CL_CHECK(clSetKernelArg(kcvt, 1, sizeof(cl_mem), &extra->q));
++            CL_CHECK(clSetKernelArg(kcvt, 2, sizeof(cl_mem), &extra->d));
++            size_t gws[] = {(size_t)ggml_nelements(tensor)/ggml_blck_size(tensor->type), 1, 1};
++            size_t lws[] = {64, 1, 1};
++            cl_event evt;
++            CL_CHECK(clEnqueueNDRangeKernel(queue, kcvt, 3, NULL, gws, lws, 0, NULL, &evt));
++            CL_CHECK(clWaitForEvents(1, &evt));
++            CL_CHECK(clReleaseEvent(evt));
++            CL_CHECK(clReleaseMemObject(data_device));
++
++            const int M = tensor->ne[1];
++            const int K = tensor->ne[0];
++            const bool auto_local = (K / 32) % 64 != 0;
++            transpose_2d(backend_ctx, backend_ctx->kernel_transpose_128_buf, extra->q, extra->q, size_q, K / 32, M, true, auto_local);
++            transpose_2d(backend_ctx, backend_ctx->kernel_transpose_16_buf, extra->d, extra->d, size_d, K / 32, M, true, auto_local);
++
++            cl_image_format fmt = { CL_RGBA, CL_UNSIGNED_INT32 };
++            cl_image_desc desc;
++            memset(&desc, 0, sizeof(desc));
++            desc.image_type  = CL_MEM_OBJECT_IMAGE1D_BUFFER;
++            desc.image_width = (size_t)M * K / 32;
++            desc.buffer      = extra->q;
++            CL_CHECK((extra->q_img = clCreateImage(context, CL_MEM_READ_ONLY, &fmt, &desc, NULL, &err), err));
++            extra->planar = true;
++            tensor->extra = extra;
++            ctx->q4_0_soa_tensors.insert(tensor);
++            return;
++        }
++
+         cl_kernel kernel = backend_ctx->kernel_convert_block_q4_0;
+ 
+         // The optimized kernels need weights in natural order, so unshuffle.
+@@ -12004,6 +12106,27 @@
+             CL_CHECK(clReleaseMemObject(data_device));
+             return;
+         }
++        if (extra->planar) {  // nodellm: undo the planar transposes, then the plain SoA restore
++            ggml_cl_buffer buf_trans_q, buf_trans_d, buf_unpacked;
++            const cl_int M = tensor->ne[1], K = tensor->ne[0];
++            const size_t size_q = (size_t) ggml_nelements(tensor) / 2;
++            const size_t size_d = (size_t) ggml_nelements(tensor) / 32 * sizeof(ggml_fp16_t);
++            buf_trans_q.allocate(backend_ctx->context, size_q);
++            buf_trans_d.allocate(backend_ctx->context, size_d);
++            buf_unpacked.allocate(backend_ctx->context, ggml_nbytes(tensor));
++            const bool auto_local = M % 64 != 0;
++            transpose_2d(backend_ctx, backend_ctx->kernel_transpose_128_buf, extra->q, buf_trans_q.buffer, size_q, M, K / 32, true, auto_local);
++            transpose_2d(backend_ctx, backend_ctx->kernel_transpose_16_buf, extra->d, buf_trans_d.buffer, size_d, M, K / 32, true, auto_local);
++            cl_kernel kernel = backend_ctx->kernel_restore_block_q4_0;
++            CL_CHECK(clSetKernelArg(kernel, 0, sizeof(cl_mem), &buf_trans_q.buffer));
++            CL_CHECK(clSetKernelArg(kernel, 1, sizeof(cl_mem), &buf_trans_d.buffer));
++            CL_CHECK(clSetKernelArg(kernel, 2, sizeof(cl_mem), &buf_unpacked.buffer));
++            size_t global_work_size[] = {(size_t)ggml_nelements(tensor)/ggml_blck_size(tensor->type), 1, 1};
++            size_t local_work_size[] = {1, 1, 1};
++            CL_CHECK(clEnqueueNDRangeKernel(queue, kernel, 3, NULL, global_work_size, local_work_size, 0, NULL, NULL));
++            CL_CHECK(clEnqueueReadBuffer(queue, buf_unpacked.buffer, CL_TRUE, offset, size, data, 0, NULL, NULL));
++            return;
++        }
+         if (use_adreno_kernels(backend_ctx, tensor)) {
+             ggml_cl_buffer buf_trans_q;
+             ggml_cl_buffer buf_trans_d;
+@@ -23778,6 +23901,55 @@
+     return img;
+ }
+ 
++// nodellm: Q4_0 planar x f32 through int8 dot products (activations quantized per 32-block like Q8_0)
++static void ggml_cl_mul_mat_q40_planar(ggml_backend_opencl_context * backend_ctx, const ggml_tensor * src0,
++                                       const ggml_tensor * src1, ggml_tensor * dst) {
++    GGML_ASSERT(src1->type == GGML_TYPE_F32 && dst->type == GGML_TYPE_F32);
++    GGML_ASSERT(src1->ne[2] == 1 && src1->ne[3] == 1 && src1->nb[0] == sizeof(float));
++    ggml_tensor_extra_cl_q4_0 * extra0 = (ggml_tensor_extra_cl_q4_0 *) src0->extra;
++    ggml_tensor_extra_cl * extra1 = (ggml_tensor_extra_cl *) src1->extra;
++    ggml_tensor_extra_cl * extrad = (ggml_tensor_extra_cl *) dst->extra;
++    const int K = src0->ne[0], M = src0->ne[1], N = src1->ne[1], nb = K / 32;
++    const size_t yq_size = (size_t) N * K, ydi_size = (size_t) N * nb * 2 * sizeof(float);
++    cl_int err;
++    if (yq_size > backend_ctx->q40p_yq_size) {
++        if (backend_ctx->q40p_yq) CL_CHECK(clReleaseMemObject(backend_ctx->q40p_yq));
++        CL_CHECK((backend_ctx->q40p_yq = clCreateBuffer(backend_ctx->context, CL_MEM_READ_WRITE, yq_size, NULL, &err), err));
++        backend_ctx->q40p_yq_size = yq_size;
++    }
++    if (ydi_size > backend_ctx->q40p_ydi_size) {
++        if (backend_ctx->q40p_ydi) CL_CHECK(clReleaseMemObject(backend_ctx->q40p_ydi));
++        CL_CHECK((backend_ctx->q40p_ydi = clCreateBuffer(backend_ctx->context, CL_MEM_READ_WRITE, ydi_size, NULL, &err), err));
++        backend_ctx->q40p_ydi_size = ydi_size;
++    }
++    const cl_ulong off1 = extra1->offset + src1->view_offs, nb11 = src1->nb[1];
++    const cl_ulong offd = extrad->offset + dst->view_offs;
++
++    cl_kernel kq = backend_ctx->kernel_q40p_quant_q8;
++    CL_CHECK(clSetKernelArg(kq, 0, sizeof(cl_mem),   &extra1->data_device));
++    CL_CHECK(clSetKernelArg(kq, 1, sizeof(cl_ulong), &off1));
++    CL_CHECK(clSetKernelArg(kq, 2, sizeof(cl_ulong), &nb11));
++    CL_CHECK(clSetKernelArg(kq, 3, sizeof(int),      &K));
++    CL_CHECK(clSetKernelArg(kq, 4, sizeof(cl_mem),   &backend_ctx->q40p_yq));
++    CL_CHECK(clSetKernelArg(kq, 5, sizeof(cl_mem),   &backend_ctx->q40p_ydi));
++    size_t gq[] = {(size_t)((nb + 63) / 64) * 64, (size_t)N, 1}, lq[] = {64, 1, 1};
++    backend_ctx->enqueue_ndrange_kernel(kq, 2, gq, lq, dst);
++
++    cl_kernel k = N == 1 ? backend_ctx->kernel_q40p_gemv : backend_ctx->kernel_q40p_gemm4;
++    CL_CHECK(clSetKernelArg(k, 0, sizeof(cl_mem),   &extra0->q_img));
++    CL_CHECK(clSetKernelArg(k, 1, sizeof(cl_mem),   &extra0->d));
++    CL_CHECK(clSetKernelArg(k, 2, sizeof(cl_mem),   &backend_ctx->q40p_yq));
++    CL_CHECK(clSetKernelArg(k, 3, sizeof(cl_mem),   &backend_ctx->q40p_ydi));
++    CL_CHECK(clSetKernelArg(k, 4, sizeof(cl_mem),   &extrad->data_device));
++    CL_CHECK(clSetKernelArg(k, 5, sizeof(cl_ulong), &offd));
++    CL_CHECK(clSetKernelArg(k, 6, sizeof(int),      &M));
++    CL_CHECK(clSetKernelArg(k, 7, sizeof(int),      &K));
++    CL_CHECK(clSetKernelArg(k, 8, sizeof(int),      &N));
++    const int nc = N == 1 ? 1 : 4;
++    size_t gw[] = {(size_t)M / 4, 2, (size_t)((N + nc - 1) / nc)}, lw[] = {64, 2, 1};
++    backend_ctx->enqueue_ndrange_kernel(k, 3, gw, lw, dst);
++}
++
+ static void ggml_cl_mul_mat(ggml_backend_t backend, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst) {
+     GGML_ASSERT(src0);
+     GGML_ASSERT(src0->extra);
+@@ -23792,6 +23964,11 @@
+ 
+     ggml_backend_opencl_context *backend_ctx = (ggml_backend_opencl_context *)backend->context;
+ 
++    if (src0t == GGML_TYPE_Q4_0 && ((ggml_tensor_extra_cl_q4_0 *) src0->extra)->planar) {
++        ggml_cl_mul_mat_q40_planar(backend_ctx, src0, src1, dst);
++        return;
++    }
++
+     // quant kv without FA
+     // used for non-contiguous src0 (the usual head-major permuted K view when n_head_kv>1)
+     // AND for the contiguous case that occurs when n_head_kv==1 (e.g. Gemma-4 E2B)
+@@ -28749,6 +28926,11 @@
+     }
+ 
+     cl_kernel kernel;
++    static const bool rows_on = []{
++        const char * e = getenv("GGML_OPENCL_CPY_ROWS");
++        return !(e && e[0] == '0');
++    }();
++    const int64_t nelem0 = ggml_nelements(src0);
+ 
+     switch (src0t) {
+         case GGML_TYPE_F32:
+@@ -28759,6 +28941,8 @@
+                 case GGML_TYPE_F32:
+                     kernel = (ne00 < 32 && backend_ctx->kernel_cpy_f32_f32_pack)
+                                        ? backend_ctx->kernel_cpy_f32_f32_pack
++                                       : (ne00 < 32 && backend_ctx->kernel_cpy_f32_f32_rows && rows_on && nelem0 < INT32_MAX)
++                                       ? backend_ctx->kernel_cpy_f32_f32_rows
+                                        : backend_ctx->kernel_cpy_f32_f32;
+                     break;
+                 default:
+@@ -28824,6 +29008,13 @@
+         size_t local_work_size[]  = {(size_t)lsz, 1, 1};
+ 
+         backend_ctx->enqueue_ndrange_kernel(kernel, 1, global_work_size, local_work_size, src1);
++    } else if (kernel == backend_ctx->kernel_cpy_f32_f32_rows) {
++        const int rpw   = MAX(1, 64 / ne00);
++        const int nrows = ne01*ne02*ne03;
++        size_t global_work_size[] = {(size_t)ne00, (size_t)((nrows + rpw - 1) / rpw) * rpw, 1};
++        size_t local_work_size[]  = {(size_t)ne00, (size_t)rpw, 1};
++
++        backend_ctx->enqueue_ndrange_kernel(kernel, 2, global_work_size, local_work_size, src1);
+     } else {
+         const int nth = MIN(64, ne00);
+ 
+@@ -29897,8 +30088,11 @@
+     // spw needs adjustment when S_v != 128
+     const int spw  = (tgpp == 0) ? 1 : 1;
+ 
+-    cl_kernel kernel = backend_ctx->kernel_gated_delta_net_f32[si][kda][tgpp];
++    const bool inplace = dst->op == GGML_OP_GATED_DELTA_NET_INPLACE;
++    cl_kernel kernel = inplace ? backend_ctx->kernel_gated_delta_net_inplace_f32[si][kda]
++                               : backend_ctx->kernel_gated_delta_net_f32[si][kda][tgpp];
+     GGML_ASSERT(kernel != nullptr);
++    GGML_ASSERT(!inplace || tgpp == 0);
+ 
+     const cl_uint s_off = S_v * H_v * n_tokens * n_seqs;
+ 
+@@ -30000,7 +30194,9 @@
+     GGML_ASSERT(((int)S_v % lanes_per_column) == 0);
+     GGML_ASSERT((sg_size % lanes_per_column) == 0);
+ 
+-    const int cols_per_wg = spw * (sg_size / lanes_per_column) * cpl;
++    int cpl_eff = cpl;
++    if (inplace) { lanes_per_column = ggml_cl_gdn_tg_lpc((int)S_v, lanes_per_column, sg_size); cpl_eff = ggml_cl_gdn_tg_cpl((int)S_v); }
++    const int cols_per_wg = spw * (sg_size / lanes_per_column) * cpl_eff;
+     GGML_ASSERT(cols_per_wg > 0);
+     GGML_ASSERT(((int)S_v % cols_per_wg) == 0);
+ 
+@@ -30313,6 +30509,7 @@
+             // (src0, src1, dst) func signature. Dispatch directly and return.
+             ggml_cl_ssm_scan(backend, tensor);
+             return true;
++        case GGML_OP_GATED_DELTA_NET_INPLACE:
+         case GGML_OP_GATED_DELTA_NET:
+             if (!any_on_device) {
+                 return false;
+--- a/ggml/src/ggml-opencl/kernels/cpy.cl
++++ b/ggml/src/ggml-opencl/kernels/cpy.cl
+@@ -313,3 +313,50 @@
+         }
+     }
+ }
++
++// nodellm: short-row strided copy (e.g. the 3-wide conv-state write-back) that also compiles on A6x.
++// dim 0 = element in row (local size == ne00), dim 1 = row (several rows per work group, padded).
++kernel void kernel_cpy_f32_f32_rows(
++        global float * src0,
++        ulong offset0,
++        global float * dst,
++        ulong offsetd,
++        int ne00,
++        int ne01,
++        int ne02,
++        int ne03,
++        ulong nb00,
++        ulong nb01,
++        ulong nb02,
++        ulong nb03,
++        int ne0,
++        int ne1,
++        int ne2,
++        int ne3,
++        ulong nb0,
++        ulong nb1,
++        ulong nb2,
++        ulong nb3
++) {
++    const int i00 = get_global_id(0);
++    const int row = get_global_id(1);
++    if (row >= ne01*ne02*ne03 || i00 >= ne00) {
++        return;
++    }
++    const int i01 = row % ne01;
++    const int t   = row / ne01;
++    const int i02 = t % ne02;
++    const int i03 = t / ne02;
++
++    const int n  = row*ne00 + i00;
++    const int i3 = n / (ne2*ne1*ne0);
++    int rm       = n - i3*ne2*ne1*ne0;
++    const int i2 = rm / (ne1*ne0);
++    rm          -= i2*ne1*ne0;
++    const int i1 = rm / ne0;
++    const int i0 = rm - i1*ne0;
++
++    global const float * src = (global const float *)((global char *) src0 + offset0 + i03*nb03 + i02*nb02 + i01*nb01 + i00*nb00);
++    global float * d = (global float *)((global char *) dst + offsetd + i3*nb3 + i2*nb2 + i1*nb1 + i0*nb0);
++    *d = *src;
++}
+--- a/ggml/src/ggml-opencl/kernels/gated_delta_net.cl
++++ b/ggml/src/ggml-opencl/kernels/gated_delta_net.cl
+@@ -69,8 +69,13 @@
+ #endif
+ }
+ 
++#if LANES_PER_COLUMN == SUBGROUP_SIZE
++// nodellm: one column per subgroup, hardware subgroup reduction (no local memory round trips)
++#define REDUCE_PARTIAL(partial, temp_ptr, lid) sub_group_reduce_add(partial)
++#else
+ #define REDUCE_PARTIAL(partial, temp_ptr, lid) \
+     ((LANES_PER_COLUMN == 1u) ? (partial) : reduce_add_shmem((partial), (temp_ptr), (lid)))
++#endif
+ 
+ // force compiler to optimize kernel for a specific fixed work-group size
+ __attribute__((reqd_work_group_size(WG_SIZE, 1, 1)))
+@@ -236,6 +241,20 @@
+         }
+     }
+ 
++#if defined(INPLACE) && INPLACE
++    // nodellm: GATED_DELTA_NET_INPLACE, the final state overwrites the source state rows read above
++    {
++        global float * data_state_out = (global float *)(state_buf + off_state);
++        #pragma unroll
++        for (uint cg = 0; cg < COLS_PER_LANE_GROUP; cg++) {
++            const uint col = sg_col_base + cg * LANE_GROUPS_PER_SG + lane_group;
++            #pragma unroll
++            for (uint r = 0; r < ROWS_PER_LANE; r++) {
++                data_state_out[state_base + col * S_V + r * LANES_PER_COLUMN + lane] = s_shard[cg][r];
++            }
++        }
++    }
++#else
+     if (K == 1u) {
+         #pragma unroll
+         for (uint cg = 0; cg < COLS_PER_LANE_GROUP; cg++) {
+@@ -246,4 +265,5 @@
+             }
+         }
+     }
++#endif
+ }
+--- a/ggml/src/ggml-opencl/kernels/q40_planar.cl
++++ b/ggml/src/ggml-opencl/kernels/q40_planar.cl
+@@ -0,0 +1,117 @@
++// nodellm: Q4_0 "planar" layout for Adreno A6x decode, int8 dot product (cl_qcom_dot_product8).
++// Weights: qs plane uint4[b*M + r] (ggml nibble order: low nibble = element j, high = j+16) read through an
++// RGBA32UI image1d_buffer, scales half[b*M + r]. Activations are quantized per 32-block like ggml's Q8_0:
++// yq = 32 signed bytes per block, ydi = (d, 8 * sum(q)). result = sum_b dw*dy*(dot(q, y) - 8*sum(y)).
++#pragma OPENCL EXTENSION cl_khr_fp16 : enable
++#pragma OPENCL EXTENSION cl_qcom_dot_product8 : enable
++#ifdef cl_qcom_reqd_sub_group_size
++#pragma OPENCL EXTENSION cl_qcom_reqd_sub_group_size : enable
++#define SG_HALF __attribute__((qcom_reqd_sub_group_size("half")))
++#else
++#define SG_HALF
++#endif
++#define PR 4   // rows per fiber (rows gid + j*M/PR); the host dispatch assumes PR = 4, PKS = 2
++#define PKS 2  // waves splitting K in a work group
++
++// one work item per (32-block, column); src rows have stride nb1 bytes
++kernel void kernel_q40p_quant_q8(global const char * src, ulong off, ulong nb1, int K,
++                                 global uint4 * yq, global float2 * ydi) {
++    const int b = get_global_id(0), col = get_global_id(1), nb = K / 32;
++    if (b >= nb) return;
++    global const float4 * x = (global const float4 *)(src + off + col * nb1) + b * 8;
++    float4 v[8];
++    float amax = 0.0f;
++    for (int i = 0; i < 8; i++) {
++        v[i] = x[i];
++        const float4 a = fabs(v[i]);
++        amax = fmax(amax, fmax(fmax(a.s0, a.s1), fmax(a.s2, a.s3)));
++    }
++    const float d = amax / 127.0f, id = d != 0.0f ? 1.0f / d : 0.0f;
++    uint w[8];
++    int s = 0;
++    for (int i = 0; i < 8; i++) {
++        const int4 q = convert_int4_rte(v[i] * id);
++        s += q.s0 + q.s1 + q.s2 + q.s3;
++        w[i] = (uint)(q.s0 & 0xFF) | ((uint)(q.s1 & 0xFF) << 8) | ((uint)(q.s2 & 0xFF) << 16) | ((uint)(q.s3 & 0xFF) << 24);
++    }
++    const int o = col * nb + b;
++    yq[o * 2]     = (uint4)(w[0], w[1], w[2], w[3]);
++    yq[o * 2 + 1] = (uint4)(w[4], w[5], w[6], w[7]);
++    ydi[o] = (float2)(d, 8.0f * (float)s);
++}
++
++inline int q40p_dot(uint4 q, uint4 ya, uint4 yb) {
++    const uint4 lo = q & 0x0F0F0F0Fu, hi = (q >> 4) & 0x0F0F0F0Fu;
++    int s = qcom_dot8_acc(ya.s0, lo.s0, 0);
++    s = qcom_dot8_acc(ya.s1, lo.s1, s); s = qcom_dot8_acc(ya.s2, lo.s2, s); s = qcom_dot8_acc(ya.s3, lo.s3, s);
++    s = qcom_dot8_acc(yb.s0, hi.s0, s); s = qcom_dot8_acc(yb.s1, hi.s1, s);
++    s = qcom_dot8_acc(yb.s2, hi.s2, s); s = qcom_dot8_acc(yb.s3, hi.s3, s);
++    return s;
++}
++
++// columns [col0, col0 + NC) per work group (dim 2); NC = 1 is the decode GEMV. M % 256 == 0.
++#define Q40P_KERNEL(NAME, NC) \
++SG_HALF __attribute__((reqd_work_group_size(64, PKS, 1))) \
++kernel void NAME(__read_only image1d_buffer_t wq, global const half * restrict wd, global const uint4 * restrict yq, \
++                 global const float2 * restrict ydi, global char * restrict dst, ulong offd, int M, int K, int N) { \
++    const int lid = get_local_id(0), w = get_local_id(1), gid = get_global_id(0), nb = K / 32; \
++    const int col0 = get_group_id(2) * NC; \
++    float acc[NC][PR]; \
++    _Pragma("unroll") for (int c = 0; c < NC; c++) _Pragma("unroll") for (int j = 0; j < PR; j++) acc[c][j] = 0.0f; \
++    for (int b = w; b < nb; b += PKS) { \
++        uint4 q[PR]; float dw[PR]; \
++        _Pragma("unroll") for (int j = 0; j < PR; j++) { \
++            const int idx = b * M + gid + j * (M / PR); \
++            q[j] = read_imageui(wq, idx); dw[j] = vload_half(idx, wd); \
++        } \
++        _Pragma("unroll") for (int c = 0; c < NC; c++) { \
++            const int yc = min(col0 + c, N - 1) * nb + b; \
++            const uint4 ya = yq[yc * 2], yb = yq[yc * 2 + 1]; \
++            const float2 di = ydi[yc]; \
++            _Pragma("unroll") for (int j = 0; j < PR; j++) \
++                acc[c][j] = mad(dw[j] * di.s0, (float)q40p_dot(q[j], ya, yb) - di.s1, acc[c][j]); \
++        } \
++    } \
++    local float red[PKS - 1][NC][PR * 64]; \
++    if (w > 0) _Pragma("unroll") for (int c = 0; c < NC; c++) _Pragma("unroll") for (int j = 0; j < PR; j++) red[w - 1][c][j * 64 + lid] = acc[c][j]; \
++    barrier(CLK_LOCAL_MEM_FENCE); \
++    if (w > 0) return; \
++    global float * out = (global float *)(dst + offd); \
++    _Pragma("unroll") for (int c = 0; c < NC; c++) { \
++        if (col0 + c >= N) break; \
++        _Pragma("unroll") for (int j = 0; j < PR; j++) { \
++            float v = acc[c][j]; \
++            _Pragma("unroll") for (int i = 0; i < PKS - 1; i++) v += red[i][c][j * 64 + lid]; \
++            out[(col0 + c) * M + gid + j * (M / PR)] = v; \
++        } \
++    } \
++}
++
++// decode GEMV (N == 1): weight loads interleaved with the dot products; this schedule measured 15 GB/s on the
++// head against 12 GB/s for the batched macro above with NC = 1.
++SG_HALF __attribute__((reqd_work_group_size(64, PKS, 1)))
++kernel void kernel_q40p_gemv(__read_only image1d_buffer_t wq, global const half * restrict wd, global const uint4 * restrict yq,
++                             global const float2 * restrict ydi, global char * restrict dst, ulong offd, int M, int K, int N) {
++    const int lid = get_local_id(0), w = get_local_id(1), gid = get_global_id(0), nb = K / 32, mr = M / PR;
++    float acc[PR];
++    _Pragma("unroll") for (int j = 0; j < PR; j++) acc[j] = 0.0f;
++    for (int b = w; b < nb; b += PKS) {
++        const uint4 ya = yq[b * 2], yb = yq[b * 2 + 1];
++        const float2 di = ydi[b];
++        _Pragma("unroll") for (int j = 0; j < PR; j++) {
++            const int idx = b * M + gid + j * mr;
++            acc[j] = mad(vload_half(idx, wd) * di.s0, (float)q40p_dot(read_imageui(wq, idx), ya, yb) - di.s1, acc[j]);
++        }
++    }
++    local float red[PKS - 1][PR * 64];
++    if (w > 0) _Pragma("unroll") for (int j = 0; j < PR; j++) red[w - 1][j * 64 + lid] = acc[j];
++    barrier(CLK_LOCAL_MEM_FENCE);
++    if (w > 0) return;
++    global float * out = (global float *)(dst + offd);
++    _Pragma("unroll") for (int j = 0; j < PR; j++) {
++        float v = acc[j];
++        _Pragma("unroll") for (int i = 0; i < PKS - 1; i++) v += red[i][j * 64 + lid];
++        out[gid + j * mr] = v;
++    }
++}
++Q40P_KERNEL(kernel_q40p_gemm4, 4)
+--- a/ggml/src/ggml-opencl/kernels/transpose.cl
++++ b/ggml/src/ggml-opencl/kernels/transpose.cl
+@@ -141,3 +141,16 @@
+     write_imageh(output, (i_2+2)*padded_rows+j, (half4)(temp0.s2, temp1.s2, temp2.s2, temp3.s2));
+     write_imageh(output, (i_2+3)*padded_rows+j, (half4)(temp0.s3, temp1.s3, temp2.s3, temp3.s3));
+ }
++
++// nodellm: transpose treating each element as 128-bit (one Q4_0 block of quants)
++kernel void kernel_transpose_128_buf(
++    global const uint4 * input,
++    global uint4 * output,
++    const int ldi,
++    const int ldo
++) {
++    const int x = get_global_id(0);
++    const int y = get_global_id(1);
++
++    output[x*ldo + y] = input[y*ldi + x];
++}
+--- a/src/models/delta-net-base.cpp
++++ b/src/models/delta-net-base.cpp
+@@ -566,10 +566,18 @@
+     // them in place; the keep path writes only snapshot slot 0 for a single token, the same rows
+     const bool inplace = n_seq_tokens == 1 && (keep || cparams.fused_gdn_ar) &&
+         s->view_src == ssm_states_all && s->view_offs == kv_head * state_row_size &&
+-        ssm_states_all->buffer && ggml_backend_buffer_is_host(ssm_states_all->buffer);
++        ssm_states_all->buffer;
+ 
+-    if (inplace) {
+-        ggml_tensor * scores = ggml_gated_delta_net_inplace(ctx0, q, k, v, g, b, s);
++    // host caches run the op on the CPU; a device cache needs a device that implements the op (nodellm: OpenCL)
++    ggml_tensor * scores = inplace ? ggml_gated_delta_net_inplace(ctx0, q, k, v, g, b, s) : nullptr;
++    if (scores && !ggml_backend_buffer_is_host(ssm_states_all->buffer)) {
++        ggml_backend_dev_t dev = ggml_backend_buft_get_device(ggml_backend_buffer_get_type(ssm_states_all->buffer));
++        if (!dev || !ggml_backend_dev_supports_op(dev, scores)) {
++            scores = nullptr;
++        }
++    }
++
++    if (scores) {
+ 
+         ggml_tensor * output = ggml_view_4d(ctx0, scores,
+             S_v, H_v, n_seq_tokens, n_seqs,

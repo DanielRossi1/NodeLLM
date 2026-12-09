@@ -9,6 +9,8 @@ mapfile -t storage_sources < <(find test-fixtures/android-model-storage-host -ty
 storage_sources+=(android/app/src/main/java/nodellm/android/AndroidModelRepository.kt)
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelStorage.kt)
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelSelection.kt)
+storage_sources+=(android/app/src/main/java/nodellm/android/FixedPromptCount.kt) # result type of the fixed-prompt stand-in
+storage_sources+=(android/app/src/main/java/nodellm/android/ModelAutomaticLimits.kt) # Automatic limits through LoadPlanner
 storage_sources+=(android/app/src/main/java/nodellm/android/DownloadMessages.kt) # used by ModelStorage.import
 storage_sources+=(android/app/src/main/java/nodellm/android/LoadRecoveryGate.kt) # used by ModelStorage.restore
 storage_sources+=(android/app/src/main/java/nodellm/android/NetworkStatus.kt) # used by AndroidModelRepository downloads
@@ -25,6 +27,8 @@ java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" 
   nodellm.android.ContextMatrixChecksKt "$run_dir/state"
 java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
   nodellm.android.AutomaticLoadChecksKt "$run_dir/automatic"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.ContextChoiceChecksKt "$run_dir/context-choice"
 java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
   nodellm.android.RememberedWakeChecksKt "$run_dir/wake"
 java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \

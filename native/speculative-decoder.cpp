@@ -1,6 +1,10 @@
 #include "speculative-decoder.hpp"
 #include "decode-meter.hpp"
 #include "llama-log.hpp"
+#include "sampling-direct.hpp"
+#include "speculative-accept.hpp"
+#include "speculative-draft.hpp"
+#include "speculative-limits.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -12,11 +16,7 @@ SpeculativeDecoder::SpeculativeDecoder(llama_context *context, StreamedWeights *
     : context_(context), weights_(weights), fed_(fed), config_(config), drafter_(drafter_for(context)) {
     const llama_model *model = llama_get_model(context);
     recurrent_ = llama_model_is_recurrent(model) || llama_model_is_hybrid(model);
-}
-
-SpeculativeDecoder::~SpeculativeDecoder() {
-    if (drafted_ > 0) record_native_log("speculative drafted=" + std::to_string(drafted_) + " accepted=" +
-                                     std::to_string(accepted_) + (drafter_ ? " source=mtp+suffix" : " source=suffix"));
+    enabled_ = llama_model_n_swa(model) == 0;  // a sliding-window cache cannot be cut back to an arbitrary position
 }
 
 namespace {
@@ -25,55 +25,64 @@ double since(std::chrono::steady_clock::time_point start) {
 }
 }  // namespace
 
-SpeculativeToken SpeculativeDecoder::next(llama_sampler *sampler, const llama_vocab *vocab, bool allow_draft) {
-    if (!ready_.empty()) {
+SpeculativeDecoder::~SpeculativeDecoder() {
+    if (stats_.batches > 0 || stats_.empty_drafts > 0)
+        record_native_log("speculative drafted=" + std::to_string(drafted_) + " accepted=" + std::to_string(accepted_) +
+                          (drafter_ ? " source=mtp+suffix " : " source=suffix ") + stats_.summary());
+}
+
+void SpeculativeDecoder::observe_plain_decode(double ms) { plain_ms_ = plain_ms_ > 0 ? 0.9 * plain_ms_ + 0.1 * ms : ms; }
+
+void SpeculativeDecoder::decode_plain(llama_token token) {
+    const auto start = std::chrono::steady_clock::now();
+    if (decode_metered(context_, weights_, llama_batch_get_one(&token, 1)) != 0) throw std::runtime_error("Token decode failed");
+    observe_plain_decode(since(start));  // only this pure one-token decode feeds the plain-step estimate
+    fed_.push_back(token);
+}
+
+SpeculativeToken SpeculativeDecoder::next(llama_sampler *sampler, const llama_vocab *vocab, bool allow_draft, int remaining) {
+    if (!ready_.empty()) {  // accepted and fed: always handed out before anything new is decided
         const llama_token token = ready_.front();
         ready_.pop_front();
         return {token, true};
     }
-    if (has_pending_) {
-        has_pending_ = false;
-        return {pending_, false};
-    }
-    const llama_token first = llama_sampler_sample(sampler, context_, -1);
-    if (!allow_draft || llama_vocab_is_eog(vocab, first)) return {first, false};
+    llama_token first = pending_;
+    if (has_pending_) has_pending_ = false;  // already drawn and accepted by the sampler: never resampled
+    else first = sample_token(sampler, context_, -1);
+    if (!enabled_ || !allow_draft || remaining < 2 || llama_vocab_is_eog(vocab, first)) return {first, false};
+    const llama_pos position = llama_memory_seq_pos_max(llama_get_memory(context_), 0) + 1;
+    const int free = context_free(llama_n_ctx(context_), llama_n_ctx_seq(context_), position);
+    if (position != static_cast<llama_pos>(fed_.size()) || free < 2) return {first, false};
+    const int cap = draft_cap(config_.max_draft, remaining, free, static_cast<int>(llama_n_batch(context_)),
+                              static_cast<int>(llama_n_ubatch(context_)));
+    if (cap < 1) return {first, false};
     const auto drafting = std::chrono::steady_clock::now();
-    if (plain_open_) {  // the gap since the last plain token was returned is the caller's single-token decode
-        const double gap = std::chrono::duration<double, std::milli>(drafting - plain_since_).count();
-        plain_ms_ = plain_ms_ > 0 ? 0.9 * plain_ms_ + 0.1 * gap : gap;
-        plain_open_ = false;
-    }
     if (!selector_) {
         DraftSelectorConfig selection;
         selection.max_draft = config_.max_draft;
+        selection.reserve_tokens = fed_.size() + static_cast<size_t>(std::min(remaining, 1 << 20)) + 2;
         selection.batch_cost = BatchCostModel::parse(getenv("NODELLM_BATCH_COST"));  // device curve override, see draft-policy.hpp
         selector_ = std::make_unique<DraftSelector>(history_, drafter_, selection);
     }
-    auto draft = selector_->propose(fed_, first);
+    auto draft = speculative_draft(sampler, vocab, *selector_, fed_, first, cap);
     stats_.draft_ms += since(drafting);
     if (draft.empty()) ++stats_.empty_drafts;
     const auto verifying = std::chrono::steady_clock::now();
-    if (draft.empty() || !verify_batch(first, draft)) {
-        plain_since_ = std::chrono::steady_clock::now();
-        plain_open_ = true;
-        return {first, false};
-    }
+    if (draft.empty() || !verify_batch(first, draft)) return {first, false};
     const double verify_ms = since(verifying);
     stats_.verify_ms += verify_ms;
     if (plain_ms_ > 0) selector_->observe_verify(static_cast<int>(draft.size()) + 1, verify_ms, plain_ms_);
     ++stats_.batches;
     // The batch row i holds the distribution after token i: keep draft[i] only if the sampler draws exactly it.
     const size_t base = fed_.size() - draft.size() - 1;
-    size_t kept = 0;
-    for (; kept < draft.size(); ++kept) {
-        const llama_token drawn = llama_sampler_sample(sampler, context_, static_cast<int32_t>(kept));
-        if (drawn != draft[kept] || llama_vocab_is_eog(vocab, drawn)) {
-            pending_ = drawn;
-            break;
-        }
+    const AcceptOutcome outcome = accept_draft(sampler, context_, vocab, draft, accept_rule_);
+    const size_t kept = outcome.kept;
+    stats_.relaxed_accepts += static_cast<int>(outcome.relaxed);
+    if (outcome.pending) { pending_ = outcome.token; has_pending_ = true; }
+    if (kept == draft.size() && bonus_wanted(remaining, draft.size())) {
+        pending_ = sample_token(sampler, context_, static_cast<int32_t>(kept));
+        has_pending_ = true;
     }
-    if (kept == draft.size()) pending_ = llama_sampler_sample(sampler, context_, static_cast<int32_t>(kept));
-    has_pending_ = true;
     drafted_ += static_cast<int>(draft.size());
     accepted_ += static_cast<int>(kept);
     ++stats_.accepted_histogram[std::min<size_t>(kept, 32)];

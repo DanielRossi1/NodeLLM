@@ -4,6 +4,8 @@
 # (llamafile) and the x86 tiled K-quant matmul only above 64 rows, flash attention without split-KV / tiling up to
 # 64 queries. SM-A528B, Qwen3.5-2B Q4_K_M: logits of widths 1..32 bit-identical to single-token decode (31 of 32
 # widths differed before). The two-pass head keeps its own row cap: set LLAMA_TWO_PASS_MAX_ROWS >= the verify width.
+# x10 p-kernels: the row limit is a runtime value (ggml_cpu_set_invariant_rows, env NODELLM_BATCH_MODE=fast): 64 =
+# INVARIANT (exact, default), 0 = FAST (opt-in: tinyBLAS, split-KV flash attention, integer K-quant accumulation).
 --- a/ggml/src/ggml-cpu/arch/arm/repack.cpp
 +++ b/ggml/src/ggml-cpu/arch/arm/repack.cpp
 @@ -4842,8 +4842,13 @@
@@ -98,14 +100,17 @@
  
 --- a/ggml/src/ggml-cpu/ggml-cpu-impl.h
 +++ b/ggml/src/ggml-cpu/ggml-cpu-impl.h
-@@ -1,5 +1,12 @@
+@@ -1,5 +1,15 @@
  #pragma once
  
 +// NodeLLM batch invariance: ops whose result for a row could depend on how many rows share the op (tinyBLAS
 +// thresholds, flash attention split-KV / tiling) keep the single-row arithmetic for batches up to this many rows,
 +// so a token's logits are bit-identical whether it is decoded alone or inside a speculative verification batch.
++// Runtime value (ggml_cpu_set_invariant_rows, env NODELLM_BATCH_MODE): 64 = INVARIANT (exact, default), 0 = FAST
++// (opt-in: tinyBLAS / split-KV flash attention / integer accumulation of the K-quant tiles for every batch size).
 +#ifndef GGML_CPU_INVARIANT_ROWS
-+#define GGML_CPU_INVARIANT_ROWS 64
++#include "ggml-cpu.h"
++#define GGML_CPU_INVARIANT_ROWS ggml_cpu_get_invariant_rows()
 +#endif
 +
  // GGML CPU internal header
@@ -135,3 +140,43 @@
                                 (q->type == GGML_TYPE_F32 &&
                                  kv_is_f32_or_f16 &&
                                  k->type == v->type &&
+--- a/ggml/include/ggml-cpu.h
++++ b/ggml/include/ggml-cpu.h
+@@ -92,6 +92,11 @@
+     GGML_BACKEND_API int ggml_cpu_has_avx512_bf16(void);
+     GGML_BACKEND_API int ggml_cpu_has_amx_int8   (void);
+     // ARM
++    // NodeLLM batch mode: batches of up to this many rows use the exact single-row arithmetic (INVARIANT, default 64);
++    // 0 selects FAST (opt-in: faster kernels whose rounding depends on the batch size). Env NODELLM_BATCH_MODE=fast|invariant.
++    GGML_BACKEND_API void ggml_cpu_set_invariant_rows(int rows);
++    GGML_BACKEND_API int  ggml_cpu_get_invariant_rows(void);
++
+     GGML_BACKEND_API int ggml_cpu_has_neon       (void);
+     GGML_BACKEND_API int ggml_cpu_has_arm_fma    (void);
+     GGML_BACKEND_API int ggml_cpu_has_fp16_va    (void);
+--- a/ggml/src/ggml-cpu/ggml-cpu.c
++++ b/ggml/src/ggml-cpu/ggml-cpu.c
+@@ -3859,6 +3859,23 @@
+ #endif
+ }
+ 
++// NodeLLM batch mode (see ggml-cpu.h): -1 = not read yet. Plain relaxed atomics, read once per op.
++static int g_invariant_rows = -1;
++
++void ggml_cpu_set_invariant_rows(int rows) {
++    __atomic_store_n(&g_invariant_rows, rows < 0 ? 0 : rows, __ATOMIC_RELAXED);
++}
++
++int ggml_cpu_get_invariant_rows(void) {
++    int rows = __atomic_load_n(&g_invariant_rows, __ATOMIC_RELAXED);
++    if (rows < 0) {
++        const char * mode = getenv("NODELLM_BATCH_MODE");
++        rows = mode && strcmp(mode, "fast") == 0 ? 0 : 64;
++        __atomic_store_n(&g_invariant_rows, rows, __ATOMIC_RELAXED);
++    }
++    return rows;
++}
++
+ int ggml_cpu_has_neon(void) {
+ #if defined(__ARM_ARCH) && defined(__ARM_NEON)
+     return 1;

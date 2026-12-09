@@ -7,4 +7,6 @@ object NativeTuningJni {
     external fun nativeBench(handle: Long, promptTokens: Int, decodeTokens: Int): DoubleArray?
     /** Asks a running measurement to stop at its next token. Safe to call from any thread without the backend lock. */
     external fun nativeRequestBenchYield(requested: Boolean)
+    /** Milliseconds of each repetition of a [rows]-token verification batch (after a fixed prefix); null when yielded. */
+    external fun nativeVerifyBench(handle: Long, rows: Int, reps: Int): DoubleArray?
 }

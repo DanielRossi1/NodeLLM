@@ -19,7 +19,7 @@ fun main() {
     val rejected = listOf("\"presence_penalty\":2.5", "\"frequency_penalty\":-3", "\"presence_penalty\":\"1\"",
         "\"dry_multiplier\":5.5", "\"dry_multiplier\":-0.1", "\"dry_base\":0.5", "\"dry_base\":4.5",
         "\"dry_allowed_length\":0", "\"dry_allowed_length\":21", "\"dry_allowed_length\":4294967297",
-        "\"dry_penalty_last_n\":-2", "\"dry_penalty_last_n\":32769",
+        "\"dry_penalty_last_n\":-2", "\"dry_penalty_last_n\":1048577",
         "\"dry_sequence_breakers\":[\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\"]",
         "\"dry_sequence_breakers\":[\"\"]", "\"dry_sequence_breakers\":[\"12345678901234567\"]",
         "\"dry_sequence_breakers\":[\"a\\u0000b\"]", "\"dry_sequence_breakers\":\"\\n\"", "\"dry_sequence_breakers\":[1]")

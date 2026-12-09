@@ -67,7 +67,10 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
         if (!schema.accepts(call.arguments)) {
             ToolCallDiagnostics.argumentsRejected(call.name, call.arguments, "arguments do not match the tool schema")
             val message = ArgumentCorrection.message(schema, call, ToolCallInstructions.correctionExample(run.protocol, call.name, run.schemas))
-            requireRun(run.argumentCorrections == 0) { "Required tool arguments are still missing; no tool was executed." }
+            // Missing fields get one correction; a value of the wrong type gets the same budget as any refused argument.
+            val mistyped = ArgumentCorrection.missing(schema, call).isEmpty()
+            requireRun(run.argumentCorrections < if (mistyped) ConversationRun.MAX_ARGUMENT_CORRECTIONS else 1) {
+                if (mistyped) "The model kept sending invalid tool arguments; no tool was executed." else "Required tool arguments are still missing; no tool was executed." }
             update {
                 argumentCorrections++; ConversationNoProgress.idle(this)
                 transcript += ChatMessage("tool", message, call.id, call.name)
@@ -95,7 +98,7 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
         val arguments = ToolArgumentAliases.normalize(call.name, (if (codeRun) call.arguments - "project" else call.arguments) + projectFile +
             tools.bound(call.name).associateWith { key -> run.bindings[key] ?: throw ToolDenied() })
         val mode = DestructiveCalls.approvalMode(call, run.progress.createdInRun, run.request.parameters.approvalMode)
-        val admitted = try { tools.submit(run.identity, call.name, arguments, mode, FetchProvenance.trusted(run.typedUrls, run.transcript)) } catch (error: IllegalArgumentException) {
+        val admitted = try { tools.submit(run.identity, call.name, arguments, mode, FetchProvenance.trusted(run.typedUrls, run.transcript), run.selectedSkills) } catch (error: IllegalArgumentException) {
             if (error is UsageLimit || error is ContextBudgetExceeded) throw error
             // Regression: documents.read with id "1" ended the whole run with "Invalid UUID string: 1".
             requireRun(run.argumentCorrections < ConversationRun.MAX_ARGUMENT_CORRECTIONS) { "The model kept sending invalid tool arguments; no tool was executed." }
@@ -113,9 +116,10 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
         val execution = awaitToolExecution(tools, run, id, update, ::checkActive)
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(execution.output.toByteArray()).contentToString()
         val repeats = (run.results[digest] ?: 0) + 1; run.results[digest] = repeats
+        val limit = ToolTruncation.budget(run.contextWindow)
         val modelResult = ModelJson.write(mapOf("tool" to call.name, "callId" to call.id,
-            "failed" to execution.failed, "output" to execution.forModel(), "sources" to execution.sources,
-            "truncated" to ((execution.modelOutput ?: execution.output).length > ToolText.MODEL_CHARACTERS), "contentTrusted" to false) +
+            "failed" to execution.failed, "output" to RepeatedResults.annotate(call.name, execution.forModel(call.name, limit), repeats), "sources" to execution.sources,
+            "truncated" to ((execution.modelOutput ?: execution.output).length > limit), "contentTrusted" to false) +
             (if (call.name == UserQuestion.NAME && !execution.failed) mapOf("context" to UserQuestion.INPUT_CONTEXT) else emptyMap()) +
             (if (notes.isEmpty()) emptyMap() else mapOf("notes" to notes)))
         currentTool = null

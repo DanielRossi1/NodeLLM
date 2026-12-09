@@ -22,7 +22,7 @@ assert.deepEqual(root.children.map(row=>row.dataset.libraryModel),['active','oth
 assert.deepEqual(library.models.map(row=>row.id),['other','active'],'Rendering cannot reorder saved library data');
 const [loaded,other]=root.children,details=other.children.find(node=>node.tagName==='details'),summary=details.children[0];
 assert.equal(summary.children[0].textContent,a.displayName,'Names stay literal');
-assert.equal(details.open,false);assert.equal(loaded.children.filter(node=>node.tagName==='button').length,0);
+assert.equal(details.open,false);assert.deepEqual(loaded.children.filter(node=>node.tagName==='button').map(node=>node.textContent),['Reload'],'The loaded row offers Reload, not Load');
 const load=other.children.find(node=>node.tagName==='button');assert.equal(load.textContent,'Load');
 assert(!descendants(summary).includes(load),'Load is outside the expansion target');
 assert.equal(requests.length,0,'Rendering never loads or downloads a model');
@@ -31,7 +31,7 @@ const remove=descendants(other).find(node=>node.textContent==='Delete model');
 await remove.onclick();assert.equal(requests.length,1,'Deleting requires confirmation');
 confirmed=true;await remove.onclick();assert.deepEqual(requests[1],['/api/admin/models/other',{},'DELETE']);
 assert(descendants(details).includes(remove),'Deletion stays inside the expanded model');
-render(root,library,{...options,working:true});assert(descendants(root).filter(n=>n.tagName==='button').every(n=>n.disabled));
+render(root,library,{...options,working:true});assert(descendants(root).filter(n=>n.tagName==='button'&&!String(n.className).startsWith('model-context')).every(n=>n.disabled));
 render(root,{models:[],active:null},options);assert.equal(root.children[0].textContent,'No models in the library.');
 const selectedDetails={open:false},selectedPreset={open:false},focused={focus(){this.focused=true;},scrollIntoView(){this.scrolled=true;}};
 const selected={dataset:{libraryModel:'registry-id'},querySelector:selector=>({'.model-library-details':selectedDetails,'.model-preset':selectedPreset,'.model-preset>summary':focused})[selector]};
@@ -69,3 +69,30 @@ confirmed=false;await cleanButton.onclick();assert.equal(sent.length,0,'no reque
 confirmed=true;await cleanButton.onclick();assert.deepEqual(sent[0],['/api/admin/models/orphans/delete',{names:['model-x.gguf.new']}]);
 render(orphanList,library,options);assert(!orphanList.children.some(row=>row.className==='model-library-row model-orphans'),'no row without orphans');
 console.log('Model library checks passed: summary/load separation, active first, literal names, lazy preset, confirmed deletion, busy and empty states, edits and focus kept across re-render, orphan cleanup');
+// Context slider beside Load: its choice is sent with Load, an impossible window disables Load, and a loaded row shows measured numbers.
+{
+  const MIB=2**20,make=(context,placement,reason=null)=>({context,placement,residentWeightsBytes:MIB,streamedWeightsBytes:0,kvBytes:MIB,marginBytes:MIB,budgetBytes:MIB,maximumTokens:context/2,reason});
+  const choice={minimum:2048,maximum:8192,default:2048,minimumReason:'reason',maximumReason:'max',kvFormat:'F16',savedManual:false,rows:[make(2048,'RAM'),make(4096,'RAM'),make(8192,'IMPOSSIBLE','No fit')]};
+  const sent=[],list=new Element('div'),lib={active:null,models:[{...a,id:'sl'}]};
+  const sliderOptions={...options,send:(...args)=>sent.push(args),client:async path=>{if(path.endsWith('/context-choice'))return choice;throw Error('preset');}};
+  render(list,lib,sliderOptions);await new Promise(r=>setTimeout(r,0));
+  const card=list.children[0],range=descendants(card).find(n=>n.tagName==='input'),button=card.children.find(n=>n.tagName==='button');
+  assert(range,'Slider sits in the row');assert.equal(range.max,2);
+  const line=descendants(card).find(n=>n.className==='model-context-line'),panel=descendants(card).find(n=>n.className==='model-context-panel');
+  assert.equal(line.textContent,'Context 2K · All in RAM','Collapsed: one compact line');assert.equal(panel.hidden,true,'The slider panel starts closed');
+  await button.onclick();assert.deepEqual(sent[0],['/api/admin/models/sl/load'],'Untouched Automatic sends no context');
+  range.value=1;range.listeners.input();await button.onclick();assert.deepEqual(sent[1],['/api/admin/models/sl/load',{contextSize:4096}]);
+  range.value=2;range.listeners.input();assert.equal(button.disabled,true,'Impossible window disables Load');await button.onclick();assert.equal(sent.length,2,'Nothing is sent for an impossible window');
+  const shown=new Element('div');render(shown,{active:'sl',models:[{...a,id:'sl'}],engineMemory:{contextSize:4096,weightsBufferBytes:MIB,kvBufferBytes:MIB},weightLoad:{loadMode:'RESIDENT'}},sliderOptions);
+  assert(descendants(shown).some(n=>String(n.textContent).startsWith('Measured after load: 4,096 tokens')),'Loaded row shows measured numbers');
+  // The loaded row has the same compact line and slider; its button is Reload and applies the chosen window; the measured line stays.
+  const loadedChoice={...choice,loaded:true,loadedContext:4096,rows:[make(2048,'RAM'),make(4096,'STREAMED'),make(8192,'RAM')]};
+  const reloads=[],loadedRow=new Element('div');
+  render(loadedRow,{active:'sl',models:[{...a,id:'sl'}],engineMemory:{contextSize:4096}},{...sliderOptions,send:(...args)=>reloads.push(args),client:async()=>loadedChoice});await new Promise(r=>setTimeout(r,0));
+  const reloadCard=loadedRow.children[0],reload=reloadCard.children.find(n=>n.tagName==='button'),reloadRange=descendants(reloadCard).find(n=>n.tagName==='input');
+  assert.equal(reload.textContent,'Reload');assert.equal(reloadRange.value,1,'A loaded model starts at the window in use');
+  assert.equal(descendants(reloadCard).find(n=>n.className==='model-context-line').textContent,'Context 4K · Streaming — slower');
+  await reload.onclick();assert.deepEqual(reloads[0],['/api/admin/models/sl/load'],'Reload without a change keeps the preset');
+  reloadRange.value=2;reloadRange.listeners.input();await reload.onclick();assert.deepEqual(reloads[1],['/api/admin/models/sl/load',{contextSize:8192}],'Reload applies the new context');
+  console.log('Model library slider checks passed: choice sent with Load, impossible window disables Load, measured line, Reload on the loaded row');
+}

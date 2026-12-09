@@ -13,9 +13,12 @@ class TuningRunner(private val engine: JobEngine, private val identity: Identity
     /**
      * One measurement through the queue; a stored result is written only when the tuner completed and [loadedKey] still names
      * the model the measurement started with. Otherwise the result is discarded with [TuningGate.MODEL_CHANGED].
+     * [verify] runs first inside the control task, under the queue's exclusivity: it throws when the engine instance changed
+     * while the job waited (a reload can reuse the handle address), so no thread count or benchmark touches a new engine.
      */
-    fun attempt(key: String, decode: Int, batch: Int, weightBytes: Long, loadedKey: () -> String? = { key }): TuningOutcome =
+    fun attempt(key: String, decode: Int, batch: Int, weightBytes: Long, loadedKey: () -> String? = { key }, verify: () -> Unit = {}): TuningOutcome =
         engine.control(identity, Endpoints.CHAT, TIMEOUT_MILLIS) { backend ->
+            if (runCatching(verify).isFailure) return@control TuningOutcome(TuningState.KEPT, decode, batch, emptyList(), TuningGate.MODEL_CHANGED)
             val outcome = AutoTuner(hostOf(backend), topology, decode, batch, yielding = engine::waiting, weightBytes = weightBytes).run()
             when {
                 outcome.state != TuningState.TUNED -> outcome
@@ -28,10 +31,10 @@ class TuningRunner(private val engine: JobEngine, private val identity: Identity
         }
 
     /** Waits for an idle queue, then measures. A yield (work arrived meanwhile) retries after [RETRY_MILLIS], at most [attempts] times. */
-    fun untilIdle(key: String, decode: Int, batch: Int, weightBytes: Long, attempts: Int = MAX_ATTEMPTS, loadedKey: () -> String? = { key }): TuningOutcome {
+    fun untilIdle(key: String, decode: Int, batch: Int, weightBytes: Long, attempts: Int = MAX_ATTEMPTS, loadedKey: () -> String? = { key }, verify: () -> Unit = {}): TuningOutcome {
         repeat(attempts) { index ->
             while (!engine.idle()) pause(IDLE_POLL_MILLIS)
-            val outcome = attempt(key, decode, batch, weightBytes, loadedKey)
+            val outcome = attempt(key, decode, batch, weightBytes, loadedKey, verify)
             if (outcome.stopReason != YIELDED) return outcome
             if (index + 1 < attempts) pause(RETRY_MILLIS)
         }

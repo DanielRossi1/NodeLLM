@@ -26,8 +26,8 @@ object SlotAdmission {
 
 /**
  * Plan of the parallel lanes for one load: how many client requests decode together and how many tokens each holds.
- * The master lane keeps the whole loaded context; every client lane adds [slotContext] KV cells, so the extra KV is
- * bounded by [EXTRA_KV_FRACTION] of the RAM left after the weights and the master lane, and by [MAXIMUM_SLOT_CONTEXT] per lane.
+ * The master lane keeps the whole loaded context; every client lane adds [slotContext] KV cells, and so does the shared
+ * pinned prefix lane (clients + 1 lanes in all), so the extra KV is bounded by [EXTRA_KV_FRACTION] of the RAM left after the weights and the master lane, and by [MAXIMUM_SLOT_CONTEXT] per lane.
  */
 data class ParallelPlan(val clients: Int, val slotContext: Int, val extraKvBytes: Long, val reason: String? = null) {
     val enabled: Boolean get() = clients > 1
@@ -53,7 +53,8 @@ object ParallelSlots {
             var lane = context
             while (true) {
                 val bytes = kvBytes(lane) ?: return ParallelPlan(1, 0, 0, "The KV size of this model is unknown, so parallel requests stay off.")
-                if (clients * bytes <= budget) return ParallelPlan(clients, lane, clients * bytes,
+                val lanes = clients + 1 // the clients and the shared pinned prefix (native/batch-prefix.hpp)
+                if (lanes * bytes <= budget) return ParallelPlan(clients, lane, lanes * bytes,
                     if (clients < requested || lane < context) "Reduced to $clients lanes of $lane tokens to fit the free RAM." else null)
                 if (lane / 2 < minOf(MINIMUM_SLOT_CONTEXT, context)) break
                 lane /= 2

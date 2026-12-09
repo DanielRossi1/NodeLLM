@@ -36,6 +36,10 @@ internal class RunProgress {
     var idle = 0
     /** Turns in a row that ended by repeating themselves; a second one fails the run. See [ConversationRepetition]. */
     var repetitions = 0
+    /** Plan-without-action re-prompts of this run (one per user turn, see [PlanAnnouncement]). */
+    var planReprompts = 0
+    /** Warning that tool calls run with a KV cache below F16 (see [KvPrecisionNote]); null when none applies. */
+    var kvNote: String? = null
     /** Work only: the last successful result of each identical code run, with [lastChange] when it ran. */
     val codeResults = mutableMapOf<String, Pair<Int, String>>()
 

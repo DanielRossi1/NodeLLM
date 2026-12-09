@@ -16,6 +16,7 @@ struct StreamingLoad {
     std::unique_ptr<StreamedWeights> weights;
     LoadMode mode = LoadMode::PlainMmap;
     uint64_t budget_bytes = 0;
+    bool populate = false; // PLAIN_MMAP of a dense model that fits the page cache: read the mapping ahead at load
     std::string decision; // load_decision_line of this load, logged by the bridge
 };
 
@@ -23,6 +24,6 @@ struct StreamingLoad {
  * Opens streamed weights for `path` within MemAvailable minus the margin and minus `reserve_bytes` (KV cache and compute).
  * A null `weights` with PlainMmap means the whole model fits the budget; throws when the fixed tensors and the ring do not fit.
  */
-StreamingLoad open_streamed_weights(const std::string &path, uint64_t margin_bytes, uint64_t reserve_bytes);
+StreamingLoad open_streamed_weights(const std::string &path, uint64_t margin_bytes, uint64_t reserve_bytes, int placement = 0);
 /** llama.cpp scheduler callback: block markers only (native/streaming-callback.cpp). */
 bool streaming_eval_callback(struct ggml_tensor *tensor, bool ask, void *user_data);

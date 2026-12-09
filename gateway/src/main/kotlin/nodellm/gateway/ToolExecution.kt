@@ -9,6 +9,8 @@ data class ToolExecution(val output: String, val failed: Boolean = false,
                          val modelOutput: String? = null) {
     /** The text placed in the model-facing tool message: the compact form when there is one, always within the result limit. */
     fun forModel(): String = ToolText.headAndTail(modelOutput ?: output)
+    /** The model-facing text within [limit] characters, cut or re-paged for [tool] (see [ToolTruncation]). */
+    fun forModel(tool: String, limit: Int): String = ToolTruncation.modelText(tool, modelOutput ?: output, limit)
 }
 data class ToolDefinition(val id: String, val label: String, val ready: Boolean, val reason: String)
 interface ToolExecutor {

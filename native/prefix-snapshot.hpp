@@ -23,6 +23,13 @@ inline std::string prefix_save_line(size_t tokens, size_t bytes, bool in_ram, bo
     return text;
 }
 
+/** Save line of the mapped disk tier: no RAM copy is made, the page cache holds the file reclaimably. */
+inline std::string prefix_save_line_mapped(size_t tokens, size_t bytes) {
+    char text[200];
+    std::snprintf(text, sizeof text, "Prefix snapshot saved: tokens=%zu bytes=%zu disk=mapped ram=page-cache", tokens, bytes);
+    return text;
+}
+
 struct PrefixSnapshot {
     std::string key;             // owner, KV format, context and batch: a snapshot never leaves its key
     std::vector<int32_t> tokens; // exact prefix the state was produced from

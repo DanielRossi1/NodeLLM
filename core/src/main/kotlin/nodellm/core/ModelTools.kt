@@ -4,16 +4,25 @@ package nodellm.core
 /** Tool schemas in one request; the native renderer enforces the same value (kMaximumTools in native/prompt-template.cpp). */
 const val MAXIMUM_TOOLS_PER_REQUEST = 24
 
+/**
+ * A tool schema. Arguments are strings, optionally typed by [types] (default: text). [accepts] judges the values as given;
+ * the gateway coerces spellings such as "yes" or "3" to the canonical text first, so a typed value is never guessed here.
+ */
 data class ModelTool(val name: String, val description: String, val argument: String, val argumentDescription: String,
-                     val more: List<Pair<String, String>> = emptyList(), val optional: Set<String> = emptySet()) {
+                     val more: List<Pair<String, String>> = emptyList(), val optional: Set<String> = emptySet(),
+                     val types: Map<String, ArgumentType> = emptyMap()) {
     /** String arguments: [argument] first, then [more]. */
     val arguments: List<Pair<String, String>> get() = listOf(argument to argumentDescription) + more
+    /** The type of [key]; text when the schema names none. */
+    fun typeOf(key: String): ArgumentType = types[key] ?: ArgumentType.Text
     fun accepts(values: Map<String,String>): Boolean = values.keys.all { key -> arguments.any { it.first==key } } &&
-        values.keys.containsAll(arguments.map { it.first }.toSet()-optional)
+        values.keys.containsAll(arguments.map { it.first }.toSet()-optional) &&
+        values.all { (key, value) -> typeOf(key).coerce(value) != null }
     init {
         require(name.matches(Regex("[a-z][a-z0-9_.]{0,63}")) && arguments.size <= 4 && arguments.map { it.first }.distinct().size == arguments.size)
         require(optional.all { key -> arguments.any { it.first==key } })
         require(arguments.all { it.first.matches(Regex("[a-z][a-z0-9_]{0,63}")) })
+        require(types.keys.all { key -> arguments.any { it.first==key } }) { "Typed argument is not in the schema: $name" }
     }
 }
 

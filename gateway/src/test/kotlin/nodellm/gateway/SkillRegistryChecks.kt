@@ -54,7 +54,7 @@ fun main() {
             }
             override fun close() = Unit
         }, keys::active)
-        val gateway = Gateway(keys, jobs, workspace = UserWorkspace(), skillContext = { listOf(master.context(), packaged.index(Identity("reader","native",Role.USER,Scopes.user))).filter { it.isNotBlank() }.joinToString("\n\n") }, limiter = RequestRateLimiter.unlimited())
+        val gateway = Gateway(keys, jobs, workspace = UserWorkspace(), skillContext = { _, _ -> listOf(master.context(), packaged.index(Identity("reader","native",Role.USER,Scopes.user))).filter { it.isNotBlank() }.joinToString("\n\n") }, limiter = RequestRateLimiter.unlimited())
         try {
             val chat = gateway.dispatch("POST", "/v1/chat/completions", "Bearer ${key.secret}", "application/json", """{"model":"fixture","messages":[{"role":"user","content":"hi"}]}""".toByteArray())
             check(chat.status == 200 && "- charts:" in prompt) { "chat completions answer with packaged skills: ${chat.status} ${chat.body.take(120)}" }

@@ -104,8 +104,11 @@ interface InferenceBackend : AutoCloseable {
 
 private fun tokenizerUnavailable(): Nothing = throw UnsupportedOperationException("Tokenization is unavailable on this runtime.")
 
-/** Ordinals match the native engine codes. REPETITION: stopped because the answer repeated the same lines. */
-enum class FinishReason { STOP, LENGTH, CANCELLED, REPETITION }
+/**
+ * Ordinals match the native engine codes. REPETITION: stopped because the answer repeated the same lines.
+ * LOW_MEMORY: the KV cache could not grow without risking the low-memory killer (native/kv-growth-guard.hpp); the text so far is kept.
+ */
+enum class FinishReason { STOP, LENGTH, CANCELLED, REPETITION, LOW_MEMORY }
 /** [promptFallback]: the native renderer neutralized control markers of user or tool text (diagnostic, see native). */
 data class GenerationOutcome(val reason: FinishReason, val promptTokens: Int? = null,
                              val completionTokens: Int? = null, val contextWindow: ContextWindow? = null,

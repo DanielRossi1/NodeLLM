@@ -24,9 +24,11 @@ struct SlotRequest {
     int reasoning_budget = 0;        // 0: no budget and no repetition guard, as in the single path
     std::string owner;               // master lane only: kept for this owner's next request after a normal finish
     bool master = false;
+    size_t prefix_boundary = 0;      // tokens of the stable system prefix (0: none); pinned for other lanes, see batch-prefix.hpp
 };
 
-/** Same codes as GenerationStats: reason 0 stop, 1 output limit, 2 cancelled, 3 repetition. */
+/** Same codes as GenerationStats: reason 0 stop, 1 output limit, 2 cancelled, 3 repetition. reused_tokens counts the kept
+ *  master sequence and the pinned prefix adopted from the shared lane. */
 struct SlotResult {
     int prompt_tokens = 0, completion_tokens = 0, reason = 2, reused_tokens = 0;
     int prefill_ms = 0, decode_ms = 0, reasoning_tokens = 0, seq = -1;

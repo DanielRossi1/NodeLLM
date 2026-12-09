@@ -113,7 +113,7 @@ internal object ConversationFinalGate {
     private const val NOT_VERIFIED_PREFIX = "Not verified: "
 
     /** Correction turns the gate injects as user messages: internal, never a request of the user. */
-    fun isCorrection(text: String): Boolean = text.startsWith(NOT_DONE_PREFIX) || text.startsWith(NOT_VERIFIED_PREFIX)
+    fun isCorrection(text: String): Boolean = text.startsWith(NOT_DONE_PREFIX) || text.startsWith(NOT_VERIFIED_PREFIX) || PlanAnnouncement.isReprompt(text)
 
     /** The user requests before the current one (the last user message), without the gate's own correction turns. */
     fun earlierRequests(messages: List<ChatMessage>): List<String> =

@@ -19,7 +19,7 @@ export const busy=()=>!!activeSession || submitting || opening;
 const record=(type,text,fields={})=>({type,text,createdAt:Date.now(),...fields});
 export async function reset() { await clear(false); }
 async function clear(openingChat) {
-  const session = activeSession, captured=++version; historyStore.reset();draft.clear();
+  const session = activeSession, captured=++version; historyStore.reset();draft.clear();tools.resetSkills();
   activeSession = null; submitting = false; opening=openingChat;messages = []; paint();
   await attachments.reset();
   if (session) await session.cancel();
@@ -33,7 +33,7 @@ export function open(id,beforeOpen=()=>{}) {
 }
 async function restore(id) {
   const captured=await clear(true);if(captured!==version)return;
-  try { const restored=await historyStore.load(id);if(captured!==version || !restored)return;messages=restored;
+  try { const restored=await historyStore.load(id);if(captured!==version || !restored)return;messages=restored;tools.restoreSkills(id);
   paint();
   const pending = recovery.pending(messages);
   if (pending) {

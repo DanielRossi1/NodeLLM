@@ -9,7 +9,7 @@ object ToolText {
         require(value.matches(Regex("[0-9]{1,7}"))) { "Use a decimal character offset, starting at 0" }
         return value.toInt()
     }
-    fun page(content: String,offset: Int,total: Int,fields: Map<String,Any> = emptyMap()): String {
+    fun page(content: String,offset: Int,total: Int,fields: Map<String,Any> = emptyMap(), limit: Int = MODEL_CHARACTERS): String {
         require(offset in 0..total && content.length<=total-offset)
         fun prefix(size: Int)=content.take(size).let { if(it.lastOrNull()?.isHighSurrogate()==true)it.dropLast(1) else it }
         fun render(size: Int): String {
@@ -18,8 +18,8 @@ object ToolText {
                 "totalCharacters" to total,"text" to text,"contentTrusted" to false))
         }
         var low=0;var high=content.length
-        require(render(0).length<=MODEL_CHARACTERS) { "Text metadata exceeds the model result limit" }
-        while(low<high){val middle=(low+high+1)/2;if(render(middle).length<=MODEL_CHARACTERS)low=middle else high=middle-1}
+        require(render(0).length<=limit) { "Text metadata exceeds the model result limit" }
+        while(low<high){val middle=(low+high+1)/2;if(render(middle).length<=limit)low=middle else high=middle-1}
         check(offset==total || prefix(low).isNotEmpty()) { "No readable text fits the model result limit" }
         return render(low)
     }

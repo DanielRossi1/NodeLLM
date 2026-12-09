@@ -12,7 +12,7 @@ object MessagesJson {
 
     private fun reason(session: CompletionSession, outcome: GenerationOutcome?) = when {
         session.matchedStop != null -> "stop_sequence"
-        outcome?.reason == FinishReason.LENGTH || outcome?.reason == FinishReason.REPETITION -> "max_tokens"
+        outcome?.reason == FinishReason.LENGTH || outcome?.reason == FinishReason.REPETITION || outcome?.reason == FinishReason.LOW_MEMORY -> "max_tokens"
         outcome?.reason == FinishReason.STOP -> "end_turn"
         else -> error("Message did not terminate successfully")
     }

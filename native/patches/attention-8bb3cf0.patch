@@ -1,27 +1,393 @@
+--- a/ggml/src/ggml-cpu/attn-fa-q.h
++++ b/ggml/src/ggml-cpu/attn-fa-q.h
+@@ -0,0 +1,160 @@
++#pragma once
++// NodeLLM attention: GQA-shared tiled flash attention for K = Q8_0, V = Q4_0 (the opt-in quantized KV formats).
++// Work units are fixed by the data, never by the batch or the thread count: (kv head, 512-key chunk). A unit scores
++// every query column of its K/V head (the GQA heads x batch rows) against each K row once, runs a 32-key tile softmax and
++// a P*V accumulation per column, and stores a (max, sum, VKQ) partial. The partials of a column are merged in chunk
++// order, so the result of a query row is identical alone or inside a verification batch and for any thread count.
++#include "attn-fa-q-pv.h"
++#include "attn-q8-dot.h"
++#include <algorithm>
++
++#define GGML_FAQ_CKV 512
++#define GGML_FAQ_MAX_ROWS 32
++#define GGML_FAQ_MAX_D 512
++#define GGML_FAQ_COLS GGML_Q8_COLS_MAX
++
++static inline bool ggml_faq_enabled() {
++    const char * e = getenv("NODELLM_FA_TILED");
++    return !(e && e[0] == '0');
++}
++
++static inline bool ggml_faq_supported(const ggml_tensor * dst) {
++    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2];
++    if (!ggml_faq_enabled() || k->type != GGML_TYPE_Q8_0 || v->type != GGML_TYPE_Q4_0 || q->type != GGML_TYPE_F32 || dst->src[4]) return false;
++    float softcap; memcpy(&softcap, (const float *) dst->op_params + 2, sizeof(float));
++    return softcap == 0.0f && q->ne[3] == 1 && k->ne[3] == 1 && v->ne[3] == 1 &&
++           k->ne[0] % 32 == 0 && v->ne[0] % 32 == 0 && k->ne[0] <= GGML_FAQ_MAX_D && v->ne[0] <= GGML_FAQ_MAX_D &&
++           q->ne[2] % k->ne[2] == 0 && k->ne[2] == v->ne[2] && k->ne[1] == v->ne[1] && q->ne[0] == k->ne[0];
++}
++
++static inline int64_t ggml_faq_chunks(const ggml_tensor * k) { return (k->ne[1] + GGML_FAQ_CKV - 1) / GGML_FAQ_CKV; }
++static inline int64_t ggml_faq_partial_floats(const ggml_tensor * v) { return v->ne[0] + 4; }
++
++// Scratch bytes of the partials (graph plan): chunks x kv heads x (GQA heads x rows) x (DV + 4) floats.
++static inline size_t ggml_faq_work_size(const ggml_tensor * dst) {
++    const ggml_tensor * q = dst->src[0], * k = dst->src[1], * v = dst->src[2];
++    if (k->type != GGML_TYPE_Q8_0 || v->type != GGML_TYPE_Q4_0) return 0;
++    const int64_t rows = std::min<int64_t>(q->ne[1], GGML_FAQ_MAX_ROWS), cols = rows * (q->ne[2] / std::max<int64_t>(1, k->ne[2]));
++    return sizeof(float) * (size_t) (k->ne[2] * ggml_faq_chunks(k) * cols * ggml_faq_partial_floats(v));
++}
++
++struct ggml_faq_unit {
++    const ggml_tensor * q, * k, * v, * mask;
++    float scale, max_bias, m0, m1; int64_t G, N, r0, ncols, nkv, chunks, DK, DV; uint32_t n_head_log2;
++};
++
++static inline float ggml_faq_slope(const ggml_faq_unit & u, int64_t h) {
++    if (u.max_bias <= 0.0f) return 1.0f;
++    return h < u.n_head_log2 ? powf(u.m0, h + 1) : powf(u.m1, 2*(h - u.n_head_log2) + 1);
++}
++
++// One (kv head, chunk) unit: columns in groups of GGML_FAQ_COLS, K tile scores, online softmax, P*V, partial store.
++static inline void ggml_faq_run_unit(const ggml_faq_unit & u, int64_t kvh, int64_t chunk, float * partials) {
++    const int64_t k0 = chunk * GGML_FAQ_CKV, k1 = std::min<int64_t>(k0 + GGML_FAQ_CKV, u.nkv);
++    const ggml_from_float_t quantize = ggml_get_type_traits_cpu(GGML_TYPE_Q8_0)->from_float;
++    const bool pv_f32 = ggml_faq_pv_f32_requested();
++    for (int64_t cg = 0; cg < u.ncols; cg += GGML_FAQ_COLS) {
++        const int nc = (int) std::min<int64_t>(GGML_FAQ_COLS, u.ncols - cg);
++        alignas(16) uint8_t qq[GGML_FAQ_COLS][(GGML_FAQ_MAX_D/32)*sizeof(block_q8_0)];
++        alignas(16) float vkq[GGML_FAQ_COLS][GGML_FAQ_MAX_D];
++        const ggml_fp16_t * mp[GGML_FAQ_COLS]; float slope[GGML_FAQ_COLS], M[GGML_FAQ_COLS], S[GGML_FAQ_COLS];
++        const void * qptr[GGML_FAQ_COLS];
++        for (int j = 0; j < nc; j++) {
++            const int64_t iq1 = u.r0 + (cg + j) / u.G, h = kvh * u.G + (cg + j) % u.G;
++            quantize((const float *) ((const char *) u.q->data + iq1*u.q->nb[1] + h*u.q->nb[2]), qq[j], u.DK);
++            qptr[j] = qq[j];
++            mp[j] = u.mask ? (const ggml_fp16_t *) ((const char *) u.mask->data + iq1*u.mask->nb[1] + (h % u.mask->ne[2])*u.mask->nb[2]) : nullptr;
++            slope[j] = ggml_faq_slope(u, h); M[j] = -INFINITY; S[j] = 0.0f;
++            memset(vkq[j], 0, u.DV*sizeof(float));
++        }
++        for (int64_t t0 = k0; t0 < k1; t0 += GGML_FAQ_TILE) {
++            const int nt = (int) std::min<int64_t>(GGML_FAQ_TILE, k1 - t0);
++            float p[GGML_FAQ_COLS][GGML_FAQ_TILE];
++            const block_q4_0 * vq[GGML_FAQ_TILE];
++            bool live[GGML_FAQ_COLS] = {};
++            for (int t = 0; t < nt; t++) {
++                float raw[GGML_FAQ_COLS]; float * outs[GGML_FAQ_COLS];
++                vq[t] = (const block_q4_0 *) ((const char *) u.v->data + (t0 + t)*u.v->nb[1] + kvh*u.v->nb[2]);
++                bool valid = false;
++                for (int j = 0; j < nc; j++) { outs[j] = raw + j; valid |= !mp[j] || slope[j]*GGML_CPU_FP16_TO_FP32(mp[j][t0 + t]) != -INFINITY; }
++                if (valid) ggml_vec_dot_q8_0_cols((int) u.DK, nc, outs, (const char *) u.k->data + (t0 + t)*u.k->nb[1] + kvh*u.k->nb[2], qptr);
++                for (int j = 0; j < nc; j++) {
++                    float s = -INFINITY;
++                    if (valid) {
++                        const float mv = mp[j] ? slope[j]*GGML_CPU_FP16_TO_FP32(mp[j][t0 + t]) : 0.0f;
++                        s = mv == -INFINITY ? -INFINITY : raw[j]*u.scale + mv;
++                    }
++                    p[j][t] = s; live[j] |= s != -INFINITY;
++                }
++            }
++            for (int j = 0; j < nc; j++) {
++                if (!live[j]) { for (int t = 0; t < nt; t++) p[j][t] = 0.0f; continue; }
++                float tmax = -INFINITY;
++                for (int t = 0; t < nt; t++) tmax = std::max(tmax, p[j][t]);
++                const float mnew = std::max(M[j], tmax), ms = M[j] == -INFINITY ? 0.0f : expf(M[j] - mnew);
++                float sum = 0.0f;
++                for (int t = 0; t < nt; t++) { p[j][t] = p[j][t] == -INFINITY ? 0.0f : expf(p[j][t] - mnew); sum += p[j][t]; }
++                S[j] = S[j]*ms + sum; M[j] = mnew;
++                if (ms != 1.0f) for (int d = 0; d < u.DV; d++) vkq[j][d] *= ms;
++            }
++            for (int b = 0; b < u.DV/32; b++) {
++                for (int c0 = 0; c0 < nc; c0 += GGML_FAQ_PV_COLS) {
++                    float (*pp)[GGML_FAQ_TILE] = p + c0; float * vo[GGML_FAQ_PV_COLS];
++                    const int ncc = std::min(GGML_FAQ_PV_COLS, nc - c0);
++                    for (int c = 0; c < ncc; c++) vo[c] = vkq[c0 + c];
++                    if (pv_f32 || !ggml_faq_pv_block<true>(nt, b, ncc, vq, pp, vo)) ggml_faq_pv_block<false>(nt, b, ncc, vq, pp, vo);
++                }
++            }
++        }
++        for (int j = 0; j < nc; j++) {
++            float * out = partials + (cg + j) * ggml_faq_partial_floats(u.v);
++            out[0] = M[j]; out[1] = S[j]; memcpy(out + 4, vkq[j], u.DV*sizeof(float));
++        }
++    }
++}
++
++// Merge the partials of the columns ith, ith+nth, ... of one kv head in chunk order and write the output rows.
++static inline void ggml_faq_merge(const ggml_faq_unit & u, ggml_tensor * dst, int64_t kvh, const float * partials, int ith, int nth) {
++    for (int64_t col = ith; col < u.ncols; col += nth) {
++        float M = -INFINITY, S = 0.0f; float acc[GGML_FAQ_MAX_D] = {};
++        for (int64_t c = 0; c < u.chunks; c++) {
++            const float * part = partials + (c * u.ncols + col) * ggml_faq_partial_floats(u.v);
++            if (part[1] == 0.0f) continue;
++            const float mnew = std::max(M, part[0]), so = expf(M - mnew), sn = expf(part[0] - mnew);
++            for (int d = 0; d < u.DV; d++) acc[d] = acc[d]*so + part[4 + d]*sn;
++            S = S*so + part[1]*sn; M = mnew;
++        }
++        const int64_t iq1 = u.r0 + col / u.G, h = kvh * u.G + col % u.G;
++        const float inv = S == 0.0f ? 0.0f : 1.0f/S;
++        float * out = (float *) ((char *) dst->data + (h + iq1*dst->ne[1])*dst->nb[1]);
++        for (int d = 0; d < u.DV; d++) out[d] = acc[d]*inv;
++    }
++}
++
++// Returns false (nothing done, no barrier entered) when the op is not eligible; the decision is the same on every thread.
++// Query rows are processed in blocks of GGML_FAQ_MAX_ROWS (decode and verification batches are one block), so the
++// arithmetic of a row never depends on the batch it sits in and prefill uses the same kernel.
++static inline bool ggml_flash_attn_q8_q4(const ggml_compute_params * params, ggml_tensor * dst) {
++    if (params->use_ref || !ggml_faq_supported(dst)) return false;
++    ggml_faq_unit u;
++    u.q = dst->src[0]; u.k = dst->src[1]; u.v = dst->src[2]; u.mask = dst->src[3];
++    memcpy(&u.scale, (const float *) dst->op_params + 0, sizeof(float));
++    memcpy(&u.max_bias, (const float *) dst->op_params + 1, sizeof(float));
++    u.G = u.q->ne[2] / u.k->ne[2]; u.nkv = u.k->ne[1]; u.chunks = ggml_faq_chunks(u.k); u.DK = u.k->ne[0]; u.DV = u.v->ne[0];
++    u.n_head_log2 = 1u << (uint32_t) floorf(log2f((float) u.q->ne[2]));
++    u.m0 = powf(2.0f, -u.max_bias / u.n_head_log2); u.m1 = powf(2.0f, -(u.max_bias / 2.0f) / u.n_head_log2);
++    float * partials = (float *) params->wdata;
++    for (int64_t r0 = 0; r0 < u.q->ne[1]; r0 += GGML_FAQ_MAX_ROWS) {
++        u.r0 = r0; u.N = std::min<int64_t>(GGML_FAQ_MAX_ROWS, u.q->ne[1] - r0); u.ncols = u.N * u.G;
++        const int64_t per_unit = u.ncols * ggml_faq_partial_floats(u.v), units = u.k->ne[2] * u.chunks;
++        if (params->ith == 0) ggml_threadpool_chunk_set(params->threadpool, params->nth);
++        ggml_barrier(params->threadpool);
++        for (int64_t unit = params->ith; unit < units; unit = ggml_threadpool_chunk_add(params->threadpool, 1)) {
++            ggml_faq_run_unit(u, unit / u.chunks, unit % u.chunks, partials + unit * per_unit);
++        }
++        ggml_barrier(params->threadpool);
++        for (int64_t kvh = 0; kvh < u.k->ne[2]; kvh++) ggml_faq_merge(u, dst, kvh, partials + kvh * u.chunks * per_unit, params->ith, params->nth);
++        if (r0 + GGML_FAQ_MAX_ROWS < u.q->ne[1]) ggml_barrier(params->threadpool);
++    }
++    return true;
++}
+--- a/ggml/src/ggml-cpu/attn-fa-q-pv.h
++++ b/ggml/src/ggml-cpu/attn-fa-q-pv.h
+@@ -0,0 +1,85 @@
++#pragma once
++// NodeLLM attention: P*V of one 32-key tile for a group of columns, V = Q4_0. The block scale of V is fused into the
++// weight W = p*d_v and the (q-8) integers are exact in fp16, so a tile is accumulated in fp16 (flushed in fp32 per tile
++// and per 32-dim block) or, with NODELLM_FA_PV=f32, in fp32. Every column is independent of the others in the group.
++#include "ggml-cpu-impl.h"
++#include "quants.h"
++#include <cmath>
++#include <cstdlib>
++#include <cstring>
++
++#define GGML_FAQ_TILE 32
++#define GGML_FAQ_PV_COLS 4
++
++static inline bool ggml_faq_pv_f32_requested() {
++    const char * e = getenv("NODELLM_FA_PV");
++    return e && !strcmp(e, "f32");
++}
++
++// vq[t] = row of V (DV/32 Q4_0 blocks) of key t; p[c][t] = softmax weight; vkq[c] += sum_t p[c][t]*v[t] (dims of block b).
++// Returns false when an fp16 partial sum left the finite range (caller recomputes the tile block in fp32).
++template <bool F16>
++static inline bool ggml_faq_pv_block(int nt, int b, int nc, const block_q4_0 * const * vq, const float (*p)[GGML_FAQ_TILE], float * const * vkq) {
++#if defined(__ARM_NEON) && defined(__ARM_FEATURE_FP16_VECTOR_ARITHMETIC)
++    if constexpr (F16) {
++        float16x8_t acc[GGML_FAQ_PV_COLS][4];
++        for (int c = 0; c < GGML_FAQ_PV_COLS; c++) for (int r = 0; r < 4; r++) acc[c][r] = vdupq_n_f16((float16_t) 0);
++        for (int t = 0; t < nt; t++) {
++            const block_q4_0 & blk = vq[t][b];
++            float w[GGML_FAQ_PV_COLS];
++            bool any = false;
++            for (int c = 0; c < nc; c++) { w[c] = p[c][t]*GGML_CPU_FP16_TO_FP32(blk.d); any |= p[c][t] != 0.0f; }
++            if (!any) continue;
++            const uint8x16_t qs = vld1q_u8(blk.qs);
++            const int8x16_t lo = vsubq_s8(vreinterpretq_s8_u8(vandq_u8(qs, vdupq_n_u8(0x0F))), vdupq_n_s8(8));
++            const int8x16_t hi = vsubq_s8(vreinterpretq_s8_u8(vshrq_n_u8(qs, 4)), vdupq_n_s8(8));
++            const float16x8_t qv[4] = { vcvtq_f16_s16(vmovl_s8(vget_low_s8(lo))), vcvtq_f16_s16(vmovl_high_s8(lo)),
++                                        vcvtq_f16_s16(vmovl_s8(vget_low_s8(hi))), vcvtq_f16_s16(vmovl_high_s8(hi)) };
++            for (int c = 0; c < nc; c++) {
++                const float16x8_t wv = vdupq_n_f16((float16_t) w[c]);
++                for (int r = 0; r < 4; r++) acc[c][r] = vfmaq_f16(acc[c][r], qv[r], wv);
++            }
++        }
++        uint16x8_t bad = vdupq_n_u16(0);
++        for (int c = 0; c < nc; c++) for (int r = 0; r < 4; r++) {
++            bad = vorrq_u16(bad, vceqq_u16(vandq_u16(vreinterpretq_u16_f16(acc[c][r]), vdupq_n_u16(0x7C00)), vdupq_n_u16(0x7C00)));
++        }
++        if (vmaxvq_u16(bad) != 0) return false;
++        for (int c = 0; c < nc; c++) for (int r = 0; r < 4; r++) {
++            float * o = vkq[c] + b*QK4_0 + r*8;
++            vst1q_f32(o,     vaddq_f32(vld1q_f32(o),     vcvt_f32_f16(vget_low_f16(acc[c][r]))));
++            vst1q_f32(o + 4, vaddq_f32(vld1q_f32(o + 4), vcvt_high_f32_f16(acc[c][r])));
++        }
++        return true;
++    }
++#endif
++    float acc[GGML_FAQ_PV_COLS][QK4_0] = {};
++    for (int t = 0; t < nt; t++) {
++        const block_q4_0 & blk = vq[t][b];
++        const float dv = GGML_CPU_FP16_TO_FP32(blk.d);
++        float w[GGML_FAQ_PV_COLS];
++        bool any = false;
++        for (int c = 0; c < nc; c++) {
++            w[c] = F16 ? GGML_CPU_FP16_TO_FP32(GGML_CPU_FP32_TO_FP16(p[c][t]*dv)) : p[c][t]*dv;
++            any |= p[c][t] != 0.0f;
++        }
++        if (!any) continue;
++        for (int j = 0; j < QK4_0/2; j++) {
++            const float lo = (float) ((blk.qs[j] & 0x0F) - 8), hi = (float) ((blk.qs[j] >> 4) - 8);
++            for (int c = 0; c < nc; c++) {
++                if (F16) {
++                    acc[c][j]         = GGML_CPU_FP16_TO_FP32(GGML_CPU_FP32_TO_FP16(fmaf(w[c], lo, acc[c][j])));
++                    acc[c][j + QK4_0/2] = GGML_CPU_FP16_TO_FP32(GGML_CPU_FP32_TO_FP16(fmaf(w[c], hi, acc[c][j + QK4_0/2])));
++                } else {
++                    acc[c][j] = fmaf(w[c], lo, acc[c][j]);
++                    acc[c][j + QK4_0/2] = fmaf(w[c], hi, acc[c][j + QK4_0/2]);
++                }
++            }
++        }
++    }
++    bool finite = true;
++    for (int c = 0; c < nc; c++) for (int j = 0; j < QK4_0; j++) finite &= std::isfinite(acc[c][j]);
++    if (!finite) return false;
++    for (int c = 0; c < nc; c++) for (int j = 0; j < QK4_0; j++) vkq[c][b*QK4_0 + j] += acc[c][j];
++    return true;
++}
+--- a/ggml/src/ggml-cpu/attn-q8-dot.h
++++ b/ggml/src/ggml-cpu/attn-q8-dot.h
+@@ -0,0 +1,64 @@
++#pragma once
++// NodeLLM attention: nc <= GGML_Q8_COLS_MAX Q8_0 dot products sharing the x row (the GQA query heads of one K/V head).
++// Each dot repeats the operation order of the NEON ggml_vec_dot_q8_0_q8_0 (two block accumulators, int dot of the two
++// 16-byte halves, one float multiply-accumulate per block, vaddv at the end, scalar tail), so the result is
++// bit-identical to nc separate calls while every block of x is loaded once. Elsewhere it falls back to the separate call.
++#include "ggml-cpu-impl.h"
++#include "quants.h"
++
++#define GGML_Q8_COLS_MAX 8
++
++#if defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD) && !defined(__ARM_FEATURE_SVE) && !defined(__ARM_FEATURE_MATMUL_INT8)
++template <int NC>
++static inline void ggml_vec_dot_q8_0_cols_n(int nb, float * const * s, const block_q8_0 * x, const block_q8_0 * const * y) {
++    float32x4_t acc0[NC], acc1[NC];
++    for (int c = 0; c < NC; c++) { acc0[c] = vdupq_n_f32(0.0f); acc1[c] = vdupq_n_f32(0.0f); }
++    int ib = 0;
++    for (; ib + 1 < nb; ib += 2) {
++        const block_q8_0 * x0 = x + ib, * x1 = x + ib + 1;
++        const int8x16_t x0_0 = vld1q_s8(x0->qs), x0_1 = vld1q_s8(x0->qs + 16);
++        const int8x16_t x1_0 = vld1q_s8(x1->qs), x1_1 = vld1q_s8(x1->qs + 16);
++        const float dx0 = GGML_CPU_FP16_TO_FP32(x0->d), dx1 = GGML_CPU_FP16_TO_FP32(x1->d);
++        for (int c = 0; c < NC; c++) {
++            const block_q8_0 * y0 = y[c] + ib, * y1 = y[c] + ib + 1;
++            acc0[c] = vmlaq_n_f32(acc0[c], vcvtq_f32_s32(vaddq_s32(
++                ggml_vdotq_s32(vdupq_n_s32(0), x0_0, vld1q_s8(y0->qs)),
++                ggml_vdotq_s32(vdupq_n_s32(0), x0_1, vld1q_s8(y0->qs + 16)))), dx0*GGML_CPU_FP16_TO_FP32(y0->d));
++            acc1[c] = vmlaq_n_f32(acc1[c], vcvtq_f32_s32(vaddq_s32(
++                ggml_vdotq_s32(vdupq_n_s32(0), x1_0, vld1q_s8(y1->qs)),
++                ggml_vdotq_s32(vdupq_n_s32(0), x1_1, vld1q_s8(y1->qs + 16)))), dx1*GGML_CPU_FP16_TO_FP32(y1->d));
++        }
++    }
++    for (int c = 0; c < NC; c++) {
++        float sumf = vaddvq_f32(acc0[c]) + vaddvq_f32(acc1[c]);
++        for (int i = ib; i < nb; ++i) {
++            int sumi = 0;
++            for (int j = 0; j < QK8_0; j++) sumi += x[i].qs[j]*y[c][i].qs[j];
++            sumf += sumi*(GGML_CPU_FP16_TO_FP32(x[i].d)*GGML_CPU_FP16_TO_FP32(y[c][i].d));
++        }
++        *s[c] = sumf;
++    }
++}
++#endif
++
++// n values (multiple of 32) of the Q8_0 row x against nc Q8_0 rows y[c]; s[c] receives the dot product.
++static inline void ggml_vec_dot_q8_0_cols(int n, int nc, float * const * s, const void * x, const void * const * y) {
++#if defined(__ARM_NEON) && defined(__ARM_FEATURE_DOTPROD) && !defined(__ARM_FEATURE_SVE) && !defined(__ARM_FEATURE_MATMUL_INT8)
++    const block_q8_0 * bx = (const block_q8_0 *) x;
++    const block_q8_0 * by[GGML_Q8_COLS_MAX];
++    for (int c = 0; c < nc; c++) by[c] = (const block_q8_0 *) y[c];
++    const int nb = n / QK8_0;
++    switch (nc) {
++        case 1: ggml_vec_dot_q8_0_cols_n<1>(nb, s, bx, by); return;
++        case 2: ggml_vec_dot_q8_0_cols_n<2>(nb, s, bx, by); return;
++        case 3: ggml_vec_dot_q8_0_cols_n<3>(nb, s, bx, by); return;
++        case 4: ggml_vec_dot_q8_0_cols_n<4>(nb, s, bx, by); return;
++        case 5: ggml_vec_dot_q8_0_cols_n<5>(nb, s, bx, by); return;
++        case 6: ggml_vec_dot_q8_0_cols_n<6>(nb, s, bx, by); return;
++        case 7: ggml_vec_dot_q8_0_cols_n<7>(nb, s, bx, by); return;
++        default: ggml_vec_dot_q8_0_cols_n<8>(nb, s, bx, by); return;
++    }
++#else
++    for (int c = 0; c < nc; c++) ggml_vec_dot_q8_0_q8_0(n, s[c], 0, x, 0, y[c], 0, 1);
++#endif
++}
 --- a/ggml/src/ggml-cpu/ggml-cpu.c
 +++ b/ggml/src/ggml-cpu/ggml-cpu.c
-@@ -1206,6 +1206,12 @@
+@@ -1196,6 +1196,12 @@
      const void * wdata = (src1->type == vec_dot_type) ? src1->data : params->wdata;
      const size_t row_size = ggml_row_size(vec_dot_type, ne10);
  
-+    // NodeLLM attention: F16 K/V rows shared by the GQA query heads of one K/V head are loaded once (bit-exact).
++    // NodeLLM attention: F16 / Q8_0 K/V rows shared by the GQA query heads of one K/V head are loaded once (bit-exact).
 +    if (num_rows_per_vec_dot == 1 && (src1_cont || src1->type != vec_dot_type) &&
-+        ggml_mul_mat_f16_grouped(dst, wdata, row_size, ir0_start, ir0_end, ir1_start, ir1_end)) {
++        ggml_mul_mat_grouped(dst, wdata, row_size, ir0_start, ir0_end, ir1_start, ir1_end)) {
 +        return;
 +    }
 +
      assert(ne12 % ne02 == 0);
      assert(ne13 % ne03 == 0);
  
+@@ -2999,7 +3005,7 @@
+                         size_t n_chunks = n_tasks;
+                         size_t decode   = sizeof(float)*(neq2*n_chunks*(2+DV) + n_tasks*(DK + 2*DV));
+ 
+-                        cur += MAX(prefill, decode);
++                        cur += MAX(MAX(prefill, decode), ggml_flash_attn_q8_q4_work_size(node));  // NodeLLM: tiled K=Q8_0/V=Q4_0 partials
+                     } break;
+                 case GGML_OP_FLASH_ATTN_BACK:
+                     {
+--- a/ggml/src/ggml-cpu/ops.cpp
++++ b/ggml/src/ggml-cpu/ops.cpp
+@@ -7,6 +7,7 @@
+ #include "ggml.h"
+ #include "unary-ops.h"
+ #include "vec.h"
++#include "attn-fa-q.h"
+ 
+ #include <algorithm>
+ #include <cfloat>
+@@ -9573,6 +9574,8 @@
+     }
+ }
+ 
++size_t ggml_flash_attn_q8_q4_work_size(const ggml_tensor * dst) { return ggml_faq_work_size(dst); }
++
+ void ggml_compute_forward_flash_attn_ext(
+         const ggml_compute_params * params,
+         ggml_tensor * dst) {
+@@ -9581,6 +9584,7 @@
+         case GGML_PREC_F32:
+             {
+                 // uses F32 accumulators
++                if (ggml_flash_attn_q8_q4(params, dst)) { break; }  // NodeLLM: K=Q8_0, V=Q4_0 tiled path
+                 ggml_compute_forward_flash_attn_ext_f16(params, dst);
+             } break;
+         default:
+--- a/ggml/src/ggml-cpu/ops.h
++++ b/ggml/src/ggml-cpu/ops.h
+@@ -87,6 +87,8 @@
+ void ggml_compute_forward_tri(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_fill(const struct ggml_compute_params * params, struct ggml_tensor * dst);
+ void ggml_compute_forward_flash_attn_ext(const struct ggml_compute_params * params, struct ggml_tensor * dst);
++// Scratch bytes of the K=Q8_0 / V=Q4_0 tiled flash attention (0 for other types); added to the graph work size.
++size_t ggml_flash_attn_q8_q4_work_size(const struct ggml_tensor * dst);
+ void ggml_compute_forward_flash_attn_back(
+         const struct ggml_compute_params * params,
+         const bool masked,
 --- a/ggml/src/ggml-cpu/vec.cpp
 +++ b/ggml/src/ggml-cpu/vec.cpp
-@@ -1,4 +1,5 @@
+@@ -1,4 +1,6 @@
  #include "vec.h"
 +#include <algorithm>
++#include "attn-q8-dot.h"
  
  #include <cassert>
  
-@@ -261,6 +262,82 @@
+@@ -261,6 +263,92 @@
      *s = sumf;
  }
  
@@ -66,33 +432,43 @@
 +bool ggml_vec_dot_f16_cols(int, int, float * const *, const ggml_fp16_t *, const ggml_fp16_t * const *) { return false; }
 +#endif
 +
-+bool ggml_mul_mat_f16_grouped(const struct ggml_tensor * dst, const void * wdata, size_t row_size,
-+                              int64_t ir0_start, int64_t ir0_end, int64_t ir1_start, int64_t ir1_end) {
++// NodeLLM attention: F16 or Q8_0 rows of src0 shared by the GQA query heads of one K/V head (consecutive columns) are
++// loaded once for up to GGML_F16_COLS_MAX / GGML_Q8_COLS_MAX heads; bit-identical to the separate vec_dot calls.
++bool ggml_mul_mat_grouped(const struct ggml_tensor * dst, const void * wdata, size_t row_size,
++                          int64_t ir0_start, int64_t ir0_end, int64_t ir1_start, int64_t ir1_end) {
 +    const struct ggml_tensor * src0 = dst->src[0];
 +    const int64_t ne1 = dst->ne[1], ne12 = dst->src[1]->ne[2], ne02 = src0->ne[2], ne03 = src0->ne[3];
 +    const int64_t r2 = ne12 / ne02, r3 = dst->src[1]->ne[3] / ne03;
-+    if (src0->type != GGML_TYPE_F16 || r2 < 2) {
++    const bool q8 = src0->type == GGML_TYPE_Q8_0;
++    if (q8 && getenv("NODELLM_Q8_GROUP") && getenv("NODELLM_Q8_GROUP")[0] == '0') {   // A/B switch, default on
 +        return false;
 +    }
++    if ((src0->type != GGML_TYPE_F16 && !q8) || r2 < 2 || (q8 && src0->ne[0] % QK8_0 != 0)) {
++        return false;
++    }
++    const int cols_max = q8 ? GGML_Q8_COLS_MAX : GGML_F16_COLS_MAX;
 +    for (int64_t ir1 = ir1_start; ir1 < ir1_end;) {
 +        const int64_t i13 = ir1 / (ne12 * ne1);
 +        const int64_t i02 = ((ir1 - i13 * ne12 * ne1) / ne1) / r2;
 +        const int64_t group_end = ne1 * (i02 * r2 + r2 + ne12 * i13);   // columns of this K/V head are consecutive
-+        const int nc = (int) std::min<int64_t>(GGML_F16_COLS_MAX, std::min(ir1_end, group_end) - ir1);
-+        const ggml_fp16_t * ycol[GGML_F16_COLS_MAX];
-+        float * dcol[GGML_F16_COLS_MAX];
++        const int nc = (int) std::min<int64_t>(cols_max, std::min(ir1_end, group_end) - ir1);
++        const void * ycol[GGML_Q8_COLS_MAX];
++        float * dcol[GGML_Q8_COLS_MAX];
 +        for (int c = 0; c < nc; c++) {
 +            const int64_t k13 = (ir1 + c) / (ne12 * ne1);
 +            const int64_t k12 = ((ir1 + c) - k13 * ne12 * ne1) / ne1;
 +            const int64_t k11 = (ir1 + c) - k13 * ne12 * ne1 - k12 * ne1;
-+            ycol[c] = (const ggml_fp16_t *) ((const char *) wdata + (ir1 + c) * row_size);
++            ycol[c] = (const char *) wdata + (ir1 + c) * row_size;
 +            dcol[c] = (float *) ((char *) dst->data + k11 * dst->nb[1] + k12 * dst->nb[2] + k13 * dst->nb[3]);
 +        }
 +        const char * rows = (const char *) src0->data + i02 * src0->nb[2] + (i13 / r3) * src0->nb[3];
 +        for (int64_t ir0 = ir0_start; ir0 < ir0_end; ir0++) {
-+            float * outs[GGML_F16_COLS_MAX];
++            float * outs[GGML_Q8_COLS_MAX];
 +            for (int c = 0; c < nc; c++) outs[c] = dcol[c] + ir0;
-+            if (!ggml_vec_dot_f16_cols((int) src0->ne[0], nc, outs, (const ggml_fp16_t *) (rows + ir0 * src0->nb[1]), ycol)) {
++            const void * x = rows + ir0 * src0->nb[1];
++            if (q8) {
++                ggml_vec_dot_q8_0_cols((int) src0->ne[0], nc, outs, x, ycol);
++            } else if (!ggml_vec_dot_f16_cols((int) src0->ne[0], nc, outs, (const ggml_fp16_t *) x, (const ggml_fp16_t * const *) ycol)) {
 +                return false;
 +            }
 +        }
@@ -112,8 +488,8 @@
  void ggml_vec_dot_f16(int n, float * GGML_RESTRICT s, size_t bs, ggml_fp16_t * GGML_RESTRICT x, size_t bx, ggml_fp16_t * GGML_RESTRICT y, size_t by, int nrc);
 +#define GGML_F16_COLS_MAX 5
 +bool ggml_vec_dot_f16_cols(int n, int nc, float * const * s, const ggml_fp16_t * x, const ggml_fp16_t * const * y);
-+// F16 x F16 mul_mat rows [ir0_start, ir0_end) x columns [ir1_start, ir1_end) with src1 converted at wdata; false = not handled.
-+bool ggml_mul_mat_f16_grouped(const struct ggml_tensor * dst, const void * wdata, size_t row_size,
++// F16 x F16 or Q8_0 x Q8_0 mul_mat rows [ir0_start, ir0_end) x columns [ir1_start, ir1_end) with src1 converted at wdata; false = not handled.
++bool ggml_mul_mat_grouped(const struct ggml_tensor * dst, const void * wdata, size_t row_size,
 +                              int64_t ir0_start, int64_t ir0_end, int64_t ir1_start, int64_t ir1_end);
  
  void ggml_vec_silu_f32(const int n, float * y, const float * x);

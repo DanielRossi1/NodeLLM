@@ -7,7 +7,8 @@ namespace prof {
 
 static const char * kUsage =
     "usage: llm-profiler -m model.gguf [-ngl N] [-c ctx] [-p N] [-n N] [-t N] [-fa 0|1]\n"
-    "                    [-ub N] [-b N] [-r N] [--op-timing] [--sample-ms N] [--n-outputs-max N] [--verbose] [-o out.json]\n";
+    "                    [-ub N] [-b N] [-r N] [--op-timing] [--sample-ms N] [--n-outputs-max N] [--verbose]\n"
+    "                    [--thermal-gate=off|required] [-o out.json]\n";
 
 std::string parse_args(int argc, char ** argv, Args & a) {
     for (int i = 0; i < argc; ++i) { a.argv_line += argv[i]; a.argv_line += ' '; }
@@ -40,6 +41,8 @@ std::string parse_args(int argc, char ** argv, Args & a) {
         else if (k == "--n-outputs-max") ok = num(a.outputs_max);
         else if (k == "--op-timing") a.op_timing = true;
         else if (k == "--verbose") a.verbose = true;
+        else if (k == "--thermal-gate=required") a.thermal_gate = true;
+        else if (k == "--thermal-gate=off") a.thermal_gate = false;
         else return "unknown argument: " + k + "\n" + kUsage;
         if (!ok) return "bad or missing value for " + k + "\n" + kUsage;
     }

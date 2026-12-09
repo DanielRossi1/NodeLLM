@@ -19,6 +19,7 @@ int main() {
     expect(parse_resident_memory("Name:\tx\n").anon_bytes == 0, "missing RSS lines give zeros");
     const PhaseMajorFaults split = split_major_faults(PageFaults{0, 5}, PageFaults{0, 9}, true, PageFaults{0, 12});
     expect(split.prefill == 4 && split.decode == 3, "prefill and decode split at the prefill mark");
+    expect(counter_delta(5, 9) == 4 && counter_delta(9, 5) == 0 && counter_delta(7, 7) == 0, "counter_delta clamps backwards counters");
     std::puts("page-fault parsing tests passed");
     return 0;
 }

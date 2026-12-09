@@ -10,29 +10,44 @@
 
 /** One slot's request for the next step: `count` tokens of sequence `seq`, the master lane first. */
 struct StepCandidate {
-    int count = 0;
+    int count = 0;       // tokens still to decode
     bool master = false;
-    uint64_t order = 0; // submission order; earlier first inside a lane
+    bool decode = false; // one token whose logits are sampled: a lane in its decode phase
+    uint64_t order = 0;  // submission order; earlier first inside a lane
+    bool atomic = false; // all rows are returned to the caller (a verify batch): never cut, not counted in the prefill budget
+};
+
+/** `count` tokens of candidate `index` ride the step (fewer than the candidate's count: a partial take of a prefill). */
+struct StepTake {
+    size_t index = 0;
+    int count = 0;
 };
 
 /**
- * Indexes of the candidates decoded together: master submissions first, then submission order, while the token sum
- * fits `n_batch`. The first candidate in that order is always taken (a submission never exceeds n_batch).
+ * What the next step decodes. Decode candidates first (master first, then submission order), then prompt pieces in the
+ * same order, while the token sum fits `n_batch`. When `prefill_budget` >= 0 and a decode lane rides the step, the
+ * prompt pieces together take at most that many tokens and the last one is cut (partial take); otherwise a piece is
+ * taken whole or skipped when it does not fit. An atomic piece is always whole. The first candidate in that order is always taken.
  */
-inline std::vector<size_t> pack_step(const std::vector<StepCandidate> &pending, int n_batch) {
+inline std::vector<StepTake> plan_step(const std::vector<StepCandidate> &pending, int n_batch, int prefill_budget) {
     std::vector<size_t> order(pending.size());
     for (size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        if (pending[a].decode != pending[b].decode) return pending[a].decode;
         if (pending[a].master != pending[b].master) return pending[a].master;
         return pending[a].order < pending[b].order;
     });
-    std::vector<size_t> chosen;
-    long total = 0;
+    const bool limited = prefill_budget >= 0 && !order.empty() && pending[order.front()].decode;
+    std::vector<StepTake> chosen;
+    long total = 0, budget = limited ? prefill_budget : n_batch;
     for (const size_t index : order) {
-        const long next = total + pending[index].count;
-        if (!chosen.empty() && next > n_batch) continue; // a smaller later submission may still fit
-        chosen.push_back(index);
-        total = next;
+        const auto &entry = pending[index];
+        long take = entry.count;
+        if (!entry.decode && !entry.atomic && limited) take = std::min(take, std::min<long>(budget, n_batch - total));
+        if (take <= 0 || (!chosen.empty() && total + take > n_batch)) continue; // a smaller later piece may still fit
+        chosen.push_back({index, static_cast<int>(take)});
+        total += take;
+        if (!entry.decode && !entry.atomic) budget -= take;
     }
     return chosen;
 }

@@ -1,7 +1,8 @@
 """Measure aggregate generation speed on the phone with 1..N concurrent client requests (Parallel requests setting).
 
 Creates a temporary client key and restores the original Parallel requests value; the key is revoked and its user
-purged at the end. Run only after `bash tools/phone-guard.sh` succeeded.
+purged at the end. Run only after `bash tools/phone-guard.sh` succeeded, and serialise the whole run with the phone lock:
+`flock build/gpu-bench/phone.lock python3 -I tools/parallel-bench.py`.
 """
 import argparse
 import concurrent.futures
@@ -17,6 +18,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/eval'))
 from cdp import Page
+from stats_util import write_json_atomic
 
 PROMPTS = ['Explain how a refrigerator works.', 'Write a short story about a lighthouse keeper.',
            'Describe the water cycle for a child.', 'List the pros and cons of electric cars.',
@@ -125,5 +127,4 @@ finally:
         admin('POST', f'/api/admin/clients/{key_id}/forget', {'purgeData': True})
         report['fixtureKeyRemoved'] = key_id not in [c['id'] for c in admin('GET', '/api/admin/clients')['clients']]
     page.close()
-    args.report.parent.mkdir(parents=True, exist_ok=True)
-    args.report.write_text(json.dumps(report, indent=2) + '\n')
+    write_json_atomic(args.report, report)

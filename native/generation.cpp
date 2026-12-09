@@ -7,17 +7,18 @@
 #include "decode-meter.hpp"
 #include "generation-telemetry.hpp"
 #include "prompt-prefill.hpp"
+#include "request-memory.hpp"
+#include "request-runtime.hpp"
 #include "llama-log.hpp"
 #include <chrono>
 #include <cstring>
 #include <algorithm>
 #include <stdexcept>
-
 constexpr size_t kWarmupChunkTokens = 64; // cancellation is checked between chunks of a warm-up
 
-GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::string> &roles,
+GenerationStats generate_request(JNIEnv *env, Engine &engine, const std::vector<std::string> &roles,
               const std::vector<std::string> &contents, const GenerateRequest &request, jobject callback,
-              std::vector<float> *prompt_logits) {
+              std::vector<float> *prompt_logits, GenerationStats &stats) {
     const int maximum_tokens = request.maximum_tokens;
     const float temperature = request.temperature, top_p = request.top_p;
     const auto &options = request.sampling;
@@ -31,7 +32,7 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     const int size = static_cast<int>(tokens.size());
     if (size < 1 || size + maximum_tokens > engine.context_size)
         throw std::runtime_error("Prompt and output exceed context budget");
-    GenerationStats stats{size, 0, 2}; // stop=0, token limit=1, cancelled=2, repetition=3
+    stats = GenerationStats{size, 0, 2}; // stop=0, token limit=1, cancelled=2, repetition=3
     FaultPhases faults; faults.start = read_page_faults();
 #if NODE_REUSE_CONTEXT
     if (!engine.context) engine.context.reset(llama_init_from_model(engine.model.get(), params));
@@ -44,13 +45,11 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     if (!context) throw std::runtime_error("Unable to allocate inference context");
     // KV data survives only into the same owner's next request and only after a normal finish; any other exit,
     // including Java callback exceptions and cancellation, erases it. Probes (prompt_logits) always start clean.
-    struct RequestMemory {
-        llama_memory_t memory; PromptCache<llama_token> &cache; bool keep = false;
-        RequestMemory(llama_context *ctx, PromptCache<llama_token> &kept) : memory(llama_get_memory(ctx)), cache(kept) {}
-        ~RequestMemory() { if (!keep) { llama_memory_clear(memory, true); cache.clear(); } }
-    } request_memory(context, engine.cache);
+    RequestMemory request_memory(context, engine.cache);
     const auto &owner = prompt_logits ? std::string() : options.cache_owner;
     const auto mode = prefix_reuse_mode(engine); // recurrent/hybrid: exact snapshots only, never partial truncation
+    const bool keeps_prefix = mode == PrefixReuseMode::PartialKv && !owner.empty(); // a cancelled prefill keeps its finished chunks
+    if (keeps_prefix) request_memory.abort_keeps_prefix = &engine.runtime.abort;
     size_t reused = NODE_REUSE_CONTEXT ? candidate_reuse(mode, engine.cache.reusable(owner, tokens)) : 0;
     if (reused > 0 && !PromptCache<llama_token>::window_covers(reused, llama_model_n_swa(engine.model.get()),
             llama_memory_seq_pos_min(request_memory.memory, 0))) reused = 0;
@@ -81,6 +80,8 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     env->CallVoidMethod(callback, ready_method);
     if (env->ExceptionCheck()) return done();
     auto cancelled = [&] { return env->CallBooleanMethod(callback, cancelled_method) || env->ExceptionCheck(); };
+    RequestRuntime runtime(engine, context, cancelled); // pool, pin, mid-graph abort and thermal back-off (request-runtime.hpp)
+    auto stop = [&] { return cancelled() || (request.prefill_only && !runtime.warmup_allowed()); };
     // A warm-up without a snapshot to make has nothing to do. Otherwise the loop stops at the prefix when warming up,
     // and it saves the prefix as soon as its last token is decoded; warm-up chunks are small so cancellation is prompt.
     if (request.prefill_only && !prefix.capture) return finish(0);
@@ -88,10 +89,11 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     const size_t chunk = request.prefill_only ? kWarmupChunkTokens : static_cast<size_t>(params.n_batch);
     const auto prefill_start = std::chrono::steady_clock::now();
     const StepRequest step{owner, roles, contents, request.tools, request.thinking, request.prefill_only};
-    const auto pass = prefill_prompt(engine, context, tokens, reused, end, chunk, prefix, step, cancelled);
-    if (pass.cancelled) return done();
+    const auto pass = prefill_prompt(engine, context, tokens, reused, end, chunk, prefix, step, stop);
+    if (pass.cancelled && keeps_prefix) request_memory.keep = true; // chunks decoded so far are exactly in the cache
+    if (pass.cancelled) return pass.low_memory ? finish(4) : done(); // low memory = 4
     faults.prefilled = read_page_faults(); faults.prefill_finished = true;
-    decode_start = std::chrono::steady_clock::now();
+    decode_start = std::chrono::steady_clock::now(); request_memory.abort_keeps_prefix = nullptr;
     stats.prefill_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(decode_start - prefill_start).count());
     record_native_log(prefill_line(static_cast<int>(end - std::min(end, reused)), stats.reused_tokens, stats.prefill_ms));
     if (request.prefill_only) return finish(0);
@@ -106,7 +108,7 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     TokenPiece piece(vocab);
     SpeculativeDecoder speculative(context, engine.streamed.get(), engine.cache.tokens, NgramDraftConfig{});
     speculative.set_history(engine.histories.of(owner, tokens.size() + maximum_tokens)); // per-owner corpus: never shared across users
-    LoopGuard loop; TokenSpanGuard spans; bool closing_due = false;
+    LoopGuard loop; TokenSpanGuard spans; bool closing_due = false; KvGrowthGuard growth(kv_bytes_per_token(context));
     auto emit = [&](const char *data, size_t size) {
         auto output = env->NewByteArray(size);
         if (!output) return false;
@@ -116,23 +118,22 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
     };
     for (int generated = 0; generated < maximum_tokens; ++generated) {
         if (cancelled()) return done();
-        // Prompt-lookup drafts verified in one batch (speculative-decoder.hpp); off inside reasoning and for streamed weights.
-        const auto next = speculative.next(sampler.get(), vocab, !reasoning.inside() && !engine.streamed);
+        runtime.after_token();
+        if (!growth.allows(1)) return finish(4); // KV cannot grow without risking the low-memory killer
+        // Drafts verified in one batch (speculative-decoder.hpp); off in reasoning, for expert-mapped weights, and while </think> is pending.
+        const auto next = speculative.next(sampler.get(), vocab, speculation_allowed(engine.streamed && !engine.streamed->streams_blocks(), engine.gpu, reasoning.inside()) && !closing_due, maximum_tokens - generated);
         auto token = next.token;
         if (llama_vocab_is_eog(vocab, token)) return finish(0);
         piece.decode(token);
         if (!emit(piece.data(), piece.size())) return done();
         ++stats.completion_tokens;
-        if (!next.fed && generated + 1 < maximum_tokens) {
-            if (decode_metered(context, engine.streamed.get(), llama_batch_get_one(&token, 1))) throw std::runtime_error("Token decode failed");
-            engine.cache.tokens.push_back(token);
-        }
+        if (!next.fed && generated + 1 < maximum_tokens) speculative.decode_plain(token);
         if (reasoning.inside()) ++stats.reasoning_tokens;
         const bool spent = reasoning.observe(piece.data(), piece.size());
         const bool looping = options.reasoning_budget > 0 && (loop.observe(piece.data(), piece.size()) | spans.observe(token));
         if (looping && !reasoning.inside()) return finish(3); // repetition = 3
         closing_due = (closing_due || spent || looping) && reasoning.inside();
-        if (!closing_due || reasoning.defer()) continue;
+        if (!closing_due || speculative.has_buffered() || reasoning.defer()) continue;
         closing_due = false;
         // Budget spent or a loop inside <think>: close it in the KV cache and the sampler history, then let the model answer.
         auto closing = reasoning.closing_tokens(vocab);
@@ -145,6 +146,5 @@ GenerationStats generate(JNIEnv *env, Engine &engine, const std::vector<std::str
         engine.cache.tokens.insert(engine.cache.tokens.end(), closing.begin(), closing.end());
         generated += static_cast<int>(closing.size()); stats.completion_tokens += static_cast<int>(closing.size());
     }
-    env->DeleteLocalRef(callback_class);
-    return finish(1);
+    env->DeleteLocalRef(callback_class); return finish(1);
 }

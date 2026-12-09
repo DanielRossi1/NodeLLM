@@ -10,6 +10,3 @@ inline void ensure_mtp_draft(Engine &engine, llama_context *context) {
     engine.mtp = MtpDraft::create(context, context_params(engine));
     if (!engine.mtp) engine.mtp_head = false;  // creation failed: plain or n-gram decoding, no retry on every request
 }
-
-// Measured switch for MTP drafting (native/mtp-draft.hpp); see the note in bridge.cpp.
-constexpr bool kMtpDraftsEnabled = false;

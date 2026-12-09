@@ -1,4 +1,5 @@
-// Warmup, prefill and decode phases.
+// Warm-up and measured repetitions. Each repetition clears the KV cache and recurrent state, prefills the prompt
+// and decodes at that same depth, so prefill and decode are timed on identical state.
 #include <algorithm>
 #include <random>
 #include <vector>
@@ -9,9 +10,11 @@
 
 namespace prof {
 
-static double ms_since(long long t0) { return (double) (monotonic_ns() - t0) / 1e6; }
+namespace {
 
-static std::vector<llama_token> random_tokens(const Session & s, int n) {
+double ms_since(long long t0) { return (double) (monotonic_ns() - t0) / 1e6; }
+
+std::vector<llama_token> random_tokens(const Session & s, int n) {
     int nv = llama_vocab_n_tokens(llama_model_get_vocab(s.model));
     std::mt19937 rng(1234);  // fixed seed: reproducible prompts
     std::uniform_int_distribution<int> d(0, nv - 1);
@@ -21,7 +24,7 @@ static std::vector<llama_token> random_tokens(const Session & s, int n) {
 }
 
 // Decodes tokens in chunks of at most n_batch; synchronises so timings include device work.
-static bool decode_chunks(Session & s, std::vector<llama_token> & t) {
+bool decode_chunks(Session & s, std::vector<llama_token> & t) {
     const int nb = (int) s.res.args.batch;
     for (int off = 0; off < (int) t.size(); off += nb) {
         int n = std::min(nb, (int) t.size() - off);
@@ -35,48 +38,70 @@ static bool decode_chunks(Session & s, std::vector<llama_token> & t) {
     return true;
 }
 
-static void clear_memory(Session & s) { llama_memory_clear(llama_get_memory(s.ctx), true); }
+// Clears KV cache and recurrent state (data = true), so every repetition starts from the same empty state.
+void clear_state(Session & s) { llama_memory_clear(llama_get_memory(s.ctx), true); }
 
+struct RepTiming {
+    double prefill_ms = 0;
+    std::vector<double> decode_ms;  // one entry per generated token
+};
+
+// One repetition: prefill `prompt`, then decode `gen` tokens at depth prompt.size(). With `measured` the sampler
+// phases are opened; per-op tables (op timing) are taken only when `keep_ops` is set.
+bool run_rep(Session & s, std::vector<llama_token> & prompt, std::vector<llama_token> & tok, RepTiming & out,
+             bool measured, bool keep_ops) {
+    const bool ops = keep_ops && s.res.args.op_timing;
+    clear_state(s);
+    if (ops) s.ops.reset();
+    if (measured) s.sampler.set_phase("prefill");
+    long long t0 = monotonic_ns();
+    if (!decode_chunks(s, prompt)) return false;
+    out.prefill_ms = ms_since(t0);
+    if (ops) {
+        s.res.ops_prefill = s.ops.sorted();
+        s.res.ops_prefill_total_ms = s.ops.total_ms();
+        s.ops.reset();
+    }
+    if (measured) s.sampler.set_phase("decode");
+    for (int i = 0; i < s.res.args.gen; ++i) {
+        t0 = monotonic_ns();
+        if (!decode_chunks(s, tok)) return false;
+        out.decode_ms.push_back(ms_since(t0));
+    }
+    if (ops) {
+        s.res.ops_decode = s.ops.sorted();
+        s.res.ops_decode_total_ms = s.ops.total_ms();
+    }
+    return true;
+}
+
+}  // namespace
+
+// Full-length warm-up at the measured shape (prompt + gen tokens); not recorded.
 bool run_warmup(Session & s) {
     s.sampler.set_phase("warmup");
-    auto t = random_tokens(s, std::min(s.res.args.prompt, 16));
+    auto prompt = random_tokens(s, s.res.args.prompt);
+    auto tok = random_tokens(s, 1);
+    RepTiming warm;
     long long t0 = monotonic_ns();
-    bool ok = decode_chunks(s, t);
+    bool ok = run_rep(s, prompt, tok, warm, false, false);
     s.res.warmup_ms = ms_since(t0);
-    clear_memory(s);
-    llama_perf_context_reset(s.ctx);  // perf cross-check covers prefill+decode only
+    clear_state(s);
+    llama_perf_context_reset(s.ctx);  // perf cross-check covers the measured reps only
     s.ops.reset();
     return ok;
 }
 
-bool run_prefill(Session & s) {
-    s.sampler.set_phase("prefill");
-    auto t = random_tokens(s, s.res.args.prompt);
+bool run_measured(Session & s) {
+    auto prompt = random_tokens(s, s.res.args.prompt);
+    auto tok = random_tokens(s, 1);  // fixed token: per-token cost must not include sampling
     for (int r = 0; r < s.res.args.reps; ++r) {
-        clear_memory(s);  // every rep starts from an empty KV cache; the last one stays for decode
-        long long t0 = monotonic_ns();
-        if (!decode_chunks(s, t)) return false;
-        double ms = ms_since(t0);
-        s.res.prefill_ms.push_back(ms);
-        s.res.prefill_tps.push_back((double) t.size() / ms * 1e3);
+        RepTiming t;
+        if (!run_rep(s, prompt, tok, t, true, r == s.res.args.reps - 1)) return false;
+        s.res.prefill_ms.push_back(t.prefill_ms);
+        s.res.prefill_tps.push_back((double) prompt.size() / t.prefill_ms * 1e3);
+        s.res.decode_ms.insert(s.res.decode_ms.end(), t.decode_ms.begin(), t.decode_ms.end());
     }
-    s.res.ops_prefill = s.ops.sorted();
-    s.res.ops_prefill_total_ms = s.ops.total_ms();
-    s.ops.reset();
-    return true;
-}
-
-bool run_decode(Session & s) {
-    s.sampler.set_phase("decode");
-    // Fixed token: per-token cost must not include sampling. Cache depth = prompt length.
-    std::vector<llama_token> tok = random_tokens(s, 1);
-    for (int i = 0; i < s.res.args.gen; ++i) {
-        long long t0 = monotonic_ns();
-        if (!decode_chunks(s, tok)) return false;
-        s.res.decode_ms.push_back(ms_since(t0));
-    }
-    s.res.ops_decode = s.ops.sorted();
-    s.res.ops_decode_total_ms = s.ops.total_ms();
     llama_perf_context_data p = llama_perf_context(s.ctx);
     s.res.perf_p_eval_ms = p.t_p_eval_ms;
     s.res.perf_eval_ms = p.t_eval_ms;

@@ -10,20 +10,14 @@
 #include "context-drafter.hpp"
 #include "ngram-draft.hpp"
 #include "draft-selector.hpp"
-#include <chrono>
+#include "speculative-accept.hpp"
+#include "speculative-stats.hpp"
 #include <cstdint>
 #include <deque>
 #include <memory>
 #include <vector>
 
 class StreamedWeights;
-
-// Per-decoder diagnostics: accepted-length histogram (index = tokens accepted in one verify batch) and time split.
-struct SpeculativeStats {
-    std::vector<int> accepted_histogram = std::vector<int>(33, 0);
-    double draft_ms = 0, verify_ms = 0, rollback_ms = 0;
-    int batches = 0, empty_drafts = 0;
-};
 
 struct SpeculativeToken {
     llama_token token;
@@ -36,7 +30,18 @@ public:
     SpeculativeDecoder(llama_context *context, StreamedWeights *weights, std::vector<llama_token> &fed, NgramDraftConfig config);
 
     // Next token as llama_sampler_sample(sampler, context, -1) would draw it; drafts only when `allow_draft`.
-    SpeculativeToken next(llama_sampler *sampler, const llama_vocab *vocab, bool allow_draft);
+    // `remaining` = tokens the caller still wants including this one: drafts and the bonus token never exceed it.
+    // A token drawn at a verify row (correction or bonus) is kept and becomes the head of the next verify batch.
+    SpeculativeToken next(llama_sampler *sampler, const llama_vocab *vocab, bool allow_draft, int remaining = INT32_MAX);
+
+    // Opt-in relaxed verification (spec-judge.hpp). Default Exact: output identical to plain decoding.
+    void set_verify_policy(VerifyPolicy policy, float temperature) { accept_rule_ = AcceptRule{policy, temperature}; }
+
+    // True while accepted or drawn tokens wait to be handed out (the caller must drain them before changing the context).
+    bool has_buffered() const { return !ready_.empty() || has_pending_; }
+    // Decodes one token that next() returned unfed, mirrors it in `fed`, and feeds the plain-step timing of the cost model.
+    void decode_plain(llama_token token);
+    void observe_plain_decode(double ms);  // a pure single-token metered decode took `ms`
 
     ~SpeculativeDecoder();  // logs "speculative drafted=… accepted=…" when anything was drafted
 
@@ -66,8 +71,8 @@ private:
     llama_token pending_ = 0;        // sampled, not fed (correction or bonus token)
     std::vector<uint8_t> snapshot_;
     int drafted_ = 0, accepted_ = 0;
-    double plain_ms_ = 0;                                        // smoothed plain step, from the gaps between plain tokens
-    std::chrono::steady_clock::time_point plain_since_{};
-    bool plain_open_ = false;
+    double plain_ms_ = 0;                                        // smoothed plain step (decode_plain)
+    bool enabled_ = true;  // off for sliding-window caches
+    AcceptRule accept_rule_;  // Exact unless set_verify_policy was called
     SpeculativeStats stats_;
 };

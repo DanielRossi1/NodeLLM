@@ -3,7 +3,7 @@ package nodellm.gateway
 import com.google.gson.JsonObject
 import nodellm.core.Identity
 
-class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (Identity) -> String = { "" },
+class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (Identity, Set<String>?) -> String = { _, _ -> "" },
                       private val defaults: () -> nodellm.core.SamplingSettings? = { null },
                       private val runs: RunOwnerCleanup = RunOwnerCleanup.NONE,
                       private val tokenLimit: (Identity) -> Int = { 2048 }) {
@@ -73,11 +73,12 @@ class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (I
         if (header.has("totalMessages")) header.get("totalMessages").asInt else header.getAsJsonArray("messages")?.size() ?: 0 } ?: 0 }.getOrDefault(0)
     /** Every stored message of an owned chat, or null when it is missing, too large or unreadable. */
     fun chatMessages(identity: Identity, id: String): List<JsonObject>? = runCatching { ChatArchiveMessages.read(storage, identity.userId, id) }.getOrNull()
-    fun personalize(identity: Identity, request: GenerationRequest): GenerationRequest {
+    /** [selected] are the skills this turn may index (null: every skill the node allows). */
+    fun personalize(identity: Identity, request: GenerationRequest, selected: Set<String>? = null): GenerationRequest {
         val profile = storage.profile(identity.userId)
         val parameters = defaults()?.defaultsFor(request.parameters,request.suppliedParameters,tokenLimit(identity)) ?: request.parameters
         return request.copy(parameters = PersonalTurn.apply(profile, parameters.copy(thinkingEffort = request.parameters.thinkingEffort),
-            skills(identity)))
+            skills(identity, selected)))
     }
     private companion object { val PROJECT_ROOT = Regex("/api/projects/[^/?]+") }
 }

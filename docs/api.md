@@ -38,7 +38,7 @@ gli scope `inference:submit`, `jobs:read`, `jobs:cancel`.
 | `dry_multiplier` | Estensione locale: 0–5; predefinito 0 disattiva il campionatore DRY (penalità per sequenze ripetute) |
 | `dry_base` | Estensione locale: 1–4; predefinito 1.75; usato solo con DRY attivo |
 | `dry_allowed_length` | Estensione locale: intero 1–20; predefinito 2; lunghezza di sequenza tollerata prima della penalità |
-| `dry_penalty_last_n` | Estensione locale: intero -1–32768; -1 (predefinito) usa tutta la finestra di contesto, 0 disattiva la penalità |
+| `dry_penalty_last_n` | Estensione locale: intero -1–1048576; -1 (predefinito) usa tutta la finestra di contesto, 0 disattiva la penalità |
 | `dry_sequence_breakers` | Estensione locale: da 0 a 8 stringhe, ciascuna da 1 a 16 caratteri senza NUL; predefinito `["\n", ":", "\"", "*"]` |
 | Valori non numerici, `NaN`, infiniti o fuori intervallo | Rifiutati con 400 `INVALID_REQUEST`; nessun valore viene corretto in silenzio |
 | `logprobs` | Solo booleano `false` |
@@ -490,3 +490,17 @@ text, and usage remains the runtime counters. Empty output stays empty, includin
 an immediate stop or failure without text. Interrupted reasoning can remain
 partial; no closing marker, answer or successful completion is fabricated.
 This framing adds no reasoning field, tool approval or automatic continuation.
+
+## User skills and per-chat selection
+
+Each identity (the phone master, a client key) lists and changes only its own skills. Every route needs `inference:submit`.
+
+- `GET /api/skills`: visible guides (`name`, `description`, `source` = `packaged`, `shared` or `own`, `customized`, `defaultOn`), `defaultsOff`.
+- `GET /api/skills/{name}`: full text fields `description` and `content`. Names the identity cannot see are 404.
+- `PUT /api/skills/own/{name}` and `DELETE /api/skills/own/{name}`: the identity's own guides, body `{description, content}`. A packaged name is refused.
+- `PUT /api/skills/custom/{name}` and `DELETE /api/skills/custom/{name}`: the identity's copy of a packaged guide (customize and reset). Packaged files are never changed.
+- `GET` and `PUT /api/chats/{id}/skills`: the guides a saved chat selected, body `{"skills": ["name", ...]}`. Other users' chats are 404.
+- `POST /api/conversations/runs` accepts `skills` (list of names). Absent means the default: every visible guide not left off in the profile (`skillsOff`, set with `PATCH /api/profile`). Names are intersected with what the node allows; the model's index lists only those, and `skills.read` refuses any other name with a clear tool error.
+- A `@name` in the latest user message preloads the text of that guide when it is selected and visible.
+
+Skills grant no permissions. The packaged guides are English (checked by `BuiltinSkillsEnglishChecks`).

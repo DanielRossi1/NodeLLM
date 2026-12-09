@@ -2,6 +2,7 @@ export const notices = [
   ['llama.cpp', [['License', '/licenses/llama.cpp.txt']]],
   ['QuickJS', [['License', '/licenses/quickjs.txt']]],
   ['MicroPython', [['License', '/licenses/micropython.txt']]],
+  ['Khronos OpenCL headers', [['License', '/licenses/opencl-headers.txt']]],
   ['NanoHTTPD', [['License', '/licenses/nanohttpd.txt']]],
   ['nlohmann/json', [['License', '/licenses/nlohmann-json.txt']]],
   ['libc++', [['License', '/licenses/libc++.txt']]],

@@ -17,6 +17,8 @@ fun main() {
     check(runCatching { SamplingSettings(seed=4294967295L) }.isFailure)
     check(runCatching { SamplingSettings(topK=-1) }.isFailure)
     check(runCatching { SamplingSettings(minP=Double.NaN) }.isFailure)
+    check(SamplingSettings().topK == 0 && SamplingSettings().withSpeedTopK().topK == 96) { "speed top-k is opt-in, default stays 0" }
+    check(SamplingSettings(topK=40).withSpeedTopK().topK == 40) { "an explicit top-k is never overridden by the speed preset" }
     check(runCatching { SamplingSettings(topP=Double.MIN_VALUE) }.isFailure)
     val implicit = preset.generation.defaultsFor(GenerationParameters(),emptySet(),32)
     check(implicit.maximumTokens == 32 && implicit.temperature == .8 && implicit.seed == 42L && implicit.topK == 20)

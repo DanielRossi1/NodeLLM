@@ -9,7 +9,9 @@ internal class ToolRun(val identity: Identity, val tool: String, val arguments: 
                        /** Normalized URLs the conversation already showed (see [FetchProvenance]); empty means none. */
                        val trusted: Set<String> = emptySet(),
                        /** Argument names the server bound itself (project, chat, base token); the model never chose them. */
-                       val bound: Set<String> = emptySet()) {
+                       val bound: Set<String> = emptySet(),
+                       /** Skills the chat selected; null when no selection applies. Only skills.read reads it. */
+                       val selectedSkills: Set<String>? = null) {
     val id = UUID.randomUUID().toString()
     val request: ToolRequest
     var scheduled = false // Broker lock; keeps queued/running work live after a logical cancellation.

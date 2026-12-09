@@ -31,5 +31,19 @@ fun main() {
     check(marker.interruptions("model-b.gguf") == 0) { "other file has no run" }
     check(marker.noteInterruption("model-b.gguf") && marker.interruptions("model-b.gguf") == 1 && marker.interruptions("model-a.gguf") == 0) { "other file resets the run" }
     check(marker.clearInterruptions() && marker.interruptions("model-b.gguf") == 0) { "a finished load clears the run" }
+    // One transaction: marker cleared and streak raised together; a crash between two writes cannot happen (single writeAll).
+    check(marker.begin("model-a.gguf", 9L) && marker.takeInterrupted("model-b.gguf") == null && marker.interrupted() != null) { "another file leaves the marker" }
+    val counting = object : RememberedModel.Store {
+        val inner = MarkerStore(); var singles = 0; var batches = 0
+        override fun read(key: String) = inner.read(key)
+        override fun write(key: String, value: String?): Boolean { singles++; return inner.write(key, value) }
+        override fun writeAll(values: Map<String, String?>): Boolean { batches++; return values.all { (k, v) -> inner.write(k, v) } }
+    }
+    val atomic = LoadMarker(counting)
+    check(atomic.begin("m.gguf", 1L)) ; counting.singles = 0
+    val (taken, before) = atomic.takeInterrupted("m.gguf")!!
+    check(taken.fileName == "m.gguf" && before == 0 && counting.batches == 1 && counting.singles == 0) { "one batch, no single writes" }
+    check(atomic.interrupted() == null && atomic.interruptions("m.gguf") == 1) { "marker gone and count raised together" }
+    check(atomic.takeInterrupted("m.gguf") == null && atomic.begin("m.gguf", 2L) && atomic.takeInterrupted("m.gguf")!!.second == 1 && atomic.interruptions("m.gguf") == 2)
     println("Load marker checks passed: start time, end, legacy record, refused write, file separator and interruption runs")
 }

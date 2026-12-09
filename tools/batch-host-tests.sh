@@ -17,13 +17,30 @@ if [[ ! -f "$out/llama-host/bin/libllama.so" || "$(cat "$out/llama-host/.nodellm
   cp "$src/.nodellm-stamp" "$out/llama-host/.nodellm-stamp"
 fi
 mkdir -p "$out/bin"
-g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I native -I "$src/include" -I "$src/ggml/include" \
-  native/batch-llama-tests.cpp native/slot-run.cpp native/batch-engine.cpp native/batch-group.cpp \
-  native/host-tests/native-log-stub.cpp -L "$out/llama-host/bin" -lllama -lggml -lggml-base \
-  -Wl,-rpath,"$out/llama-host/bin" -o "$out/bin/batch-llama"
+for test in batch-llama batch-prefix-llama batch-drift-llama; do
+  g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I native -I "$src/include" -I "$src/ggml/include" \
+    native/$test-tests.cpp native/slot-run.cpp native/batch-engine.cpp native/batch-group.cpp native/batch-step-run.cpp native/batch-prefix.cpp \
+    native/host-tests/native-log-stub.cpp -L "$out/llama-host/bin" -lllama -lggml -lggml-base \
+    -Wl,-rpath,"$out/llama-host/bin" -o "$out/bin/$test"
+done
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -I native -I "$src/include" -I "$src/ggml/include" native/replay-determinism-llama-tests.cpp \
+  -L "$out/llama-host/bin" -lllama -lggml -lggml-base -Wl,-rpath,"$out/llama-host/bin" -o "$out/bin/replay-determinism"
+# Arguments are model paths, optionally "path:exact" to require row invariance (batch-drift-llama-tests.cpp).
 models=("$@")
-[ ${#models[@]} -gt 0 ] || models=(build/models/Qwen3-0.6B-Q8_0.gguf build/models-src/qwen35-2b-mtp-q4_k_m.gguf)
-for model in "${models[@]}"; do
-  if [ -f "$model" ]; then "$out/bin/batch-llama" "$model"; else echo "batch llama checks skipped: $model absent"; fi
+if [ ${#models[@]} -eq 0 ]; then
+  models=(build/models/Qwen3-0.6B-Q8_0.gguf:exact)
+  for hybrid in build/models-src/qwen35-2b-mtp-q4_k_m.gguf build/x10/draft-model/gguf/q35-08b-Q4_0.gguf; do
+    [ -f "$hybrid" ] && { models+=("$hybrid:exact"); break; }
+  done
+fi
+for entry in "${models[@]}"; do
+  model="${entry%:exact}"
+  mode=""; [ "$entry" != "$model" ] && mode="exact"
+  if [ -f "$model" ]; then
+    "$out/bin/batch-llama" "$model"
+    "$out/bin/batch-prefix-llama" "$model"
+    "$out/bin/batch-drift-llama" "$model" $mode
+    "$out/bin/replay-determinism" "$model"
+  else echo "batch llama checks skipped: $model absent"; fi
 done
 echo "batch host tests passed"

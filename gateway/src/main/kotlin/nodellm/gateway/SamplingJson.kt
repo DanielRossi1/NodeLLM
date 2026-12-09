@@ -51,7 +51,7 @@ object SamplingJson {
     }
     /** Optional fields absent from [data] keep the [stored] value (the effective preset the master saw): absent is not a default. */
     fun preset(data: JsonObject, stored: ModelPreset? = null): ModelPreset {
-        val fields = JsonFields(data.toString().toByteArray(),setOf("contextSize","threads","systemPrompt","generation"),setOf("kvCache","automatic","streaming","automaticThreads","batchThreads","batchSize","microBatchSize","weightsInRam"))
+        val fields = JsonFields(data.toString().toByteArray(),setOf("contextSize","threads","systemPrompt","generation"),setOf("kvCache","kvValueCache","automatic","streaming","automaticThreads","batchThreads","batchSize","microBatchSize","weightsInRam"))
         val automaticThreads = data.get("automaticThreads")?.also { require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) }?.asBoolean ?: stored?.automaticThreads ?: false
         val batchThreads = if (fields.has("batchThreads")) fields.int("batchThreads") else stored?.batchThreads ?: 0
         val automatic = data.get("automatic")?.also { require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) }?.asBoolean ?: stored?.automatic ?: false
@@ -60,7 +60,8 @@ object SamplingJson {
         val microBatchSize = if (fields.has("microBatchSize")) fields.int("microBatchSize") else stored?.microBatchSize ?: 0
         val weightsInRam = data.get("weightsInRam")?.also { require(it.isJsonPrimitive && it.asJsonPrimitive.isBoolean) }?.asBoolean ?: stored?.weightsInRam ?: false
         val kvCache = if (fields.has("kvCache")) KvCacheMode.valueOf(fields.string("kvCache",16)) else stored?.kvCache ?: KvCacheMode.F16
+        val kvValueCache = if (fields.has("kvValueCache")) fields.optionalValueCache() else stored?.kvValueCache
         return ModelPreset(fields.int("contextSize"),fields.int("threads"),fields.string("systemPrompt",8000),
-            parse(data.getAsJsonObject("generation")).sampling, kvCache,automatic,streaming,automaticThreads,batchThreads,batchSize,microBatchSize,weightsInRam).also { it.validate() }
+            parse(data.getAsJsonObject("generation")).sampling, kvCache,automatic,streaming,automaticThreads,batchThreads,batchSize,microBatchSize,weightsInRam,kvValueCache).also { it.validate() }
     }
 }

@@ -25,6 +25,18 @@ class LoadMarker(private val store: RememberedModel.Store) {
         return InterruptedLoad(raw.substring(separator + 1), raw.substring(0, separator).toLongOrNull())
     }
 
+    /**
+     * Consumes the unfinished load of [fileName] in ONE store transaction: the marker is cleared and the interruption count raised
+     * together, so a crash between the two can never lose the count or leave a marker that is counted twice. Returns the load and
+     * the count that held BEFORE this interruption, or null when the marker names another file or none exists.
+     */
+    fun takeInterrupted(fileName: String): Pair<InterruptedLoad, Int>? {
+        val load = interrupted()?.takeIf { it.fileName == fileName } ?: return null
+        val before = interruptions(fileName)
+        store.writeAll(mapOf(KEY to null, STREAK_KEY to "$fileName$SEPARATOR${before + 1}"))
+        return load to before
+    }
+
     /** How many consecutive loads of [fileName] were interrupted; zero for any other file. */
     fun interruptions(fileName: String): Int {
         val raw = store.read(STREAK_KEY) ?: return 0

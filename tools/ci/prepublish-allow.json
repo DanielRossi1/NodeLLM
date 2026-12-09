@@ -329,6 +329,24 @@
       "rule": "ai-trace",
       "reason": "Upstream SQLite source comment, third-party text kept unmodified; not a project trace.",
       "contains": "so Claude"
+    },
+    {
+      "path": "native/grammar-drafter.cpp",
+      "rule": "secret-assignment",
+      "reason": "C++ local named token holds a llama vocabulary id from the sampler, not a credential.",
+      "contains": "token = "
+    },
+    {
+      "path": "native/relaxed-verify-llama-tests.cpp",
+      "rule": "secret-assignment",
+      "reason": "C++ local named token holds a llama vocabulary id from the sampler, not a credential.",
+      "contains": "token = "
+    },
+    {
+      "path": "docs/measurement-rig.md",
+      "rule": "ai-trace",
+      "reason": "Names the tracked project requirements file AGENTS.md as a source of the requirement, not an excluded file.",
+      "contains": "AGENTS.md"
     }
   ]
 }

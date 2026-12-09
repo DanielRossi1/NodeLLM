@@ -1,4 +1,5 @@
 #include "stream-ring.hpp"
+#include "abort-signal.hpp"
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
@@ -80,7 +81,13 @@ void StreamRing::block_begin(int layer) {
     enqueue_through(id + static_cast<int64_t>(slot_count_) - 1);
     changed_.notify_all();
     const auto waiting_since = std::chrono::steady_clock::now();
-    changed_.wait(lock, [&] { return !error_.empty() || (slots_[slot].occupant == id && slots_[slot].ready); });
+    const auto ready = [&] { return !error_.empty() || (slots_[slot].occupant == id && slots_[slot].ready); };
+    while (!changed_.wait_for(lock, std::chrono::milliseconds(kAbortPollMs), ready)) {
+        if (!abort_check_ || !abort_check_()) continue;
+        stats_.wait_ns += elapsed_ns(waiting_since);
+        error_reported_ = true;  // like a failed read: the next begin drops the stale requests and starts clean
+        throw DecodeAborted();
+    }
     stats_.wait_ns += elapsed_ns(waiting_since);
     if (!error_.empty()) { error_reported_ = true; throw std::runtime_error(error_); }
 }

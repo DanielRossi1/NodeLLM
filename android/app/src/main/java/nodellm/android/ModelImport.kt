@@ -23,7 +23,7 @@ class ModelImport(private val node: NodeRuntime) {
         }
     }
 
-    private fun run(state: String, start: String, done: String, model: String? = null, work: () -> Unit) {
+    internal fun run(state: String, start: String, done: String, model: String? = null, work: () -> Unit) {
         node.operations.requireIdle()
         if (!node.modelTask.begin(state, start, model)) throw nodellm.gateway.NodeBusy("Another model operation is in progress.")
         node.notifyUi()

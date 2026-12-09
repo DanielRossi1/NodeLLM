@@ -18,7 +18,7 @@ import java.util.concurrent.TimeUnit
  * race-free acquire/close is [LockController]; this class only adapts Android locks and samples the signals.
  */
 class WorkLocks(context: Context, private val node: NodeRuntime) : AutoCloseable {
-    private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "nodellm-locks").apply { isDaemon = true } }
+    private val timer = Executors.newSingleThreadScheduledExecutor(BackgroundThreads.factory("nodellm-locks"))
     private val wake = context.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nodellm:work").apply { setReferenceCounted(false) }
     private val wifiManager = context.applicationContext.getSystemService(WifiManager::class.java)
     @Suppress("DEPRECATION") private val wifiLocks = listOfNotNull(

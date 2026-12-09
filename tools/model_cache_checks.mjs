@@ -34,5 +34,7 @@ const threadControl=controls(threadForm,'id2',{contextSize:2048,threads:4,kvCach
 threadInputs.automaticThreads.checked=true;assert(threadControl.changed(),'toggling automatic threads is a change');
 threadControl.rebase();assert.equal(threadControl.changed(),false,'after a save the baseline is refreshed');
 threadInputs.threads.value='6';assert(threadControl.changed());threadControl.rebase();assert.equal(threadControl.changed(),false);
+assert.match(automaticText({fits:true,streamed:true,contextSize:32768,maximumTokens:16384,freeBytes:3<<30,ramLimited:false}),/weights streamed from storage/);
+assert.match(automaticText({fits:true,streamed:false,contextSize:8192,maximumTokens:4096,freeBytes:3<<30,ramLimited:true}),/weights fully in RAM/);
 assert.match(automaticText({fits:false,contextSize:2048,maximumTokens:1024}),/not enough free RAM/);
 console.log('KV preview checks passed: live context/precision, current input budget, stale response rejection and failed estimate cleared');

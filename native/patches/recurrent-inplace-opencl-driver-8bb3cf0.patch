@@ -1,0 +1,59 @@
+diff --color -ruN a/ggml/src/ggml-opencl/ggml-opencl.cpp b/ggml/src/ggml-opencl/ggml-opencl.cpp
+--- a/ggml/src/ggml-opencl/ggml-opencl.cpp
++++ b/ggml/src/ggml-opencl/ggml-opencl.cpp
+@@ -460,6 +460,7 @@
+     std::string    device_name;
+     cl_device_type device_type;
+     std::string    device_version;
++    std::string    driver_version; // CL_DRIVER_VERSION at probe time (nodellm: identifies the driver for the self-test)
+ 
+     // Initialized by ggml_cl_init().
+     ggml_backend_opencl_context * backend_ctx = nullptr;
+@@ -6609,6 +6610,7 @@
+         cl_device_type type;
+         char name[128];
+         char version[128];
++        char driver[128];
+     };
+ 
+     enum { NPLAT = 16, NDEV = 16 };
+@@ -6651,6 +6653,8 @@
+             CL_CHECK(clGetDeviceInfo(d->id, CL_DEVICE_NAME, sizeof(d->name), &d->name, NULL));
+             CL_CHECK(clGetDeviceInfo(d->id, CL_DEVICE_TYPE, sizeof(d->type), &d->type, NULL));
+             CL_CHECK(clGetDeviceInfo(d->id, CL_DEVICE_VERSION, sizeof(d->version), &d->version, NULL));
++            d->driver[0] = '\0';
++            clGetDeviceInfo(d->id, CL_DRIVER_VERSION, sizeof(d->driver), &d->driver, NULL);
+ 
+             if (p->default_device == NULL && d->type == CL_DEVICE_TYPE_GPU) {
+                 p->default_device = d;
+@@ -6779,6 +6783,7 @@
+             /*.device_name      =*/dev->name,
+             /*.device_type      =*/dev->type,
+             /*.device_version   =*/dev->version,
++            /*.driver_version   =*/dev->driver,
+             /*.backend_ctx      =*/nullptr,
+             /*.buffer_type      =*/{},
+             /*.context          =*/shared_context,
+@@ -13506,11 +13511,21 @@
+     GGML_UNUSED(index);
+ }
+ 
++// Driver identification for the app: const char * (*)(ggml_backend_dev_t), valid while the library is loaded.
++static const char * ggml_backend_opencl_device_driver_version(ggml_backend_dev_t dev) {
++    return ((ggml_backend_opencl_device_context *) dev->context)->driver_version.c_str();
++}
++
++static void * ggml_backend_opencl_reg_get_proc_address(ggml_backend_reg_t reg, const char * name) {
++    GGML_UNUSED(reg);
++    return strcmp(name, "ggml_backend_opencl_driver_version") == 0 ? (void *) ggml_backend_opencl_device_driver_version : NULL;
++}
++
+ static struct ggml_backend_reg_i ggml_backend_opencl_reg_i = {
+     /* .get_name         = */ ggml_backend_opencl_reg_get_name,
+     /* .device_count     = */ ggml_backend_opencl_reg_device_count,
+     /* .device_get       = */ ggml_backend_opencl_reg_device_get,
+-    /* .get_proc_address = */ NULL,
++    /* .get_proc_address = */ ggml_backend_opencl_reg_get_proc_address,
+ };
+ 
+ ggml_backend_reg_t ggml_backend_opencl_reg(void) {

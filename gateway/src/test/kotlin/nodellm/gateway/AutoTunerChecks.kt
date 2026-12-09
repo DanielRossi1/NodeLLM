@@ -23,8 +23,8 @@ private class FakeHost(private val decodeRate: Map<Int, Double>, private val pre
 }
 
 private val topology = CpuTopology(listOf(CpuCluster(null, listOf(0, 1, 2, 3))), 4, true)
-private val decodeRates = mapOf(1 to 5.0, 2 to 9.0, 4 to 7.0)
-private val prefillRates = mapOf(1 to 25.0, 2 to 60.0, 4 to 100.0)
+private val decodeRates = mapOf(1 to 5.0, 2 to 9.0, 3 to 8.0, 4 to 7.0)
+private val prefillRates = mapOf(1 to 25.0, 2 to 60.0, 3 to 80.0, 4 to 100.0)
 
 fun main() {
     val normal = FakeHost(decodeRates, prefillRates)
@@ -70,7 +70,7 @@ fun main() {
     check(partialOutcome.evidence.count { it.phase == "decode" } == 1) { "the measured candidate stays visible as evidence" }
 
     // A lower prompt count must beat the current one beyond the tie ratio; an exact tie keeps the current count.
-    val tiedBatch = AutoTuner(FakeHost(decodeRates, mapOf(1 to 25.0, 2 to 100.0, 4 to 100.0)), topology, 4, 4,
+    val tiedBatch = AutoTuner(FakeHost(decodeRates, mapOf(1 to 25.0, 2 to 100.0, 3 to 100.0, 4 to 100.0)), topology, 4, 4,
         yielding = { false }, clock = { 0L }).run()
     check(tiedBatch.state == TuningState.TUNED && tiedBatch.decode == 2 && tiedBatch.batch == 4) { "tied lower batch keeps current: $tiedBatch" }
 
@@ -84,5 +84,13 @@ fun main() {
     // An unmeasured current value is not a measured winner: the same single-candidate sweep keeps it and is not stored.
     val unmeasuredCurrent = AutoTuner(FakeHost(decodeRates, prefillRates), single, 4, 4, yielding = { false }, clock = { 0L }).run()
     check(unmeasuredCurrent.state == TuningState.KEPT && unmeasuredCurrent.decode == 4 && unmeasuredCurrent.batch == 4) { "unmeasured current is kept, not stored: $unmeasuredCurrent" }
+    // Unreadable sysfs (fallback topology): nothing is measured, the plan default stays, and the outcome is not stored.
+    val blind = FakeHost(decodeRates, prefillRates)
+    val unreadable = AutoTuner(blind, CpuTopologyClassifier.discover({ null }, 8), 4, 4, yielding = { false }, clock = { 0L }).run()
+    check(unreadable.state == TuningState.KEPT && unreadable.stopReason == "topology-unreadable" && blind.benches.isEmpty() && blind.setCalls.isEmpty()) { "unreadable topology: $unreadable" }
+    // The sweep starts from the default and goes down: the first measured candidate is the current decode count.
+    val order = FakeHost(decodeRates, prefillRates)
+    AutoTuner(order, topology, 4, 4, yielding = { false }, clock = { 0L }).run()
+    check(order.benches.map { it.first }.distinct().take(3) == listOf(4, 3, 2)) { "descending candidates: ${order.benches}" }
     println("AutoTunerChecks passed")
 }

@@ -9,15 +9,29 @@ static void check(bool condition, const char *name) {
 }
 
 int main() {
-    // Packing: the master lane first, then submission order, while the batch has room.
-    std::vector<StepCandidate> pending{{1, false, 0}, {1, false, 1}, {64, true, 2}, {200, false, 3}};
-    auto chosen = pack_step(pending, 256);
-    check(chosen.size() == 3 && chosen[0] == 2 && chosen[1] == 0 && chosen[2] == 1, "master first, then order; 200 does not fit");
-    chosen = pack_step({{300, false, 0}, {1, false, 1}}, 256);
-    check(chosen.size() == 1 && chosen[0] == 0, "the first submission is always taken");
-    chosen = pack_step({{250, false, 0}, {10, false, 1}, {6, false, 2}}, 256);
-    check(chosen.size() == 2 && chosen[1] == 2, "a later smaller submission fills the remaining room");
-    check(pack_step({}, 256).empty(), "nothing pending");
+    // Planning without a budget: decode lanes first (master first), then prompt pieces in order while the batch has room.
+    using Plan = std::vector<StepTake>;
+    auto sizes = [](const Plan &plan) { std::vector<long> out; for (const auto &take : plan) out.push_back(static_cast<long>(take.index) * 1000 + take.count); return out; };
+    std::vector<StepCandidate> pending{{1, false, true, 0}, {1, false, true, 1}, {64, true, false, 2}, {200, false, false, 3}};
+    auto chosen = plan_step(pending, 256, -1);
+    check(sizes(chosen) == std::vector<long>{1, 1001, 2064}, "decodes first, master chunk next; 200 does not fit");
+    chosen = plan_step({{300, false, false, 0}, {1, false, true, 1}}, 256, -1);
+    check(sizes(chosen) == std::vector<long>{1001}, "decode first; the oversized piece waits");
+    chosen = plan_step({{250, false, false, 0}, {10, false, false, 1}, {6, false, false, 2}}, 256, -1);
+    check(sizes(chosen) == std::vector<long>{250, 2006}, "a later smaller piece fills the remaining room");
+    check(plan_step({}, 256, -1).empty(), "nothing pending");
+    chosen = plan_step({{100, true, false, 0}, {1, false, true, 1}}, 256, -1);
+    check(sizes(chosen) == std::vector<long>{1001, 100}, "a master prompt piece does not delay a client decode token");
+
+    // Planning with a prefill budget while a lane decodes: pieces are cut, the decode token always rides.
+    chosen = plan_step({{1, false, true, 0}, {200, false, false, 1}}, 256, 40);
+    check(sizes(chosen) == std::vector<long>{1, 1040}, "partial take of 40 prompt tokens");
+    chosen = plan_step({{1, false, true, 0}, {30, false, false, 1}, {50, false, false, 2}}, 256, 40);
+    check(sizes(chosen) == std::vector<long>{1, 1030, 2010}, "budget shared across pieces in order");
+    chosen = plan_step({{200, false, false, 0}, {300, false, false, 1}}, 256, 40);
+    check(sizes(chosen) == std::vector<long>{200}, "no decode lane: the budget does not apply");
+    chosen = plan_step({{1, false, true, 0}, {200, false, false, 1}}, 64, 500);
+    check(sizes(chosen) == std::vector<long>{1, 1063}, "budget above n_batch is capped by the room");
 
     // Gathering: every member waiting, or the window elapsed for the oldest submission.
     check(gather_complete(3, 3, 0, 3000), "all members waiting");

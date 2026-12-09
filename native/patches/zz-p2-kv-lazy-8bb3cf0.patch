@@ -1,0 +1,393 @@
+diff --color -ruN -x .nodellm-stamp orig/ggml/include/ggml-backend.h work/ggml/include/ggml-backend.h
+--- a/ggml/include/ggml-backend.h	2026-10-12 19:01:44.000000000 +0200
++++ b/ggml/include/ggml-backend.h	2026-12-07 08:32:46.348591592 +0100
+@@ -457,6 +457,14 @@
+     // CPU buffer types are always available
+     GGML_API ggml_backend_buffer_t      ggml_backend_cpu_buffer_from_ptr(void * ptr, size_t size);
+     GGML_API ggml_backend_buffer_type_t ggml_backend_cpu_buffer_type(void);
++    // Host buffers backed by anonymous mmap (MAP_NORESERVE): pages cost RSS only once written. clear(0) hands the pages back to the
++    // kernel (MADV_DONTNEED), which reads as zeros again. Used for the KV cache. Falls back to the plain CPU type off Linux.
++    GGML_API ggml_backend_buffer_type_t ggml_backend_cpu_lazy_zero_buffer_type(void);
++    // Bytes of [buffer] currently backed by physical pages (mincore); the full size for any other buffer type.
++    GGML_API size_t                     ggml_backend_buffer_resident_bytes(ggml_backend_buffer_t buffer);
++    // Gives the pages fully inside [offset, offset + size) of a lazy-zero buffer back to the kernel; they read as zeros afterwards.
++    // Returns the bytes released (0 for other buffer types).
++    GGML_API size_t                     ggml_backend_buffer_release_range(ggml_backend_buffer_t buffer, size_t offset, size_t size);
+ 
+ #ifdef  __cplusplus
+ }
+diff --color -ruN -x .nodellm-stamp orig/ggml/src/ggml-backend.cpp work/ggml/src/ggml-backend.cpp
+--- a/ggml/src/ggml-backend.cpp	2026-12-03 11:04:59.052444037 +0100
++++ b/ggml/src/ggml-backend.cpp	2026-12-07 08:40:47.644882152 +0100
+@@ -2608,6 +2608,120 @@
+     return &ggml_backend_cpu_buffer_type;
+ }
+ 
++// Lazy-zero CPU buffers (KV cache): anonymous private mappings, untouched pages are free.
++#if defined(__linux__)
++#include <sys/mman.h>
++#include <unistd.h>
++static size_t ggml_lazy_page_size(void) { static const size_t page = (size_t) sysconf(_SC_PAGESIZE); return page; }
++static size_t ggml_lazy_mapped_size(size_t size) { const size_t page = ggml_lazy_page_size(); return (size + page - 1) / page * page; }
++
++static void ggml_backend_cpu_lazy_buffer_free_buffer(ggml_backend_buffer_t buffer) {
++    munmap(buffer->context, ggml_lazy_mapped_size(buffer->size));
++}
++
++static void ggml_backend_cpu_lazy_buffer_clear(ggml_backend_buffer_t buffer, uint8_t value) {
++    GGML_ASSERT(buffer);
++    if (value == 0) {
++        // The mapping is private and anonymous: DONTNEED drops the pages and the kernel supplies zeros on the next touch.
++        if (madvise(buffer->context, ggml_lazy_mapped_size(buffer->size), MADV_DONTNEED) == 0) {
++            return;
++        }
++    }
++    memset(buffer->context, value, buffer->size);
++}
++
++static const struct ggml_backend_buffer_i ggml_backend_cpu_lazy_buffer_i = {
++    /* .free_buffer     = */ ggml_backend_cpu_lazy_buffer_free_buffer,
++    /* .get_base        = */ ggml_backend_cpu_buffer_get_base,
++    /* .init_tensor     = */ NULL,
++    /* .memset_tensor   = */ ggml_backend_cpu_buffer_memset_tensor,
++    /* .set_tensor      = */ ggml_backend_cpu_buffer_set_tensor,
++    /* .get_tensor      = */ ggml_backend_cpu_buffer_get_tensor,
++    /* .set_tensor_2d   = */ NULL,
++    /* .get_tensor_2d   = */ NULL,
++    /* .cpy_tensor      = */ ggml_backend_cpu_buffer_cpy_tensor,
++    /* .clear           = */ ggml_backend_cpu_lazy_buffer_clear,
++    /* .reset           = */ NULL,
++};
++
++static const char * ggml_backend_cpu_lazy_buffer_type_get_name(ggml_backend_buffer_type_t buft) {
++    return "CPU_LazyKV";
++
++    GGML_UNUSED(buft);
++}
++
++static ggml_backend_buffer_t ggml_backend_cpu_lazy_buffer_type_alloc_buffer(ggml_backend_buffer_type_t buft, size_t size) {
++    void * data = mmap(NULL, ggml_lazy_mapped_size(size ? size : 1), PROT_READ | PROT_WRITE,
++                       MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
++    if (data == MAP_FAILED) {
++        GGML_LOG_ERROR("%s: failed to map buffer of size %zu\n", __func__, size);
++        return NULL;
++    }
++    // Page-granular residency is the point of this buffer: a transparent huge page would make 2 MiB resident per touched byte.
++    madvise(data, ggml_lazy_mapped_size(size ? size : 1), MADV_NOHUGEPAGE);
++    return ggml_backend_buffer_init(buft, ggml_backend_cpu_lazy_buffer_i, data, size);
++}
++
++ggml_backend_buffer_type_t ggml_backend_cpu_lazy_zero_buffer_type(void) {
++    static struct ggml_backend_buffer_type type = {
++        /* .iface   = */ {
++            /* .get_name            = */ ggml_backend_cpu_lazy_buffer_type_get_name,
++            /* .alloc_buffer        = */ ggml_backend_cpu_lazy_buffer_type_alloc_buffer,
++            /* .alloc_buffer_n      = */ NULL,
++            /* .get_alignment       = */ ggml_backend_cpu_buffer_type_get_alignment,
++            /* .get_max_size        = */ NULL,
++            /* .get_alloc_size      = */ NULL,
++            /* .get_alloc_size_n    = */ NULL,
++            /* .is_host             = */ ggml_backend_cpu_buffer_type_is_host,
++        },
++        /* .device  = */ NULL,
++        /* .context = */ NULL,
++    };
++    return &type;
++}
++
++static bool ggml_backend_buffer_is_lazy(ggml_backend_buffer_t buffer) {
++    return buffer && buffer->iface.free_buffer == ggml_backend_cpu_lazy_buffer_free_buffer;
++}
++
++size_t ggml_backend_buffer_resident_bytes(ggml_backend_buffer_t buffer) {
++    if (!ggml_backend_buffer_is_lazy(buffer)) {
++        return buffer ? buffer->size : 0;
++    }
++    const size_t page = ggml_lazy_page_size(), length = ggml_lazy_mapped_size(buffer->size);
++    unsigned char vec[4096];
++    size_t resident = 0;
++    for (size_t at = 0; at < length;) {
++        const size_t chunk = std::min(length - at, sizeof(vec) * page);
++        if (mincore((char *) buffer->context + at, chunk, vec) != 0) {
++            return buffer->size; // unknown: report the worst case
++        }
++        for (size_t i = 0; i < (chunk + page - 1) / page; ++i) {
++            resident += (vec[i] & 1) ? page : 0;
++        }
++        at += chunk;
++    }
++    return std::min(resident, buffer->size);
++}
++
++size_t ggml_backend_buffer_release_range(ggml_backend_buffer_t buffer, size_t offset, size_t size) {
++    if (!ggml_backend_buffer_is_lazy(buffer) || offset >= buffer->size) {
++        return 0;
++    }
++    const size_t page = ggml_lazy_page_size();
++    const size_t end = std::min(offset + size, buffer->size);
++    const size_t first = (offset + page - 1) / page * page, last = end / page * page;
++    if (last <= first || madvise((char *) buffer->context + first, last - first, MADV_DONTNEED) != 0) {
++        return 0;
++    }
++    return last - first;
++}
++#else
++ggml_backend_buffer_type_t ggml_backend_cpu_lazy_zero_buffer_type(void) { return ggml_backend_cpu_buffer_type(); }
++size_t ggml_backend_buffer_resident_bytes(ggml_backend_buffer_t buffer) { return buffer ? buffer->size : 0; }
++size_t ggml_backend_buffer_release_range(ggml_backend_buffer_t, size_t, size_t) { return 0; }
++#endif
++
+ static const char * ggml_backend_cpu_buffer_from_ptr_type_get_name(ggml_backend_buffer_type_t buft) {
+     return "CPU_Mapped";
+ 
+diff --color -ruN -x .nodellm-stamp orig/include/llama.h work/include/llama.h
+--- a/include/llama.h	2026-12-03 11:04:59.068460293 +0100
++++ b/include/llama.h	2026-12-07 08:34:30.586731137 +0100
+@@ -763,6 +763,19 @@
+             llama_memory_t mem,
+                       bool data);
+ 
++    // Gives the pages of unused KV cells back to the OS (needs llama_kv_lazy_zero_set(true) before the context was created).
++    // Returns the bytes released.
++    LLAMA_API size_t llama_memory_trim(llama_memory_t mem);
++
++    // Bytes of the KV cache buffers currently backed by physical pages (the full size when the cache is not lazy)
++    LLAMA_API size_t llama_memory_resident_bytes(llama_memory_t mem);
++
++    // Bytes one more token adds to the cache once written (attention K and V of every layer); 0 for caches without cells
++    LLAMA_API size_t llama_memory_bytes_per_token(llama_memory_t mem);
++
++    // KV cache buffers of contexts created after this call are lazily zero-filled anonymous mappings (CPU only)
++    LLAMA_API void llama_kv_lazy_zero_set(bool enabled);
++
+     // Removes all tokens that belong to the specified sequence and have positions in [p0, p1)
+     // Returns false if a partial sequence cannot be removed. Removing a whole sequence never fails
+     // seq_id < 0 : match any sequence [TAG_LLAMA_SEQ_ID_NEG]
+diff --color -ruN -x .nodellm-stamp orig/src/llama-context.cpp work/src/llama-context.cpp
+--- a/src/llama-context.cpp	2026-12-03 11:04:59.045525231 +0100
++++ b/src/llama-context.cpp	2026-12-07 08:34:30.585458300 +0100
+@@ -4391,6 +4391,18 @@
+     mem->clear(data);
+ }
+ 
++size_t llama_memory_trim(llama_memory_t mem) {
++    return mem ? mem->trim() : 0;
++}
++
++size_t llama_memory_bytes_per_token(llama_memory_t mem) {
++    return mem ? mem->bytes_per_token() : 0;
++}
++
++size_t llama_memory_resident_bytes(llama_memory_t mem) {
++    return mem ? mem->resident_bytes() : 0;
++}
++
+ bool llama_memory_seq_rm(
+         llama_memory_t mem,
+           llama_seq_id seq_id,
+diff --color -ruN -x .nodellm-stamp orig/src/llama-kv-cache.cpp work/src/llama-kv-cache.cpp
+--- a/src/llama-kv-cache.cpp	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-kv-cache.cpp	2026-12-07 08:34:38.249481108 +0100
+@@ -5,6 +5,7 @@
+ #include "llama-model.h"
+ #include "llama-context.h"
+ 
++#include <atomic>
+ #include <algorithm>
+ #include <cassert>
+ #include <cmath>
+@@ -14,6 +15,12 @@
+ #include <stdexcept>
+ #include <unordered_map>
+ 
++// zero-filled lazily (see ggml_backend_cpu_lazy_zero_buffer_type): the KV cache costs RSS only for cells that were written
++static std::atomic<bool> g_kv_lazy_zero{true};
++
++void llama_kv_lazy_zero_set(bool enabled) { g_kv_lazy_zero.store(enabled); }
++
++
+ static bool ggml_is_power_of_2(int n) {
+     return (n & (n - 1)) == 0;
+ }
+@@ -220,6 +227,10 @@
+             dev_name = ggml_backend_dev_name(dev);
+         }
+ 
++        if (g_kv_lazy_zero.load() && buft == ggml_backend_cpu_buffer_type()) {
++            buft = ggml_backend_cpu_lazy_zero_buffer_type();
++        }
++
+         LLAMA_LOG_DEBUG("%s: layer %3d: dev = %s\n", __func__, il, dev_name);
+ 
+         ggml_context * ctx = ctx_for_buft(buft);
+@@ -717,6 +728,51 @@
+     return ret;
+ }
+ 
++static size_t kv_release_tail(ggml_tensor * t, uint32_t kv_size, uint32_t n_stream, const llama_kv_cells_vec & cells) {
++    ggml_backend_buffer_t buf = t->buffer;
++    if (!buf || !ggml_backend_buffer_is_host(buf)) {
++        return 0;
++    }
++    const size_t base = (size_t) ((const char *) t->data - (const char *) ggml_backend_buffer_get_base(buf));
++    size_t released = 0;
++    for (uint32_t s = 0; s < n_stream; ++s) {
++        const uint32_t used = cells[s].used_max_p1();
++        if (used >= kv_size) {
++            continue;
++        }
++        released += ggml_backend_buffer_release_range(buf, base + s*t->nb[2] + (size_t) used*t->nb[1], (size_t) (kv_size - used)*t->nb[1]);
++    }
++    return released;
++}
++
++size_t llama_kv_cache::trim() {
++    size_t released = 0;
++    for (const auto & layer : layers) {
++        released += kv_release_tail(layer.k, get_size(), n_stream, v_cells);
++        if (layer.v && !v_trans) { // a transposed V keeps one cell per element of a row: its unused part is not contiguous
++            released += kv_release_tail(layer.v, get_size(), n_stream, v_cells);
++        }
++    }
++    return released;
++}
++
++size_t llama_kv_cache::bytes_per_token() const {
++    size_t total = 0;
++    for (const auto & layer : layers) {
++        total += ggml_nbytes(layer.k) / ((size_t) get_size()*n_stream);
++        total += layer.v ? ggml_nbytes(layer.v) / ((size_t) get_size()*n_stream) : 0;
++    }
++    return total;
++}
++
++size_t llama_kv_cache::resident_bytes() const {
++    size_t total = 0;
++    for (const auto & [_, buf] : ctxs_bufs) {
++        total += ggml_backend_buffer_resident_bytes(buf.get());
++    }
++    return total;
++}
++
+ llama_memory_context_ptr llama_kv_cache::init_batch(
+             llama_batch_allocr & balloc,
+             uint32_t n_ubatch,
+diff --color -ruN -x .nodellm-stamp orig/src/llama-kv-cache.h work/src/llama-kv-cache.h
+--- a/src/llama-kv-cache.h	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-kv-cache.h	2026-12-07 08:34:30.583303497 +0100
+@@ -145,6 +145,9 @@
+     llama_pos seq_pos_max(llama_seq_id seq_id) const override;
+ 
+     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const override;
++    size_t trim() override;
++    size_t resident_bytes() const override;
++    size_t bytes_per_token() const override;
+ 
+     // state write/load
+ 
+diff --color -ruN -x .nodellm-stamp orig/src/llama-kv-cache-iswa.cpp work/src/llama-kv-cache-iswa.cpp
+--- a/src/llama-kv-cache-iswa.cpp	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-kv-cache-iswa.cpp	2026-12-07 08:34:30.584385078 +0100
+@@ -148,6 +148,12 @@
+     return kv_swa->seq_pos_max(seq_id);
+ }
+ 
++size_t llama_kv_cache_iswa::trim() { return kv_base->trim() + kv_swa->trim(); }
++
++size_t llama_kv_cache_iswa::bytes_per_token() const { return kv_base->bytes_per_token() + kv_swa->bytes_per_token(); }
++
++size_t llama_kv_cache_iswa::resident_bytes() const { return kv_base->resident_bytes() + kv_swa->resident_bytes(); }
++
+ std::map<ggml_backend_buffer_type_t, size_t> llama_kv_cache_iswa::memory_breakdown() const {
+     std::map<ggml_backend_buffer_type_t, size_t> mb = kv_base->memory_breakdown();
+     for (const auto & buft_size : kv_swa->memory_breakdown()) {
+diff --color -ruN -x .nodellm-stamp orig/src/llama-kv-cache-iswa.h work/src/llama-kv-cache-iswa.h
+--- a/src/llama-kv-cache-iswa.h	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-kv-cache-iswa.h	2026-12-07 08:34:30.584253501 +0100
+@@ -77,6 +77,9 @@
+     llama_pos seq_pos_max(llama_seq_id seq_id) const override;
+ 
+     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const override;
++    size_t trim() override;
++    size_t resident_bytes() const override;
++    size_t bytes_per_token() const override;
+ 
+     // state write/load
+ 
+diff --color -ruN -x .nodellm-stamp orig/src/llama-memory.h work/src/llama-memory.h
+--- a/src/llama-memory.h	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-memory.h	2026-12-07 08:34:30.582591864 +0100
+@@ -118,6 +118,15 @@
+ 
+     virtual std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const = 0;
+ 
++    // give the pages of unused cache cells back to the OS (lazy-zero buffers only); returns the bytes released
++    virtual size_t trim() { return 0; }
++
++    // bytes of the cache buffers currently backed by physical pages
++    virtual size_t resident_bytes() const { return 0; }
++
++    // bytes one more token adds to the cache when it is written (K and V of every layer; recurrent state does not grow)
++    virtual size_t bytes_per_token() const { return 0; }
++
+     //
+     // state write/read
+     //
+diff --color -ruN -x .nodellm-stamp orig/src/llama-memory-hybrid.cpp work/src/llama-memory-hybrid.cpp
+--- a/src/llama-memory-hybrid.cpp	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-memory-hybrid.cpp	2026-12-07 08:34:30.584689753 +0100
+@@ -179,6 +179,12 @@
+     return std::min(mem_attn->seq_pos_max(seq_id), mem_recr->seq_pos_max(seq_id));
+ }
+ 
++size_t llama_memory_hybrid::trim() { return mem_attn->trim(); }
++
++size_t llama_memory_hybrid::bytes_per_token() const { return mem_attn->bytes_per_token(); }
++
++size_t llama_memory_hybrid::resident_bytes() const { return mem_attn->resident_bytes(); }
++
+ std::map<ggml_backend_buffer_type_t, size_t> llama_memory_hybrid::memory_breakdown() const {
+     std::map<ggml_backend_buffer_type_t, size_t> mb = mem_attn->memory_breakdown();
+     for (const auto & buft_size : mem_recr->memory_breakdown()) {
+diff --color -ruN -x .nodellm-stamp orig/src/llama-memory-hybrid.h work/src/llama-memory-hybrid.h
+--- a/src/llama-memory-hybrid.h	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-memory-hybrid.h	2026-12-07 08:34:30.584546406 +0100
+@@ -70,6 +70,9 @@
+     llama_pos seq_pos_max(llama_seq_id seq_id) const override;
+ 
+     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const override;
++    size_t trim() override;
++    size_t resident_bytes() const override;
++    size_t bytes_per_token() const override;
+ 
+     // state write/load
+ 
+diff --color -ruN -x .nodellm-stamp orig/src/llama-memory-hybrid-iswa.cpp work/src/llama-memory-hybrid-iswa.cpp
+--- a/src/llama-memory-hybrid-iswa.cpp	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-memory-hybrid-iswa.cpp	2026-12-07 08:34:30.584947219 +0100
+@@ -184,6 +184,12 @@
+     return std::min(mem_attn->seq_pos_max(seq_id), mem_recr->seq_pos_max(seq_id));
+ }
+ 
++size_t llama_memory_hybrid_iswa::trim() { return mem_attn->trim(); }
++
++size_t llama_memory_hybrid_iswa::bytes_per_token() const { return mem_attn->bytes_per_token(); }
++
++size_t llama_memory_hybrid_iswa::resident_bytes() const { return mem_attn->resident_bytes(); }
++
+ std::map<ggml_backend_buffer_type_t, size_t> llama_memory_hybrid_iswa::memory_breakdown() const {
+     std::map<ggml_backend_buffer_type_t, size_t> mb = mem_attn->memory_breakdown();
+     for (const auto & buft_size : mem_recr->memory_breakdown()) {
+diff --color -ruN -x .nodellm-stamp orig/src/llama-memory-hybrid-iswa.h work/src/llama-memory-hybrid-iswa.h
+--- a/src/llama-memory-hybrid-iswa.h	2026-10-12 19:01:45.000000000 +0200
++++ b/src/llama-memory-hybrid-iswa.h	2026-12-07 08:34:30.584826011 +0100
+@@ -70,6 +70,9 @@
+     llama_pos seq_pos_max(llama_seq_id seq_id) const override;
+ 
+     std::map<ggml_backend_buffer_type_t, size_t> memory_breakdown() const override;
++    size_t trim() override;
++    size_t resident_bytes() const override;
++    size_t bytes_per_token() const override;
+ 
+     // state write/load
+ 

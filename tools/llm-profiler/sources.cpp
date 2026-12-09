@@ -35,6 +35,7 @@ Sources::Sources() : tick_hz_((double) sysconf(_SC_CLK_TCK)) {
         zone_names_.push_back(z.substr(z.rfind('/') + 1) + ":" + type);
     }
     policy_paths_ = list_dir("/sys/devices/system/cpu/cpufreq", "policy");
+    discover_gpu();
 }
 
 std::vector<std::string> Sources::unavailable() const {
@@ -51,6 +52,7 @@ void Sources::collect(double dt_s, std::vector<Sample> & out) {
     collect_freq(out);
     collect_thermal(out);
     collect_battery(dt_s, out);
+    collect_gpu(out);
 }
 
 void Sources::collect_memory(std::vector<Sample> & out) {
