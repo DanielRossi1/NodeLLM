@@ -6,6 +6,7 @@ const node = () => ({value:0,textContent:'',hidden:true,disabled:true,attrs:{},s
 for (const id of ['composer-plus','composer-menu','tool-selection-note','chat-effort','chat-effort-value','chat-approvals','chat-approvals-value']) fields.set(id,node());
 const buttons = ['web.search','deep.research','code.run','web.images','mcp.call'].map(tool=>({...node(),dataset:{tool},querySelector:()=>node()}));
 fields.get('composer-menu').querySelectorAll = () => buttons;
+const menuListeners=new Map();fields.get('composer-menu').addEventListener=(name,fn)=>menuListeners.set(name,fn);fields.get('composer-menu').removeEventListener=name=>menuListeners.delete(name);
 fields.get('composer-menu').querySelector = () => node(); // the Skills entry inside the menu (it opens the sheet)
 globalThis.document = {querySelector:selector=>fields.get(selector.slice(1)),addEventListener:(name,fn)=>documentListeners.set(name,fn),removeEventListener:name=>documentListeners.delete(name)};
 const listeners=new Map();
@@ -25,6 +26,10 @@ let cleanup = controls.bind(); await tick();
 documentListeners.get('keydown')({key:'Escape',preventDefault(){}});assert.equal(focused,0,'A hidden composer menu must not steal focus from the history drawer');
 fields.get('composer-menu').hidden=false;documentListeners.get('keydown')({key:'Escape',defaultPrevented:true,preventDefault(){}});assert.equal(fields.get('composer-menu').hidden,false,'Another overlay already handled Escape');
 documentListeners.get('keydown')({key:'Escape',preventDefault(){}});assert.equal(fields.get('composer-menu').hidden,true);assert.equal(focused,1);
+// Regression (real camera test): the + menu stayed open over the draft chip after Take photo; every attach action now closes it, other controls do not.
+const menu=fields.get('composer-menu'),attach=id=>({target:{closest:selector=>selector==='.attach-action'?{id}:null}});
+for(const id of ['attach-file','attach-image','take-photo']){menu.hidden=false;menuListeners.get('click')(attach(id));assert.equal(menu.hidden,true,`${id} closes the menu`);assert.equal(fields.get('composer-plus').attrs['aria-expanded'],'false');}
+menu.hidden=false;menuListeners.get('click')({target:{closest:()=>null}});assert.equal(menu.hidden,false,'other menu controls keep it open');menu.hidden=true;
 assert.equal(fields.get('chat-effort').value,2); assert.equal(fields.get('chat-approvals').value,1);
 assert.equal(buttons.find(b=>b.dataset.tool === 'code.run').disabled,false);
 assert.ok(buttons.filter(b=>b.dataset.tool !== 'code.run').every(b=>b.disabled));
@@ -50,5 +55,5 @@ await assert.rejects(controls.flush(),/Save failed/); cleanup();
 cleanup=controls.bind(); await tick(); await controls.flush();
 assert.equal(controls.preferences().thinkingEffort,'medium','Reloading restores the saved preference after a failed save');
 cleanup(); api.disconnect();
-assert.equal(listeners.size,0);
+assert.equal(listeners.size,0);assert.equal(menuListeners.size,0);
 console.log('Chat options checks passed: independent saved sliders, real availability, failed-save recovery after remount');

@@ -1,5 +1,6 @@
 """Image attachment controls and flow in the app's own debuggable WebView (run under the shared phone lock, one phase per call).
-  python3 tools/image-ui-smoke.py controls TAG | caps | models | load MODEL_ID WANT_IMAGE_INPUT [CONTEXT] | chat FIXTURE.png TAG
+  python3 tools/image-ui-smoke.py controls TAG | caps | models | load MODEL WANT_IMAGE_INPUT [CONTEXT] | chat FIXTURE.png TAG
+MODEL is an installed model id, file name or display name; an unknown one fails at once, listing the installed models.
 Screenshots (adb screencap of the app only) go to build/x10/vision/p56-shots/; the chat phase deletes its own chat and attachments."""
 import base64, json, subprocess, sys, time
 from pathlib import Path
@@ -44,11 +45,13 @@ def main(argv):
         elif phase == 'models':
             out = run('models()')
         elif phase == 'load':
-            run(f'load({json.dumps(argv[1])}, {int(argv[3]) if len(argv) > 3 else 0})'); want = argv[2] == 'true'; end = time.time() + (600 if want else 900)
+            try: target = run(f'resolve({json.dumps(argv[1])})')  # a model id, file name or display name: fail at once when none matches
+            except RuntimeError as error: sys.exit(f'load: {error}')
+            run(f'load({json.dumps(target["id"])}, {int(argv[3]) if len(argv) > 3 else 0})'); want = argv[2] == 'true'; end = time.time() + (600 if want else 900)
             while time.time() < end:
                 try: out = run('capabilities()')
                 except RuntimeError: out = {}
-                if out.get('runtimeReady') and out.get('model') == argv[1] and out.get('imageInput') == want: break
+                if out.get('runtimeReady') and out.get('model') in target['names'] and out.get('imageInput') == want: break
                 time.sleep(5)
             out['wanted'] = want
         elif phase == 'chat':

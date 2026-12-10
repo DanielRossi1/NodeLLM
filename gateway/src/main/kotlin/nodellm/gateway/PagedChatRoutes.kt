@@ -17,7 +17,9 @@ internal class PagedChatRoutes(private val storage: UserWorkspace) {
         val parts = path.removePrefix("/api/chats/").split('/')
         if (parts.size < 2 || parts[1] !in setOf("migrate","rows","messages","remove","detach")) return null
         val id = parts[0]; UUID.fromString(id)
-        if (storage.chat(user,id) == null) return Reply.error(404,"NOT_FOUND","Chat unavailable")
+        val chat = storage.chat(user,id) ?: return Reply.error(404,"NOT_FOUND","Chat unavailable")
+        // A small chat is still one legacy record until its first incremental save: it answers /rows as one page, and /migrate converts it.
+        if (chat.get("paged")?.asBoolean != true && parts[1] != "migrate") return legacy(chat,method,parts)
         return when {
             parts.size == 2 && parts[1] == "migrate" && method == "POST" -> {
                 JsonFields(body,emptySet()); Reply.json(200,storage.migrate(user,id))
@@ -46,6 +48,11 @@ internal class PagedChatRoutes(private val storage: UserWorkspace) {
             }
             else -> Reply.error(405,"METHOD_NOT_ALLOWED","Method not supported")
         }
+    }
+    private fun legacy(chat: JsonObject,method: String,parts: List<String>): Reply {
+        if (parts[1] != "rows" || parts.size != 3 || method != "GET") return Reply.error(409,"NOT_PAGED","This chat is not in the incremental format yet. Migrate it first.")
+        require(parts[2].toInt() == 0)
+        return Reply.json(200,JsonObject().apply { add("messages",chat.getAsJsonArray("messages")); addProperty("version",chat.get("version")?.asLong ?: 0L); addProperty("start",0) })
     }
     private fun integer(data: JsonObject,key: String): Long {
         val value = data.get(key); require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber)

@@ -76,6 +76,9 @@ export function bind() {
   toggle.onclick = () => { if (menu.hidden) refresh(); menu.hidden = !menu.hidden; toggle.setAttribute('aria-expanded',String(!menu.hidden)); };
   const outside = event => { if (!menu.contains(event.target) && !toggle.contains(event.target)) close(); };
   const keyboard = event => { if (event.key === 'Escape' && !event.defaultPrevented && !menu.hidden) { event.preventDefault();close(); toggle.focus(); } };
+  // Every attach action (document, gallery, camera) leaves the menu the same way: it closes as the picker opens, so the draft chip is visible on return.
+  const picked = event => { if (event.target?.closest?.('.attach-action')) close(); };
+  menu.addEventListener?.('click',picked);
   document.addEventListener('pointerdown',outside); document.addEventListener('keydown',keyboard);
   window.addEventListener?.('nodellm:updated',refresh);
   const paint = () => buttons.forEach(button => button.setAttribute('aria-pressed',String(selected.has(button.dataset.tool))));
@@ -103,5 +106,5 @@ export function bind() {
   else { selected.clear(); projectTools=[];webTools=[];browserTools=[]; skillReader = questionTool = csvTool = documentReader = false; pending = Promise.resolve(); }
   pending.catch(error => { if (active) note.textContent = error.message; });
   paint();
-  return () => { active = false; document.removeEventListener('pointerdown',outside); document.removeEventListener('keydown',keyboard); window.removeEventListener?.('nodellm:updated',refresh); skillsCleanup(); };
+  return () => { active = false; menu.removeEventListener?.('click',picked); document.removeEventListener('pointerdown',outside); document.removeEventListener('keydown',keyboard); window.removeEventListener?.('nodellm:updated',refresh); skillsCleanup(); };
 }

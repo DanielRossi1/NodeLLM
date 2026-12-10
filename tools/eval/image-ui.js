@@ -46,6 +46,13 @@ globalThis.__imageUi = (() => {
       const gone = []; for (const id of ids) { try { await call(`/api/attachments/${id}`); gone.push(false); } catch { gone.push(true); } }
       state.id = null; return {chatDeleted: true, attachmentsRemovedWithChat: gone};
     },
+    /** The installed model for an id, a file name or a display name; unknown input fails at once with the installed list. */
+    match(list, wanted) {
+      const keys = m => [m.id, m.name, m.displayName, m.file, m.fileName].filter(Boolean), found = list.find(m => keys(m).includes(wanted));
+      if (!found) throw Error(`No installed model matches "${wanted}". Installed: ${list.map(m => keys(m).join(' / ')).join('; ')}`);
+      return {id: found.id, names: keys(found)};
+    },
+    async resolve(wanted) { return this.match((await call('/api/admin/models')).models, wanted); },
     async models() { return (await call('/api/admin/models')).models.map(m => ({id: m.id, name: m.displayName || m.name, loaded: m.loaded, projector: m.isProjector})); },
     async load(id, contextSize) { await call(`/api/admin/models/${id}/load`, 'POST', contextSize ? {contextSize} : {}); },
     async capabilities() { const c = await call('/api/capabilities'); return {runtimeReady: c.runtimeReady, imageInput: c.imageInput, reason: c.imageInputReason, model: c.models[0]?.id}; },

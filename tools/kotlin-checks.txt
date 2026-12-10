@@ -367,3 +367,4 @@ nodellm.gateway.ImageExpandChecksKt
 nodellm.gateway.ImageHistoryChecksKt
 nodellm.gateway.CaptureFolderChecksKt
 nodellm.core.ProjectorChecksKt
+nodellm.gateway.ToolRowReadChecksKt
