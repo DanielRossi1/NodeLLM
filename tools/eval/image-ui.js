@@ -18,13 +18,15 @@ globalThis.__imageUi = (() => {
     async attach(base64, name) {
       const chat = await import(base + 'chat.js'); await chat.reset();
       state.id = (await call('/api/chats/archive', 'POST', {title: 'Image attach check'})).id; await chat.open(state.id);
+      const menu = document.querySelector('#composer-menu'); if (menu.hidden) document.querySelector('#composer-plus').click();
+      document.querySelector('#attach-image').click(); await pause(300); const menuClosedAfterAttachClick = menu.hidden;
       const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0)), data = new DataTransfer();
       data.items.add(new File([bytes], name, {type: 'image/png'}));
       const input = document.querySelector('#attachment-image'); input.files = data.files; input.dispatchEvent(new Event('change'));
       await wait(() => document.querySelector('#attachment-draft').textContent.includes('Ready'), 'image READY', 90000); await pause(500);
-      const menu = document.querySelector('#composer-menu'); if (!menu.hidden) document.querySelector('#composer-plus').click();
+      const menuClosedAfterReady = menu.hidden; if (!menu.hidden) document.querySelector('#composer-plus').click();
       const image = document.querySelector('#attachment-draft img');
-      return {draftThumb: !!image && image.src.startsWith('blob:'), draftText: document.querySelector('#attachment-draft').textContent};
+      return {menuClosedAfterAttachClick, menuClosedAfterReady, draftThumb: !!image && image.src.startsWith('blob:'), draftText: document.querySelector('#attachment-draft').textContent};
     },
     async send(question) {
       document.querySelector('#prompt').value = question; document.querySelector('#prompt').dispatchEvent(new Event('input'));

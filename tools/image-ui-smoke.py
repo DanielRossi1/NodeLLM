@@ -1,5 +1,5 @@
 """Image attachment controls and flow in the app's own debuggable WebView (run under the shared phone lock, one phase per call).
-  python3 tools/image-ui-smoke.py controls TAG | caps | models | load MODEL WANT_IMAGE_INPUT [CONTEXT] | chat FIXTURE.png TAG
+  python3 tools/image-ui-smoke.py controls TAG | caps | models | load MODEL WANT_IMAGE_INPUT [CONTEXT] | chat FIXTURE.png TAG [THIRD_QUESTION]
 MODEL is an installed model id, file name or display name; an unknown one fails at once, listing the installed models.
 Screenshots (adb screencap of the app only) go to build/x10/vision/p56-shots/; the chat phase deletes its own chat and attachments."""
 import base64, json, subprocess, sys, time
@@ -59,6 +59,7 @@ def main(argv):
             out['attach'] = run(f'attach({json.dumps(png)}, "fixture-shapes.png")'); shot(f'{tag}-1-attached', page)
             out['turn1'] = run('send("How many circles and how many squares are in the image? Answer briefly.")'); shot(f'{tag}-2-answer', page)
             out['turn2'] = run('send("What color are the squares? Answer briefly.")')
+            if len(argv) > 3: out['turn3'] = run(f'send({json.dumps(argv[3])})')
             out['reopen'] = run('reopen()'); shot(f'{tag}-3-reopened', page)
     finally:
         if phase == 'chat': out['finish'] = run('finish()')
