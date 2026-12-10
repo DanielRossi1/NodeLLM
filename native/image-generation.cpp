@@ -1,6 +1,8 @@
 #include "image-generation.hpp"
 #include "answer-loop.hpp"
+#include "image-cells.hpp"
 #include "image-eval.hpp"
+#include "prefix-snapshot-engine.hpp"
 #include "kv-clear.hpp"
 #include "llama-log.hpp"
 #include "prompt-controls.hpp"
@@ -30,11 +32,22 @@ GenerationStats generate_image_request(JNIEnv *env, Engine &engine, const std::v
     const RequestContext request_context(engine, context_params(engine));
     auto *context = request_context.get();
     if (!context) throw std::runtime_error("Unable to allocate inference context");
-    // This turn never reuses or leaves cache content: its KV holds image embeddings that no token list can describe.
+    // The KV of an image turn holds embeddings that no token list describes, so it is described by cells (image-prefix.hpp). It survives into
+    // the same owner's next request only when reuse is on and the turn ends normally; every other exit erases it (RequestMemory).
     RequestMemory memory(context, engine.cache);
-    clear_kv(context);
-    engine.cache.clear();
+    const std::string &owner = request.sampling.cache_owner;
+    auto cells = describe_cells(prompt);
+    ReusablePrefix reuse;
+    if (engine.vision->reuse_kv && NODE_REUSE_CONTEXT && llama_model_n_swa(engine.model.get()) <= 0 &&
+        prefix_reuse_mode(engine) == PrefixReuseMode::PartialKv) reuse = reusable_image_prefix(engine.cache, owner, cells);
+    if (reuse.cells > 0 && !llama_memory_seq_rm(memory.memory, 0, reuse.position, -1)) reuse = ReusablePrefix{};
+    if (reuse.cells == 0) { clear_kv(context); engine.cache.clear(); }
     engine.mtp.reset();  // a draft context would miss the image embeddings; the next text turn rebuilds it
+    engine.cache.owner = owner;
+    engine.cache.tokens = cells.tokens;  // what the KV holds once the prompt is decoded; the answer appends to it
+    engine.cache.media = cells.media;
+    engine.cache.chunk_ends = cells.ends;
+    stats.reused_tokens = static_cast<int>(reuse.cells);
     std::chrono::steady_clock::time_point answer_start{};
     auto done = [&]() -> GenerationStats {
         if (answer_start != std::chrono::steady_clock::time_point{}) stats.decode_ms = since_ms(answer_start);
@@ -44,18 +57,21 @@ GenerationStats generate_image_request(JNIEnv *env, Engine &engine, const std::v
     if (!io.ready()) return done();
     RequestRuntime runtime(engine, context, [&io] { return io.cancelled(); });
     const auto start = std::chrono::steady_clock::now();
-    const auto eval = evaluate_image_prompt(engine, context, prompt, [&io] { return io.cancelled(); });
+    const auto eval = evaluate_image_prompt(engine, context, prompt, [&io] { return io.cancelled(); }, ImageStart{reuse.cells, reuse.position});
     stats.prefill_ms = since_ms(start);
     record_native_log("image prefill images=" + std::to_string(eval.images) + " image_tokens=" + std::to_string(prompt.image_tokens) +
-        " tokens=" + std::to_string(prompt.tokens) + " n_pos=" + std::to_string(prompt.positions) + " encode_ms=" + std::to_string(eval.encode_ms) +
+        " tokens=" + std::to_string(prompt.tokens) + " n_pos=" + std::to_string(prompt.positions) + " reused_cells=" + std::to_string(reuse.cells) + " encode_ms=" + std::to_string(eval.encode_ms) +
+        " image_decode_ms=" + std::to_string(eval.image_decode_ms) + " text_ms=" + std::to_string(eval.text_ms) + " embedding_hits=" + std::to_string(eval.cache_hits) +
+        " embedding_cache_bytes=" + std::to_string(engine.vision->embeddings.bytes()) +
         " total_ms=" + std::to_string(stats.prefill_ms) + (eval.cancelled ? " cancelled" : ""));
     if (eval.cancelled) { if (eval.low_memory) stats.reason = 4; return done(); }
     PositionCursor positions;
     positions.start(eval.next_position);
     answer_start = std::chrono::steady_clock::now();
-    const std::string owner;  // never a cache owner: the answer is not kept
-    const int outcome = run_answer({engine, context, request, io, runtime, stats, rendered.text, prompt.tokens, owner, false, &positions});
+    const std::string no_history;  // no drafting corpus: images never speculate
+    const int outcome = run_answer({engine, context, request, io, runtime, stats, rendered.text, prompt.tokens, no_history, false, &positions});
     if (outcome != kAnswerSilent) stats.reason = outcome;
+    memory.keep = outcome != kAnswerSilent && outcome != 4 && !owner.empty() && engine.vision->reuse_kv;
     record_native_log("image answer tokens=" + std::to_string(stats.completion_tokens) + " ms=" + std::to_string(since_ms(answer_start)));
     return done();
 }

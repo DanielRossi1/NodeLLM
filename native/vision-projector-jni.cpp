@@ -68,6 +68,22 @@ Java_nodellm_android_VisionRuntime_nativeDetach(JNIEnv *, jobject, jlong handle)
     return JNI_TRUE;
 }
 
+/** Sizes the embedding cache (0 turns it off and frees it) and switches KV reuse between the steps of an image chat; false when nothing is attached. */
+extern "C" JNIEXPORT jboolean JNICALL
+Java_nodellm_android_VisionRuntime_nativeConfigureReuse(JNIEnv *, jobject, jlong handle, jlong embeddingBytes, jboolean reuseKv) {
+    if (!handle) return JNI_FALSE;
+    auto &engine = *reinterpret_cast<Engine *>(handle);
+    bool attached = false;
+    exclusively(engine, [&] {
+        if (!engine.vision) return;
+        engine.vision->embeddings.set_capacity(embeddingBytes < 0 ? 0 : static_cast<size_t>(embeddingBytes));
+        engine.vision->reuse_kv = reuseKv == JNI_TRUE;
+        if (!engine.vision->reuse_kv) engine.cache.clear();  // kept image cells are never reused again: drop them with their memory
+        attached = true;
+    });
+    return attached ? JNI_TRUE : JNI_FALSE;
+}
+
 /** Tokens the prepared image [png] takes in the prompt, or -1 when no projector is attached. Preprocesses only, no encode. */
 extern "C" JNIEXPORT jint JNICALL
 Java_nodellm_android_VisionRuntime_nativeImageTokens(JNIEnv *env, jobject, jlong handle, jbyteArray png) {

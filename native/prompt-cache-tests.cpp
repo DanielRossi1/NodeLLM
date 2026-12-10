@@ -15,6 +15,8 @@ int main() {
     assert(PromptCache<int>::window_covers(5000, 0, 3000));         // full attention
     assert(PromptCache<int>::window_covers(5000, 1024, 3976));     // window still cached
     assert(!PromptCache<int>::window_covers(5000, 1024, 4100));    // evicted cells: decode again from the start
-    cache.clear(); assert(cache.owner.empty() && cache.tokens.empty());
+    cache.chunk_ends = {3, 5}; cache.media.push_back(MediaSpan{1, 2, 1, "x"});
+    assert(cache.reusable("alice", {1, 2, 3, 4, 5, 6, 7}) == 0);   // cells of an image turn: a text request starts clean
+    cache.clear(); assert(cache.owner.empty() && cache.tokens.empty() && cache.media.empty() && cache.chunk_ends.empty());
     std::puts("Prompt cache checks passed: same-owner prefix, last token re-decoded, divergence, other owners, empty owner, sliding window");
 }

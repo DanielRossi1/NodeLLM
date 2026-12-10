@@ -5,6 +5,8 @@ mkdir -p build/native-tests && g++ -std=c++17 -Wall -Wextra -Werror -I native -I
   native/reasoning-budget-tests.cpp -o build/native-tests/reasoning-budget && build/native-tests/reasoning-budget
 (cd build/native-tests && g++ -std=c++17 -Wall -Wextra -Werror -I ../../native ../../native/projector-file-tests.cpp ../../native/projector-file.cpp -o projector-file && ./projector-file)
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/image-parts-tests.cpp -o build/native-tests/image-parts && build/native-tests/image-parts
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/embedding-cache-tests.cpp -o build/native-tests/embedding-cache && build/native-tests/embedding-cache
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/image-prefix-tests.cpp -o build/native-tests/image-prefix && build/native-tests/image-prefix
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/loop-guard-tests.cpp -o build/native-tests/loop-guard && build/native-tests/loop-guard
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/prompt-cache-tests.cpp -o build/native-tests/prompt-cache && build/native-tests/prompt-cache
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/prompt-segments-tests.cpp -o build/native-tests/prompt-segments && build/native-tests/prompt-segments

@@ -52,8 +52,8 @@ object VisionChatTask {
     }
 }
 
-internal class VisionChat(private val backend: NativeBackend, private val attachments: Attachments, private val user: String, private val fixtures: File) {
-    private fun upload(name: String): String {
+internal class VisionChat(private val backend: NativeBackend, internal val attachments: Attachments, private val user: String, private val fixtures: File) {
+    internal fun upload(name: String): String {
         val bytes = File(fixtures, name).readBytes()
         val id = attachments.store.create(user, name, bytes.size.toLong(), null).id
         bytes.toList().chunked(attachments.store.limits.chunkBytes).fold(0L) { offset, chunk -> attachments.store.append(user, id, offset, chunk.toByteArray()); offset + chunk.size }

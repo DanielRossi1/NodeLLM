@@ -17,6 +17,7 @@ internal class VisionRuntime(private val backend: NativeBackend) {
 
     private external fun nativeAttach(handle: Long, path: ByteArray, maxImageTokens: Int): Array<String>?
     private external fun nativeDetach(handle: Long): Boolean
+    private external fun nativeConfigureReuse(handle: Long, embeddingBytes: Long, reuseKv: Boolean): Boolean
     private external fun nativeImageTokens(handle: Long, png: ByteArray): Int
 
     /** A refused projector is reported, never thrown: the text model stays loaded and usable. */
@@ -27,6 +28,15 @@ internal class VisionRuntime(private val backend: NativeBackend) {
         val values = nativeAttach(backend.handle, projector.absolutePath.toByteArray(), maxImageTokens) ?: error("Projector attach failed")
         ProjectorLoadReport(values[1] == "1", values[2] == "1", values[3] == "1", values[4] == "1", values[0], values[5],
             values[6].toLong(), values[7].toLong(), values[8].toLong(), values[9].toLong()).also { attached = it }
+    }
+
+    /**
+     * Work kept between the steps of one image chat: the projector output of recent images (at most [embeddingBytes], 0 = none) and,
+     * with [reuseKv], the KV cells of the previous step for the same owner. Both are on by default (32 MiB, KV reuse), RAM only, and go with the projector.
+     * Reuse never changes the output; this exists so a test can compare it with a full re-prefill.
+     */
+    fun configureReuse(embeddingBytes: Long, reuseKv: Boolean): Boolean = synchronized(backend) {
+        backend.handle != 0L && nativeConfigureReuse(backend.handle, embeddingBytes, reuseKv)
     }
 
     fun detach() = synchronized(backend) {

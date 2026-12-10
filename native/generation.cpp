@@ -48,7 +48,7 @@ GenerationStats generate_request(JNIEnv *env, Engine &engine, const std::vector<
     const auto prefix = plan_prefix(engine, context, owner, roles, contents, request.tools, request.thinking, tokens, reused);
     reused = prefix.reused; stats.prefix_source = static_cast<int>(prefix.source); stats.prefix_boundary = static_cast<int>(prefix.boundary); faults.planned = read_page_faults();
     reused = settle_request_memory(mode, request_memory.memory, reused);
-    engine.cache.owner = owner; engine.cache.tokens.assign(tokens.begin(), tokens.begin() + reused);
+    engine.cache.owner = owner; engine.cache.tokens.assign(tokens.begin(), tokens.begin() + reused); engine.cache.forget_media(); // a text prefix never reaches an image cell
     stats.reused_tokens = static_cast<int>(reused); stats.prompt_fallback = measured.fallback ? 1 : 0;
     // Every exit reports the answer's elapsed time (zero when the prompt was never finished), including cancellation.
     std::chrono::steady_clock::time_point decode_start{};

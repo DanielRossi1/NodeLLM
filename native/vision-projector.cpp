@@ -73,6 +73,7 @@ ProjectorReport open_projector(const std::string &path, llama_model *model, int 
         report.mrope = mtmd_decode_use_mrope(vision->context);
         if (!report.vision) report.error = "The projector loaded but has no vision encoder.";
         vision->max_image_tokens = max_image_tokens;
+        vision->scope = path + ':' + std::to_string(report.file_bytes) + ':' + std::to_string(max_image_tokens);
         vision->mrope = report.mrope;
         if (keep && report.vision) *keep = std::move(vision);
     } catch (const std::exception &error) {

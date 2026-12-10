@@ -153,3 +153,38 @@ solo da una prova strumentata che costruisce il preparatore con un controllo pro
 - Capacità: `imageInput` è true solo con projector agganciato, autotest di codifica riuscito (immagine 64x64 generata in codice, esito
   non giudicato sul testo della risposta), pesi residenti, CPU e nessuna lane parallela. Altrimenti false; il master legge il motivo
   in `imageInputReason` e nella sezione Vision di Models. Nessun pulsante camera o allegato immagine in questa fase.
+
+## Lavoro non ripetuto tra i passi di un turno con immagini (10 dicembre 2026)
+
+Ogni passo di un turno con immagini (risultato di uno strumento, domanda successiva) è una richiesta nuova che rilegge tutta la
+conversazione. Prima si azzerava la KV e si rieseguiva ogni volta encoder e decodifica dell'immagine. Ora due riusi, entrambi senza
+perdita: l'output greedy deve essere identico al re-prefill completo.
+
+- Misura separata (`encode_ms` = solo encoder, `image_decode_ms` = embedding dell'immagine in KV, `text_ms` = chunk di testo; riga
+  `image prefill` del log nativo). Qwen3-VL-2B Q4_K_M + mmproj Q8_0, tetto 256, 234 token, 4 thread: encoder 6,3-7,4 s, decodifica
+  immagine 3,1-3,9 s, testo 6,9-8,8 s. L'ipotesi del vecchio rapporto (~6 s di encoder, ~3 s di decodifica) è confermata.
+- A. Cache degli embedding (`embedding-cache.hpp`, in `VisionContext`): chiave = ambito (file projector, byte, tetto token) + hash
+  SHA-256 dei byte dell'immagine preparata + token e posizioni del chunk; LRU limitata a 32 MiB (una voce 234 x 8192 float = 7,3 MiB,
+  voce più grande del limite mai salvata, un encode annullato mai salvato); liberata con il projector (scaricamento, nuovo caricamento,
+  detach). La decodifica passa da `mtmd_helper_decode_image_chunk` con le stesse posizioni M-RoPE del percorso normale.
+- B. Riuso della KV (`image-prefix.hpp`, `PromptCache::chunk_ends/media`): resta in RAM la KV dell'ultimo turno con immagini dello
+  stesso proprietario e il passo successivo ne riusa solo i chunk mtmd interi identici (stessi token di testo, oppure stessa immagine:
+  hash, numero di celle, avanzamento n_pos) fino al primo che differisce; l'ultimo chunk del prompt si decodifica sempre. Posizione di
+  ripresa = celle meno (celle - n_pos) delle immagini; `seq_rm` taglia al bordo del chunk. Solo attenzione completa (modalità
+  partial-kv, senza finestra scorrevole); celle scritte da richieste testuali o da altri proprietari non vengono mai riusate, e le celle di
+  un turno con immagini non vengono mai riusate da una richiesta testuale. Ogni altra uscita (annullo, errore, memoria bassa) cancella la KV.
+- Un primo tentativo riusava anche una parte di un chunk di testo: su 20 passi riusati ne ha dato 1 con testo diverso (stessa immagine,
+  frase diversa), perché la divisione in batch cambia e con essa gli ultimi bit del calcolo. Scartato: il riuso a chunk interi decodifica
+  ogni chunk con la stessa chiamata e lo stesso batch del re-prefill, quindi per costruzione scrive gli stessi valori.
+
+Prova sul telefono (SM-A528B, debug, `am instrument` task `visionreuse`, 8 conversazioni di 2-4 passi: descrizione con strumento,
+follow-up, OCR con strumento, conteggio con strumento, risultato lungo di 2230 token oltre un batch, due immagini, cambio immagine e
+ritorno, testo poi immagine; 23 passi x 3 configurazioni, greedy, 64 token): tutte le risposte identiche fra re-prefill completo, solo cache embedding e
+cache più KV (`identical=true`); hash dei tre prompt testuali invariato (`2d054305...a329`) prima, dopo e senza projector.
+Prefill del passo (s, completo / A / A+B): strumento passo 2 17,9 / 13,9 / 2,9, passo 3 20,0 / 15,0 / 4,1; follow-up passo 2 18,8 /
+13,1 / 2,1; conteggio con strumento passo 2 19,8 / 13,3 / 2,3; OCR passo 2 15,4 / 11,8 / 2,0; risultato lungo 45,7 / 39,9 / 29,0 (il
+testo nuovo domina). Il primo passo con un'immagine mai vista non cambia (encoder inevitabile). Tempo totale del passo 2 di strumento
+22,4 / 18,8 / 7,8 s. I tempi oscillano con la temperatura (stesso passo 1 senza riuso: 15,2-19,7 s). VmHWM del processo dopo ciascuna
+configurazione in ordine: 2,374 / 2,391 / 2,397 GiB (+18 e +24 MiB, cache embedding e KV mantenuta; il picco non è isolato per configurazione).
+Limiti: un solo modello (Qwen3-VL-2B, M-RoPE, solo CPU) e un solo dispositivo; i risultati identici sono prova empirica per quel
+modello, non una garanzia numerica per altri; WebP, streaming dei pesi, GPU e lane parallele restano rifiutati.
