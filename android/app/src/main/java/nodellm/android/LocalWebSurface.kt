@@ -11,7 +11,7 @@ import android.webkit.JsResult
 import android.webkit.WebChromeClient
 
 /** Opens the system picker for an `<input type=file>`; must always answer the callback, even with null. */
-typealias FileChooser = (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean
+internal typealias FileChooser = (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean
 
 /** Shared production WebView setup; callers own its lifecycle and attach the native channel on load. */
 object LocalWebSurface {

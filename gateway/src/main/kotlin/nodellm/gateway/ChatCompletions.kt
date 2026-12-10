@@ -80,7 +80,8 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
                     else Reply.error(502, "GENERATION_FAILED", update.error ?: "Generation cancelled or interrupted.")
                 }
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            EngineFailureLog.unexpected("response setup", error)
             return Reply.error(503, "ENGINE_UNAVAILABLE", "Response setup or engine unavailable.")
         } finally {
             if (!handedOff) {

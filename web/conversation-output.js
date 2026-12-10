@@ -7,4 +7,3 @@ export function displaySnapshot(result,toolRun,prefilled=false) {
   }
   return {text:result.output || (!toolRun && result.live) || '',reasoning:null};
 }
-export const displayOutput=(result,toolRun,prefilled=false)=>displaySnapshot(result,toolRun,prefilled).text;

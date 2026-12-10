@@ -6,6 +6,7 @@ import java.io.RandomAccessFile
 /** Dimensions and completeness read from the container bytes alone; no pixels are decoded. */
 object ImageHeader {
     data class Size(val width: Int, val height: Int)
+    /** Bytes of the PNG signature; the first chunk (length, type, data) follows. */
     private const val PNG_SIGNATURE = 8
     private val IEND = byteArrayOf(0x49, 0x45, 0x4E, 0x44, 0xAE.toByte(), 0x42, 0x60, 0x82.toByte())
 
@@ -14,7 +15,7 @@ object ImageHeader {
         RandomAccessFile(file, "r").use { f ->
             val head = ByteArray(32).also { f.readFully(it, 0, minOf(32L, f.length()).toInt()) }
             when {
-                head.u(0) == 0x89 && head.ascii(12, 4) == "IHDR" -> Size(head.be32(16), head.be32(20))
+                head.u(0) == 0x89 && head.ascii(PNG_SIGNATURE + 4, 4) == "IHDR" -> Size(head.be32(PNG_SIGNATURE + 8), head.be32(PNG_SIGNATURE + 12))
                 head.u(0) == 0xFF && head.u(1) == 0xD8 -> jpeg(f)
                 head.ascii(0, 4) == "RIFF" && head.ascii(8, 4) == "WEBP" -> webp(head)
                 else -> null

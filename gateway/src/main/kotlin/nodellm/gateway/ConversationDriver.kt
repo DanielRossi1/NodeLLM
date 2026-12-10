@@ -116,7 +116,7 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
                     }
                 }
             }
-        } catch (error: Exception) {
+        } catch (error: Throwable) {
             val stopped = !active() // Checked before the update: a removed project cancels the run inside active().
             update {
                 state = if (stopped) "CANCELLED" else "FAILED"
@@ -124,6 +124,8 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
                 this.error = if (System.nanoTime() >= deadline) "Conversation time limit exceeded." else error.clientMessageOr("Conversation failed.").take(512)
                 event("stopped", mapOf("reason" to this.error))
             }
+            // An Error is terminalized too, so no zombie run keeps a slot; only a broken VM must still kill the worker (as in ToolBroker).
+            if (error is VirtualMachineError && error !is StackOverflowError) throw error
         } finally {
             currentJob?.let { jobs.cancel(run.identity, it) }
             step.currentTool?.let { tools.cancel(run.identity, it) }

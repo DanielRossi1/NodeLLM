@@ -5,7 +5,7 @@ export async function refresh() {
   if (!api.connected()) return;
   try { snapshot = await api.request('/api/capabilities'); imageCapability.set(snapshot); paint(); } catch {}
 }
-export function paint() {
+function paint() {
   if (!snapshot) return;
   const model = snapshot.models[0];
   const title = document.querySelector('#chat-model'); if (title) title.textContent = model?.descriptor?.name || model?.id || '';

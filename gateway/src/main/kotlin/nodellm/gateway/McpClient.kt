@@ -4,7 +4,6 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.net.HttpURLConnection
-import java.net.URI
 
 /** What the registry needs from a server: its tools and a call. [McpClient] is the HTTP implementation. */
 interface McpConnection : AutoCloseable {

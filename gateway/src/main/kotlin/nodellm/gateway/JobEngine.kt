@@ -37,7 +37,7 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
             if (request.parameters.maximumTokens >= context) throw ContextBudgetExceeded()
         }
         val lease = admission(identity, request)
-        val job = try { scheduler.submit(identity, endpoint) } catch (error: Exception) { lease.finish(GenerationOutcome(FinishReason.CANCELLED, 0, 0)); throw error }
+        val job = try { scheduler.submit(identity, endpoint) } catch (error: Exception) { lease.refuse(); throw error }
         work[job.id] = JobWork(identity, request, JobDeadline(timeoutMillis, clock), lease = lease).also { it.waitingForModel = selected == null; it.reasoningPrefilled = ReasoningStart.prefilled(models, request) }
         prune(); lock.notifyAll()
         // Only the master may start a load; a client's parked request waits for the master's model or its timeout.

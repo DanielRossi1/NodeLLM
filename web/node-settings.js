@@ -2,14 +2,14 @@ import * as mcp from './mcp-ui.js';
 import * as device from './inference-device.js';
 // Master-only node settings. Values come from /api/admin/node over the app's native channel.
 export const sections = { network: 'LAN access', background: 'Background', priority: 'Priority', device: 'Inference device', tools: 'Tools', models: 'Model downloads', skills: 'Skills', mcp: 'MCP servers' };
-export const toolLabels = { 'browser.open': 'Browser: open pages', 'browser.read': 'Browser: read page', 'browser.find': 'Browser: find on page', 'browser.click': 'Browser: click', 'browser.type': 'Browser: type text', 'browser.back': 'Browser: back', 'browser.close': 'Browser: close', 'code.run': 'Code execution', 'web.search': 'Web search', 'web.fetch': 'Read web pages', 'user.ask': 'Ask user questions', 'documents.read': 'Read documents', 'data.csv': 'Parse CSV', 'python.execute': 'Python code', 'project.read_file': 'Read project files', 'project.write_file': 'Write project files', 'skills.read': 'Read utility skills', 'web.images': 'Image search', 'code.execute': 'JavaScript code',
+const toolLabels = { 'browser.open': 'Browser: open pages', 'browser.read': 'Browser: read page', 'browser.find': 'Browser: find on page', 'browser.click': 'Browser: click', 'browser.type': 'Browser: type text', 'browser.back': 'Browser: back', 'browser.close': 'Browser: close', 'code.run': 'Code execution', 'web.search': 'Web search', 'web.fetch': 'Read web pages', 'user.ask': 'Ask user questions', 'documents.read': 'Read documents', 'data.csv': 'Parse CSV', 'python.execute': 'Python code', 'project.read_file': 'Read project files', 'project.write_file': 'Write project files', 'skills.read': 'Read utility skills', 'web.images': 'Image search', 'code.execute': 'JavaScript code',
   'project.edit_file': 'Edit project files', 'project.move_file': 'Move project files', 'chat.search': 'Search conversations', 'knowledge.search': 'Search document library', 'skills.create': 'Create utility skills', 'mcp.tools': 'Discover MCP tools', 'deep.research': 'Deep research', 'mcp.call': 'MCP servers', 'skills.run': 'Skills' };
-export const endpointLabels = {
+const endpointLabels = {
   chat: ['Browser chat', 'Conversations from the client web page.'],
   'chat.completions': ['Chat Completions API', 'External services using /v1/chat/completions.'],
 };
 export const levelLabels = { LOW: 'Low', NORMAL: 'Normal', HIGH: 'High' };
-export const decisionLabels = { DENY: 'Deny', ASK: 'Ask', ALLOW: 'Allow' };
+const decisionLabels = { DENY: 'Deny', ASK: 'Ask', ALLOW: 'Allow' };
 
 const row = (title, text, control) => `<div class="settings-row"><div><h3>${title}</h3><p>${text}</p></div>${control}</div>`;
 const choices = (group, options, label) => `<div class="segmented" role="group" aria-label="${label}">${Object.entries(options)

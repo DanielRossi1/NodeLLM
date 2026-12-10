@@ -44,7 +44,7 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
             return
         }
         if (SkillReadBudget.exhausted(run, call.name)) { update { SkillReadBudget.refuse(this, call) }; return }
-        val key = call.name + call.arguments.toSortedMap().toString()
+        val key = CallKey.of(call.name, call.arguments)
         // Same model turn, identical call: not run again, not progress and not a failure, in chat and Work alike. Chat still closes
         // its tools on a repeat, as it always has; Work keeps them open because its files may have changed since.
         if (!turnKeys.add(key)) {
@@ -98,7 +98,10 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
         val arguments = ToolArgumentAliases.normalize(call.name, (if (codeRun) call.arguments - "project" else call.arguments) + projectFile +
             tools.bound(call.name).associateWith { key -> run.bindings[key] ?: throw ToolDenied() })
         val mode = DestructiveCalls.approvalMode(call, run.progress.createdInRun, run.request.parameters.approvalMode)
-        val admitted = try { tools.submit(run.identity, call.name, arguments, mode, FetchProvenance.trusted(run.typedUrls, run.transcript), run.selectedSkills) } catch (error: IllegalArgumentException) {
+        val admitted = try { tools.submit(run.identity, call.name, arguments, mode, FetchProvenance.trusted(run.typedUrls, run.transcript), run.selectedSkills) } catch (_: QueueFull) {
+            // A full tool lane is a refusal the model can read, not a failed run: the call is skipped with its reason.
+            skip(call, "the tool queue is full right now"); return
+        } catch (error: IllegalArgumentException) {
             if (error is UsageLimit || error is ContextBudgetExceeded) throw error
             // Regression: documents.read with id "1" ended the whole run with "Invalid UUID string: 1".
             requireRun(run.argumentCorrections < ConversationRun.MAX_ARGUMENT_CORRECTIONS) { "The model kept sending invalid tool arguments; no tool was executed." }

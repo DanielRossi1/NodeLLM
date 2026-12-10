@@ -1,4 +1,10 @@
-// Host benchmark (needs the patched llama build, see tools/streaming-host-tests.sh): prefill throughput of a real GGUF
+// Host benchmark, not built by a script. Needs the host libllama that tools/streaming-host-tests.sh builds ($L = its llama-host/bin,
+// $S = the patched source tree, e.g. build/llama-patched); build by hand:
+//   g++ -std=c++17 -O2 -pthread -I native -I $S/include -I $S/ggml/include -I $S/src native/streaming-prefill-bench.cpp native/stream-plan.cpp \
+//     native/stream-reader.cpp native/stream-ring.cpp native/stream-weights.cpp native/streaming-gguf.cpp native/streaming-callback.cpp \
+//     native/streaming-setup.cpp native/page-faults.cpp native/decode-meter.cpp native/host-tests/native-log-stub.cpp \
+//     -L $L -lllama -lggml -lggml-base -Wl,-rpath,$L -o streaming-prefill-bench
+// Prefill throughput of a real GGUF
 // for resident and block-streamed weights, with and without the repacked CPU buffers. Prints one line per mode and depth.
 // Usage: streaming-prefill-bench <model.gguf> <mode> <tokens> <ubatch> [repetitions] [--qd 1,2,3,4] [--io buffered|direct|auto] [--cold]
 //   mode: resident | resident-plain | streamed-plain | streamed-repack

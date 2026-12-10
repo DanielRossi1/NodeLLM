@@ -1,7 +1,6 @@
 package nodellm.gateway
 
 import nodellm.core.ModelTool
-import nodellm.core.DeliberationGuidance
 
 /** A question requests text from the same user; answering never grants access or execution permission. */
 object UserQuestion {

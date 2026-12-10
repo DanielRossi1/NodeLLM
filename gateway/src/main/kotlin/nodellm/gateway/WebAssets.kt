@@ -55,7 +55,7 @@ object WebAssets {
         "/history-search.js" to "history-search.js", "/history-title.js" to "history-title.js",
         "/history-body-search.js" to "history-body-search.js",
         "/history-transfer.js" to "history-transfer.js", "/history-transfer-ui.js" to "history-transfer-ui.js",
-        "/chat-shell.css" to "chat-shell.css", "/history-drawer.js" to "history-drawer.js", "/history-hold.js" to "history-hold.js",
+        "/chat-shell.css" to "chat-shell.css", "/history-drawer.js" to "history-drawer.js", "/menu-place.js" to "menu-place.js", "/history-hold.js" to "history-hold.js",
         "/status-page.js" to "status-page.js", "/administration.js" to "administration.js",
         "/status-hardware.js" to "status-hardware.js", "/status-hardware.css" to "status-hardware.css",
         "/model-preset.js" to "model-preset.js", "/model-variants.js" to "model-variants.js", "/model-vision.js" to "model-vision.js", "/model-memory.js" to "model-memory.js", "/model-hub-session.js" to "model-hub-session.js",

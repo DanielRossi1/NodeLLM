@@ -93,3 +93,25 @@ if [ -f build/batch-host/llama-host/bin/libggml-cpu.so ]; then
 else
   echo "SKIP pool-abort: needs build/batch-host/llama-host (built by the batch-host tests)"
 fi
+# SQLite sandbox module host check (vendored amalgamation; flags must match native/cmake/sqlite.cmake, see native/third_party/sqlite/SOURCE.md).
+gcc -std=gnu99 -O2 -Wall -Wextra -Werror -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_DEFAULT_MEMSTATUS=1 -DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_DEPRECATED \
+  -DSQLITE_OMIT_SHARED_CACHE -D_POSIX_C_SOURCE=200809L -I native/third_party/sqlite -I native native/sqlite-runtime.c native/sqlite-guard.c \
+  native/sqlite-print.c native/sqlite-host-*.c native/third_party/sqlite/sqlite3.c -o build/native-tests/sqlite-host && build/native-tests/sqlite-host \
+  || { echo "FAILED sqlite-host"; exit 1; }
+# In-place recurrent state (GGML_OP_GATED_DELTA_NET_INPLACE) against the host libggml built by the batch-host tests; the logits test also needs a hybrid GGUF.
+if [ -f build/batch-host/llama-host/bin/libggml-cpu.so ]; then
+  L=build/batch-host/llama-host/bin
+  g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I native -I build/llama-patched/ggml/include native/gdn-inplace-op-tests.cpp \
+    -L $L -lggml -lggml-base -lggml-cpu -Wl,-rpath,"$PWD/$L" -o build/native-tests/gdn-inplace-op && timeout 300 build/native-tests/gdn-inplace-op \
+    || { echo "FAILED gdn-inplace-op"; exit 1; }
+  hybrid=""; for m in build/models-src/qwen35-2b-mtp-q4_k_m.gguf build/x10/draft-model/gguf/q35-08b-Q4_0.gguf; do [ -f "$m" ] && { hybrid="$m"; break; }; done
+  if [ -n "$hybrid" ]; then
+    g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I native -I build/llama-patched/include -I build/llama-patched/ggml/include \
+      native/recurrent-inplace-llama-tests.cpp -L $L -lllama -lggml -lggml-base -lggml-cpu -Wl,-rpath,"$PWD/$L" -o build/native-tests/recurrent-inplace \
+      && timeout 600 build/native-tests/recurrent-inplace "$hybrid" || { echo "FAILED recurrent-inplace"; exit 1; }
+  else
+    echo "SKIP recurrent-inplace: needs a hybrid recurrent GGUF (see tools/batch-host-tests.sh)"
+  fi
+else
+  echo "SKIP gdn-inplace-op, recurrent-inplace: need build/batch-host/llama-host (built by the batch-host tests)"
+fi

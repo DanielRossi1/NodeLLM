@@ -26,7 +26,7 @@ const PHASE_REASONS = {
   complete: 'finished',
 };
 /** Plain English for a stop reason: a single reason, or one clause per phase when the tuner recorded phases. */
-export function reasonText(stop) {
+function reasonText(stop) {
   const phases = String(stop).split(';').map(part => part.split(':'));
   if (phases.length > 1 || phases[0].length === 2 && PHASES[phases[0][0]]) {
     const named = phases.map(([phase, reason]) => ({ name: PHASES[phase] || phase, text: PHASE_REASONS[reason] || REASONS[reason] || reason }));

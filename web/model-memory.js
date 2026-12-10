@@ -13,10 +13,6 @@ export function assessment(memory) {
   if(required==null)return {state:'UNKNOWN',label:'Cannot determine RAM fit'};
   return {state:'LIKELY_FITS',label:'Likely to fit in available RAM'};
 }
-export function describe(memory) {
-  if (!memory) return 'Memory estimate unavailable.';
-  return `Context ${memory.contextSize} tokens: weights ${bytes(memory.weightsBytes)}, KV ${memory.kvCache||'F16'} ${bytes(memory.kvBytes)}. Estimated base ${bytes(memory.estimatedBaseBytes)}; Available RAM ${bytes(memory.ramAvailableBytes)}.${memory.exceedsAvailable ? ' The theoretical base exceeds available RAM.' : ''}`;
-}
 export function render(root,memory) {
   root.replaceChildren();const verdict=assessment(memory),label=document.createElement('strong'),loaded=memory?.fit==='LOADED';label.className=verdict.state==='INSUFFICIENT'?'error':'';label.textContent=verdict.label;root.append(label);
   const table=document.createElement('table');table.className='memory-budget';

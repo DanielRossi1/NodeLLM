@@ -7,7 +7,6 @@ import org.xml.sax.ext.LexicalHandler
 import org.xml.sax.helpers.DefaultHandler
 import java.io.InputStream
 import javax.xml.XMLConstants
-import javax.xml.parsers.ParserConfigurationException
 import javax.xml.parsers.SAXParserFactory
 
 /** Parses untrusted office XML. Refusal is by parser feature AND by lexical event, so the encoding of the bytes does not matter;

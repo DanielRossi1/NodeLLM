@@ -16,7 +16,7 @@ class ConversationStore internal constructor(private val root: File?, private va
     private fun bytes(id: String, data: Map<String, Any?>): ByteArray {
         ConversationManifest.canonical(id)
         require(data["id"] == id) { "Conversation snapshot ID mismatch" }
-        return gson.toJson(data).toByteArray().also { check(it.size <= 524_288) { "Conversation journal exceeds 512 KiB" } }
+        return gson.toJson(data).toByteArray().also { check(it.size <= SnapshotBound.CAP_BYTES) { "Conversation journal exceeds 512 KiB" } }
     }
     /** Deletes every retained conversation run of one user. */
     @Synchronized fun purge(user: String) { directory(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.keys.removeAll { it.first == user } }

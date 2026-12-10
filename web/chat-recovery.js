@@ -37,7 +37,7 @@ export function abandon(messages,answer,now=Date.now){
   if(!answer.outputStarted || !answer.text?.trim())answer.text='This request is no longer available. Send a new request to continue.';
   else note(messages,'Response interrupted. The partial text is kept; the request is not sent again.',now);
 }
-export function note(messages,text,now=Date.now){if(!messages.some(message=>message.type==='error' && message.text===text))messages.push({type:'error',text,createdAt:now()});}
+function note(messages,text,now=Date.now){if(!messages.some(message=>message.type==='error' && message.text===text))messages.push({type:'error',text,createdAt:now()});}
 /** Final outcome of a run: an answer without text becomes the error itself, so the error is shown once. */
 export function finish(messages,answer,result,now=Date.now){
   answer.complete=result.state==='COMPLETED';

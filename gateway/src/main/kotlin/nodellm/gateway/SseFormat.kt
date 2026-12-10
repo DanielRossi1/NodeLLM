@@ -10,7 +10,7 @@ interface SseFormat {
     fun failure(code: String, message: String): List<String>
 }
 
-internal fun sseData(value: Any): String = "data: " + Reply.json(200, value).body + "\n\n"
+private fun sseData(value: Any): String = "data: " + Reply.json(200, value).body + "\n\n"
 internal fun sseEvent(name: String, value: Any): String = "event: $name\n" + sseData(value)
 
 /** Chat Completions chat.completion.chunk frames terminated by [DONE]. */

@@ -23,6 +23,11 @@ append(messages,run);assert.equal(messages.length,3);assert.equal(messages[1],re
 let decision;const root=new Node();render(root,record,async(id,allow)=>{decision={id,allow};});
 assert.equal(root.children[0].open,false);assert.ok(root.textContent.includes('without file or network access'));assert.ok(root.textContent.includes('<script>🚀</script>'));
 assert.ok(root.all().every(node=>node.tag!=='script'));
+{ // a tool with a consent text shows it, as text only, instead of the sandbox default
+  const fetchRecord={type:'assistant',toolRunId:'f',toolDetails:{name:'web.fetch',state:'WAITING_APPROVAL',approval:'PENDING',arguments:{url:'https://example.com/<b>'}}};
+  const fetchRoot=new Node();render(fetchRoot,fetchRecord,async()=>{});
+  assert.ok(fetchRoot.textContent.includes('Reads a public HTTPS page, without credentials'));assert.ok(!fetchRoot.textContent.includes('isolated sandbox'));
+}
 await root.querySelectorAll('button')[1].onclick();assert.deepEqual(decision,{id:'tool',allow:true});
 const failed=new Node();render(failed,record,async()=>{throw Error('stale');});await failed.querySelectorAll('button')[0].onclick();assert.ok(failed.textContent.includes('stale'));assert.equal(failed.querySelectorAll('button')[0].disabled,false);
 const saved=new Node();render(saved,record,null);assert.equal(saved.querySelectorAll('button').length,0);

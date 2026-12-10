@@ -6,6 +6,7 @@ import {select} from './history-search.js';
 import * as bodies from './history-body-search.js';
 import * as integrity from './workspace-integrity.js';
 import {holdable} from './history-hold.js';
+import {placeMenu} from './menu-place.js';
 let open = false, archived = false, version = 0;
 export function bind(choose, fresh, notify) {
   const drawer = document.querySelector('#history-drawer'), backdrop = document.querySelector('#drawer-backdrop');
@@ -36,8 +37,7 @@ export function bind(choose, fresh, notify) {
       menu.append(option);
     }
     const bounds = button.getBoundingClientRect(); menu.hidden = false;
-    menu.style.left = `${Math.min(bounds.left + 20,innerWidth - 200)}px`;
-    menu.style.top = `${Math.min(bounds.bottom,innerHeight - 130)}px`;
+    placeMenu(menu, {left: bounds.left + 20, top: bounds.bottom, flipTop: bounds.top});
     menu.querySelector('button').focus();
   }
   async function chatAction(item, action, button) {

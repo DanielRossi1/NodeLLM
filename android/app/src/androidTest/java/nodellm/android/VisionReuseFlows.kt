@@ -36,6 +36,12 @@ internal object VisionReuseFlows {
             { _ -> listOf(user(DESCRIBE, "scene.png")) },
             { a -> listOf(user(DESCRIBE, "scene.png"), assistant(a[0]), tool(LONG)) },
             { a -> listOf(user(DESCRIBE, "scene.png"), assistant(a[0]), tool(LONG), assistant(a[1]), user("Thanks. Say done.")) })),
+        // The same loop continued by another tool call: the previous prompt's text after the image is a long identical prefix (whole decode blocks are reused).
+        ReuseFlow("toolLongChain", listOf(
+            { _ -> listOf(user(DESCRIBE, "scene.png")) },
+            { a -> listOf(user(DESCRIBE, "scene.png"), assistant(a[0]), tool(LONG)) },
+            { a -> listOf(user(DESCRIBE, "scene.png"), assistant(a[0]), tool(LONG), assistant(a[1]), tool("Second source agrees.")) },
+            { a -> listOf(user(DESCRIBE, "scene.png"), assistant(a[0]), tool(LONG), assistant(a[1]), tool("Second source agrees."), assistant(a[2]), tool("Third source agrees.")) })),
         ReuseFlow("twoImages", listOf(
             { _ -> listOf(user("Image 1 is first and image 2 is second. Name the shape and color in each.", "pair-1.png", "pair-2.png")) },
             { a -> listOf(user("Image 1 is first and image 2 is second. Name the shape and color in each.", "pair-1.png", "pair-2.png"), assistant(a[0]), user("Which one is bigger?")) })),

@@ -19,6 +19,6 @@ object SandboxRuntimes {
         return adapter(source, modules)
     }
 
-    /** True when every compiled language has a native adapter; checked at startup by the service. */
-    fun matchesRegistry(): Boolean = adapters.keys == SandboxLanguages.all.filter { it.compiled }.map { it.id }.toSet()
+    /** Null when every compiled language has a native adapter; otherwise the diagnostic the service logs at startup. */
+    fun registryMismatch(): String? = SandboxLanguages.adapterMismatch(adapters.keys)
 }

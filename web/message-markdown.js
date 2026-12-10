@@ -9,7 +9,7 @@ import {portableHtml} from './html-preview-policy.js';
 import {actions as exportActions} from './message-export.js';
 import {append as codeBlock} from './message-code.js';
 const node = (tag,text) => { const value = document.createElement(tag); if (text != null) value.textContent = text; return value; };
-export function inline(root,text,depth=0,state=math.budget()) {
+function inline(root,text,depth=0,state=math.budget()) {
   if (depth > 4) { root.append(document.createTextNode(text)); return; }
   const ordinary = /(`[^`\n]+`|\*\*[^\n]+?\*\*(?!\*)|~~[^\n]+?~~|\*(?![\s*])[^*\n]+?(?<!\s)\*|(?<!\w)_(?!\s)[^_\n]+?(?<!\s)_(?!\w)|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
   const pattern=new RegExp(`${math.inlineSource}|${ordinary.source}`,'g');

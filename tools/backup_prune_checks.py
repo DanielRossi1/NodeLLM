@@ -1,7 +1,7 @@
 """Host regression for tools/backup-prune.py on a temp fixture: policy (last 10 + newest per UTC day), the 1-hour
 guard, newest-never-deleted, skipping of non-backup entries, and the inventory written before deletion.
 Usage: python3 -I tools/backup_prune_checks.py"""
-import datetime, hashlib, importlib.util, json, shutil, sys, tempfile
+import hashlib, importlib.util, json, shutil, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]

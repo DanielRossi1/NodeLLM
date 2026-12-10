@@ -71,7 +71,7 @@ function place(codewords, size, modules, fixed) {
 }
 
 /** Penalty rules N1-N4 of the specification: runs, 2x2 blocks, finder-like patterns, dark balance. */
-export function penalty(modules, size) {
+function penalty(modules, size) {
   let score = 0, dark = 0;
   const lines = [...modules, ...modules[0].map((_, c) => modules.map(row => row[c]))];
   for (const line of lines) {

@@ -13,7 +13,9 @@ data class ClientSettings(
     /** Master-chosen display name. Null in records written before names were separate from the userId. */
     val label: String? = null,
     /** Set when a stored record could not be repaired at startup: the key stays suspended and cannot be reactivated. */
-    val disabledReason: String? = null
+    val disabledReason: String? = null,
+    /** Set before a user's data is erased and cleared only when the key is forgotten: a crash between the two is completed later. */
+    val purgePending: Boolean = false
 ) {
     fun validate() {
         require(createdAt >= 0 && expiresAt >= 0 && revokedAt >= 0 && lastUsedAt >= 0); PriorityLevel.of(priority)
@@ -28,4 +30,7 @@ class UsageLimit(message: String, val reason: UsageLimitReason? = null) : Illega
 class TokenLease(private val settle: (GenerationOutcome?) -> Unit) {
     private val finished = AtomicBoolean()
     fun finish(outcome: GenerationOutcome?) { if (finished.compareAndSet(false, true)) settle(outcome) }
+    /** The request was never admitted (full queue): the reservation is returned and the request is not counted. */
+    fun refuse() = finish(REFUSED)
+    companion object { val REFUSED = GenerationOutcome(FinishReason.CANCELLED, 0, 0) }
 }

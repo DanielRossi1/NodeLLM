@@ -3,7 +3,7 @@ import {compact} from './diff-lines.js';
 // "Show all lines" reveals every unchanged row; the toggle is absent when nothing is unchanged.
 const element=(tag,text,className)=>{const node=document.createElement(tag);if(text!=null)node.textContent=text;if(className)node.className=className;return node;};
 const prefix={add:'+ ',del:'- ',eq:'  ',hunk:''};
-export function counts(ops){return {added:ops.filter(op=>op.type==='add').length,removed:ops.filter(op=>op.type==='del').length};}
+function counts(ops){return {added:ops.filter(op=>op.type==='add').length,removed:ops.filter(op=>op.type==='del').length};}
 export function renderDiff(ops,{context=3}={}){
   const view=element('div',null,'diff-view');
   const {added,removed}=counts(ops);

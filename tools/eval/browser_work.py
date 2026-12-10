@@ -3,7 +3,6 @@ import base64
 import json
 from pathlib import Path
 import subprocess
-import sys
 import time
 import uuid
 from bidi import BrowserProtocol

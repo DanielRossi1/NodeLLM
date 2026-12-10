@@ -23,7 +23,7 @@ export function holdPartialTail(text){
 const callOpening=/<\/?\s*(tool_call|function|parameter)\b/gi;
 const fenceLine=/^[ \t]*(`{3,}|~{3,})/gm;
 /** The text before a call markup outside closed code, and before an unclosed fence the call opened (mirrors ProtocolMarkers.withoutUnexecutedCall, without its note). */
-export function cutUnexecutedCall(text){
+function cutUnexecutedCall(text){
   const spans=codeSpans(text);
   const match=[...text.matchAll(callOpening)].find(item=>!spans.some(([start,end])=>item.index>=start&&item.index<end));
   if(!match) return text;

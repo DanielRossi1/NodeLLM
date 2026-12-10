@@ -37,6 +37,13 @@ object SandboxLanguages {
         val extension = name.substringAfterLast('.').lowercase()
         return all.firstOrNull { extension in it.extensions }
     }
+    /** Null when [adapterIds] are exactly the compiled languages; otherwise what is missing or extra, for the startup diagnostic. */
+    fun adapterMismatch(adapterIds: Set<String>): String? {
+        val compiled = all.filter { it.compiled }.map { it.id }.toSet()
+        val missing = compiled - adapterIds; val extra = adapterIds - compiled
+        if (missing.isEmpty() && extra.isEmpty()) return null
+        return "Sandbox adapters differ from the registry: no adapter for ${missing.sorted()}, adapter without compiled language ${extra.sorted()}."
+    }
     /** Compiled in and turned on by the master: the only languages that may run. */
     fun available(): List<SandboxLanguage> = all.filter { it.compiled && it.id !in disabled }
     fun isAvailable(id: String): Boolean = available().any { it.id == id }

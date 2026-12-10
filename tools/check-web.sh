@@ -2,6 +2,7 @@
 # Web, Node and Python-fixture host checks. Sourced by tools/check.sh (same shell, same order, same environment).
 for source in web/*.js; do node --check "$source"; done
 node tools/dialog_placement_checks.mjs
+node tools/menu_place_checks.mjs
 node tools/dialog_open_checks.mjs
 node tools/a11y_hidden_checks.mjs
 node tools/work_context_checks.mjs
@@ -75,6 +76,7 @@ node tools/reasoning_flag_checks.mjs
 node tools/pre_admission_stop_checks.mjs
 node tools/admission_checks.mjs
 node tools/chat_admission_checks.mjs
+node tools/live_session_leak_checks.mjs
 node tools/web_checks.mjs
 node tools/web_chat_checks.mjs
 node tools/chat_draft_checks.mjs

@@ -6,7 +6,6 @@ import android.os.SystemClock
 import nodellm.core.ChatMessage
 import nodellm.core.DeviceChoice
 import nodellm.core.GenerationParameters
-import nodellm.core.GpuProbe
 import nodellm.core.GpuSelfTestResult
 import nodellm.core.GpuSelfTestVerdict
 import nodellm.core.InferenceDevice

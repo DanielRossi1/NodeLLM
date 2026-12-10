@@ -45,6 +45,21 @@ int main() {
     PromptCache<CellToken> text; text.owner = "alice"; text.tokens = {1, 2, 3, 4};
     CellPrompt plain; plain.tokens = {1, 2, 3, 9, 9}; plain.ends = {2, 5};
     expect(reusable_image_prefix(text, "alice", plain).cells == 0, "cells written by a text request are never reused here (other batch split)");
+    // Partial reuse inside the post-image text chunk: whole blocks only, never cells the previous answer wrote, never the last token.
+    std::vector<CellToken> tail(10); for (int i = 0; i < 10; ++i) tail[i] = 10 + i;
+    const auto base = prompt("img-a", {1, 2, 3}, tail);
+    auto next_tail = tail; next_tail.insert(next_tail.end(), {50, 51, 52, 53}); next_tail[9] = tail[9];
+    const auto next = prompt("img-a", {1, 2, 3}, next_tail);
+    const auto warm = kept(base, "alice", {50, 51, 52, 53});
+    auto part = reusable_image_prefix(warm, "alice", next, 4);
+    expect(part.cells == 9 + 8 && part.position == 3 + 3 + 8, "two whole blocks of the tail, position counts the image n_pos");
+    expect(reusable_image_prefix(warm, "alice", next, 0).cells == 9, "block 0 keeps whole chunks only");
+    expect(reusable_image_prefix(warm, "alice", next, 16).cells == 9, "less than one block reuses nothing of the chunk");
+    expect(reusable_image_prefix(warm, "alice", base, 4).cells == 9 + 8, "same prompt: the last token stays out");
+    auto diverge = next_tail; diverge[5] = 99;
+    expect(reusable_image_prefix(warm, "alice", prompt("img-a", {1, 2, 3}, diverge), 4).cells == 9 + 4, "reuse stops at the block before the change");
+    auto answered = tail; answered.insert(answered.end(), {50, 51}); answered.push_back(7);
+    expect(reusable_image_prefix(warm, "alice", prompt("img-a", {1, 2, 3}, answered), 4).cells == 9 + 8, "cells the answer wrote (beyond the previous prompt) are not reused");
     auto copy = cache; copy.clear();
     expect(copy.media.empty() && copy.chunk_ends.empty() && copy.tokens.empty() && copy.owner.empty(), "clear forgets the images and chunks too");
     std::puts("image-prefix tests passed");

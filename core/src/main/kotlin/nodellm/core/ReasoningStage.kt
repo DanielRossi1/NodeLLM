@@ -4,7 +4,7 @@ package nodellm.core
 const val AFTER_RESULT_REASONING_CAP = 256
 
 /** Reasoning cap of a follow-up step after a failed or refused tool call, so the model can reason about a fix. */
-const val AFTER_FAILURE_REASONING_CAP = 512
+private const val AFTER_FAILURE_REASONING_CAP = 512
 
 /** Reasoning cap of the forced tool-call step (action-gate correction). Thinking stays on so the prompt prefix is unchanged;
  *  the grammar admits a short reasoning block before the call, and this cap keeps that block small. */

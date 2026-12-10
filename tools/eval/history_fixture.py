@@ -1,6 +1,5 @@
 """Owned transcript fixtures and bounded history transport; no model or tool execution."""
 import hashlib
-import json
 import uuid
 
 

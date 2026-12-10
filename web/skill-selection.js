@@ -11,12 +11,11 @@ export const subscribe = listener => { listeners.add(listener); return () => lis
 export const selectionOf = (list, picked) => list.filter(skill => picked ? picked.has(skill.name) : skill.defaultOn).map(skill => skill.name);
 /** The selection that "All" (on) or "None" (off) produces for [list]. */
 export const bulkSelection = (list, on) => new Set(on ? list.map(skill => skill.name) : []);
-export const effective = () => selectionOf(catalog, chosen);
+const effective = () => selectionOf(catalog, chosen);
 export const request = () => effective();
 export const summary = () => visible ? `${effective().length} of ${catalog.length} on` : '';
 /** The guides offered to this chat, each with its current state; the sheet renders from this. */
 export const entries = () => { const on = new Set(effective()); return catalog.map(skill => ({ ...skill, on: on.has(skill.name) })); };
-export const available = () => visible;
 
 /** A new chat starts with the user's default selection. */
 export function reset() { chosen = null; chatId = null; selectionRevision++; repaint(); }
@@ -29,7 +28,7 @@ export async function restore(id) {
   } catch (_) { /* no saved selection: the default applies */ }
   if (captured === selectionRevision) repaint();
 }
-/** Loads the catalog for the picker; [available] is the node's skills.read availability for this model. */
+/** Loads the catalog for the picker; [allowed] is the node's skills.read availability for this model. */
 export async function refresh(allowed) {
   visible = allowed;
   if (!allowed || !api.connected()) { catalog = []; repaint(); return; }

@@ -39,7 +39,7 @@ GenerationStats generate_image_request(JNIEnv *env, Engine &engine, const std::v
     auto cells = describe_cells(prompt);
     ReusablePrefix reuse;
     if (engine.vision->reuse_kv && NODE_REUSE_CONTEXT && llama_model_n_swa(engine.model.get()) <= 0 &&
-        prefix_reuse_mode(engine) == PrefixReuseMode::PartialKv) reuse = reusable_image_prefix(engine.cache, owner, cells);
+        prefix_reuse_mode(engine) == PrefixReuseMode::PartialKv) reuse = reusable_image_prefix(engine.cache, owner, cells, llama_n_batch(context));
     if (reuse.cells > 0 && !llama_memory_seq_rm(memory.memory, 0, reuse.position, -1)) reuse = ReusablePrefix{};
     if (reuse.cells == 0) { clear_kv(context); engine.cache.clear(); }
     engine.mtp.reset();  // a draft context would miss the image embeddings; the next text turn rebuilds it
@@ -60,7 +60,7 @@ GenerationStats generate_image_request(JNIEnv *env, Engine &engine, const std::v
     const auto eval = evaluate_image_prompt(engine, context, prompt, [&io] { return io.cancelled(); }, ImageStart{reuse.cells, reuse.position});
     stats.prefill_ms = since_ms(start);
     record_native_log("image prefill images=" + std::to_string(eval.images) + " image_tokens=" + std::to_string(prompt.image_tokens) +
-        " tokens=" + std::to_string(prompt.tokens) + " n_pos=" + std::to_string(prompt.positions) + " reused_cells=" + std::to_string(reuse.cells) + " encode_ms=" + std::to_string(eval.encode_ms) +
+        " tokens=" + std::to_string(prompt.tokens) + " n_pos=" + std::to_string(prompt.positions) + " reused_cells=" + std::to_string(reuse.cells) + " shared_text=" + std::to_string(reuse.shared) + " encode_ms=" + std::to_string(eval.encode_ms) +
         " image_decode_ms=" + std::to_string(eval.image_decode_ms) + " text_ms=" + std::to_string(eval.text_ms) + " embedding_hits=" + std::to_string(eval.cache_hits) +
         " embedding_cache_bytes=" + std::to_string(engine.vision->embeddings.bytes()) +
         " total_ms=" + std::to_string(stats.prefill_ms) + (eval.cancelled ? " cancelled" : ""));

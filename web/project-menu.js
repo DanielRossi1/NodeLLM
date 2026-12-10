@@ -1,10 +1,13 @@
 // Project menu for the Work landing list: the project bar's actions, shown under a long-pressed row. It closes after an
-// action, on Escape and when focus leaves it, so it needs no global listener.
+// action, on Escape, when focus leaves it and when the page scrolls or resizes (it is fixed-position, so it would drift).
+import {placeMenu} from './menu-place.js';
 let openMenu = null;
 
-export function closeProjectMenu() {
+function closeProjectMenu() {
   openMenu?.remove();
   openMenu = null;
+  removeEventListener('resize', closeProjectMenu);
+  document.removeEventListener('scroll', closeProjectMenu, true);
 }
 
 /** [actions] are [label, run] pairs from projectActions(project). */
@@ -24,5 +27,9 @@ export function openProjectMenu(anchor, actions, notify) {
   menu.onfocusout = event => { if (!menu.contains(event.relatedTarget)) closeProjectMenu(); };
   anchor.after(menu);
   openMenu = menu;
-  menu.focus();
+  const bounds = anchor.getBoundingClientRect();
+  placeMenu(menu, {left: bounds.left + 20, top: bounds.bottom + 4, flipTop: bounds.top - 4});
+  menu.focus({preventScroll: true});
+  addEventListener('resize', closeProjectMenu);
+  document.addEventListener('scroll', closeProjectMenu, true);
 }

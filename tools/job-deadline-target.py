@@ -1,5 +1,4 @@
 """Real native/LAN job expiry with bounded UUID fixtures; no presets or user chats changed."""
-import hashlib
 import json
 from pathlib import Path
 import subprocess

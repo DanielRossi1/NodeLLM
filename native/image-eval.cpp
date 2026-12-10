@@ -1,4 +1,5 @@
 #include "image-eval.hpp"
+#include "image-text.hpp"
 #include "kv-growth-guard.hpp"
 #include "llama-log.hpp"
 #include "mtmd-helper.h"
@@ -57,10 +58,11 @@ ImageEval evaluate_image_prompt(Engine &engine, llama_context *context, ImagePro
         const bool image = mtmd_input_chunk_get_type(chunk) == MTMD_INPUT_CHUNK_TYPE_IMAGE;
         const size_t size = mtmd_input_chunk_get_n_tokens(chunk);
         cell += size;
-        if (cell > start.cells && cell - size < start.cells) throw std::logic_error("A reused prefix must end at a chunk edge.");
+        const size_t skip = cell - size < start.cells && start.cells < cell ? start.cells - (cell - size) : 0;  // reused blocks of a text chunk
+        if (skip > 0 && (image || skip % static_cast<size_t>(batch) != 0)) throw std::logic_error("A reused prefix must end at a chunk edge or a text block.");
         if (cell <= start.cells) continue;  // the KV cache already holds this whole chunk
         if (stop()) { result.cancelled = true; return result; }
-        if (!growth.allows(size)) { result.cancelled = result.low_memory = true; return result; }
+        if (!growth.allows(size - skip)) { result.cancelled = result.low_memory = true; return result; }
         // A bidirectional image block must fit one physical batch (llama_decode splits per n_ubatch otherwise).
         if (image && mtmd_decode_use_non_causal(vision.context, chunk) && size > llama_n_ubatch(context))
             throw std::runtime_error("The image does not fit one decode batch of this model: raise the batch size or lower the image token cap.");
@@ -71,7 +73,9 @@ ImageEval evaluate_image_prompt(Engine &engine, llama_context *context, ImagePro
             status = eval_image(engine, context, chunk, position, batch, &next, result);
             result.images++;
         } else {
-            status = mtmd_helper_eval_chunk_single(vision.context, context, chunk, position, 0, batch, index + 1 == count, &next);
+            size_t length = 0;
+            const llama_token *text = mtmd_input_chunk_get_tokens_text(chunk, &length);
+            status = decode_text_blocks(context, text, length, skip, position, batch, index + 1 == count, &next);
         }
         if (!image) result.text_ms += since_ms(began);
         // An aborted encode or decode leaves partial output: it is discarded with the whole turn, never decoded further.

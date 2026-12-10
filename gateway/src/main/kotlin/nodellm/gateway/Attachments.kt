@@ -52,7 +52,7 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
     fun complete(user: String, id: String): AttachmentMeta {
         val meta = store.get(user, id) ?: throw NoSuchElementException("Attachment not found.")
         check(meta.state == "UPLOADING") { "Upload already finished." }
-        require(meta.received == meta.bytes) { "Incomplete upload: received ${meta.received} di ${meta.bytes} byte." }
+        require(meta.received == meta.bytes) { "Incomplete upload: received ${meta.received} of ${meta.bytes} bytes." }
         return when (val verdict = withPermit { inspect(user, id, meta) }) {
             is Verdict.Failed -> finish(user, id) { it.copy(state = "FAILED", reason = verdict.reason) }
             is Verdict.Typed -> {

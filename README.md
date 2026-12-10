@@ -26,6 +26,7 @@ Captured on a Samsung SM-A528B (CPU inference, Qwen3.5-2B Q4_K_M).
 - Global priority queue: the master's requests always run first. Client priorities are set per key and endpoint.
 - OpenAI-style `/v1/chat/completions` (JSON and SSE with usage), `/v1/responses`, and the Messages-style `/v1/messages`.
 - Text attachments (TXT, DOCX, ODT, PDF text extraction) for chat turns.
+- Image input for vision models with a verified projector: attach a picture or take a photo in chat.
 - Sandboxed code tools for JavaScript (QuickJS), Python (MicroPython), Lua and SQL (SQLite),
   with fixed time, memory and output limits and no file, network or process access.
 - Text skills, enabled by the master and always available to the model under the node policy.

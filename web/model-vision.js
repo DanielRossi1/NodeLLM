@@ -1,19 +1,19 @@
 import { bytes, element } from './model-library.js';
 // Vision section of a model row and the row of a projector file. Every state comes from /api/admin/models (library.vision);
 // associating is always an explicit master action, checked against the GGUF headers by the node.
-export const STATES = { ATTACHED: 'Attached: image input is on', ASSOCIATED: 'Associated: attaches at the next load', UNAVAILABLE: 'Unavailable',
+const STATES = { ATTACHED: 'Attached: image input is on', ASSOCIATED: 'Associated: attaches at the next load', UNAVAILABLE: 'Unavailable',
   DOWNLOADING: 'Downloading a file from this repository', NONE: 'No projector associated' };
 const mib = value => `${Math.round(value / 2 ** 20)} MiB`;
 const ACTIVE_DOWNLOAD = new Set(['DOWNLOADING', 'VERIFYING', 'PAUSED']);
 
 /** State shown for [view] while a download from the model's own repository is running; the file is verified by its header only when it finishes. */
-export function stateOf(view, model, library) {
+function stateOf(view, model, library) {
   const download = library.download;
   if (view?.state === 'NONE' && model.repository && ACTIVE_DOWNLOAD.has(download?.state) && download.variant?.repository === model.repository) return 'DOWNLOADING';
   return view?.state ?? 'NONE';
 }
 
-export function summary(view, model, library) { return `Vision: ${STATES[stateOf(view, model, library)]}`; }
+function summary(view, model, library) { return `Vision: ${STATES[stateOf(view, model, library)]}`; }
 
 function details(root, view) {
   const projector = view.projector;

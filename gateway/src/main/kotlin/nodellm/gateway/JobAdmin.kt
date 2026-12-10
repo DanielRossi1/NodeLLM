@@ -10,7 +10,8 @@ fun JobEngine.awaitUpdate(identity: Identity, id: String, offset: Int, waitMilli
         if (!authorized(identity)) return null
         val job = scheduler.owned(identity, id) ?: return null
         val data = work[id] ?: return null
-        require(offset <= data.output.length)
+        // Output cleared on revocation: the waiter gets the update with no text instead of an exception, so the caller sees the revoked job.
+        if (offset > data.output.length) return JobUpdate(job.state, "", data.output.length, data.error, data.outcome)
         val remaining = (deadline - System.nanoTime()) / 1_000_000
         if (data.output.length > offset || job.state !in setOf(JobState.QUEUED, JobState.RUNNING) || remaining <= 0)
             return JobUpdate(job.state, data.output.substring(offset), data.output.length, data.error, data.outcome)

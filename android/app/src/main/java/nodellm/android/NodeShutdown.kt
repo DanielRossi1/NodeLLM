@@ -32,6 +32,7 @@ internal object NodeShutdown {
             runCatching { node.toolBroker.close() }
             runCatching { node.browserSessions.close() }
             runCatching { node.engine.close() }                               // releases the model and its memory
+            runCatching { node.keys.flush() }                                 // usage counters still in the coalescing window
             runCatching { node.server?.stop(); node.server = null }
             node.status = "Node stopped"
             service.stopForeground(Service.STOP_FOREGROUND_REMOVE)

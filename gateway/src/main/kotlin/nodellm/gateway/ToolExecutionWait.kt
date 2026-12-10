@@ -3,7 +3,7 @@ package nodellm.gateway
 import nodellm.core.*
 
 /** States in which the run waits for the person, not for the work: the run budget is paused. */
-internal val PERSON_WAITS = setOf("WAITING_APPROVAL", "WAITING_INPUT")
+private val PERSON_WAITS = setOf("WAITING_APPROVAL", "WAITING_INPUT")
 
 /** Waits until a tool run ends, publishing its approval and input waits; a run without a result is a failed execution. */
 internal fun awaitToolExecution(tools: ToolBroker, run: ConversationRun, id: String, update: (ConversationRun.() -> Unit) -> Unit,

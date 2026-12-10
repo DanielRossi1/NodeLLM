@@ -1,6 +1,6 @@
 /* Shared rhythm: labels belong to their controls; actions have breathing room at every width. */
 :root{--space-1:4px;--space-2:8px;--space-3:12px;--space-4:16px;--space-5:24px}
-.app-header{padding-right:62px}.appearance-toggle{position:absolute;right:10px;top:8px;z-index:4;color:var(--muted)}.appearance-toggle:hover{background:var(--soft);color:var(--accent)}
+.app-header{padding-right:max(62px,calc(env(safe-area-inset-right) + 52px))}.appearance-toggle{position:absolute;right:max(10px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 10px);z-index:4;color:var(--muted)}.appearance-toggle:hover{background:var(--soft);color:var(--accent)}
 .page-actions,.actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-3);margin-block:var(--space-4)}
 form:not(.composer)>label{margin-top:var(--space-4);margin-bottom:var(--space-2);line-height:1.45}
 form:not(.composer)>button[type=submit]{margin-top:var(--space-4)}
@@ -12,4 +12,4 @@ form:not(.composer)>:is(input,textarea,select)+:is(button,details){margin-top:va
 .work-new-file,.file-viewer-actions{gap:var(--space-3)}.work-project-options button+button{margin-top:var(--space-1)}
 .preferences-status:empty,#preferences-status:empty{display:none}
 .user-question{width:min(520px,calc(100vw - 32px));max-height:85dvh;overflow:auto}.user-question h2{font-size:21px;overflow-wrap:anywhere}.user-question-options{display:grid;gap:10px;margin:20px 0}.user-question-options label{display:flex;align-items:center;gap:12px;min-height:52px;margin:0;padding:12px;border:1px solid var(--line);border-radius:12px;cursor:pointer}.user-question-options label:has(input:checked){background:var(--accent-soft);border-color:var(--accent)}.user-question-options label span{min-width:0;overflow-wrap:anywhere}.user-question-options input{flex:0 0 20px;width:20px;min-height:20px;accent-color:var(--accent)}.user-question textarea{margin-top:8px}
-@media(max-width:650px){.app-header{gap:6px;padding-right:60px}.header-model{min-width:0}.settings-row>.segmented{width:100%}.page-actions,.actions{gap:var(--space-2)}.preferences-content>form{padding-bottom:var(--space-4)}}
+@media(max-width:650px){.app-header{gap:6px;padding-right:max(60px,calc(env(safe-area-inset-right) + 50px))}.header-model{min-width:0}.settings-row>.segmented{width:100%}.page-actions,.actions{gap:var(--space-2)}.preferences-content>form{padding-bottom:var(--space-4)}}

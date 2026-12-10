@@ -368,3 +368,10 @@ nodellm.gateway.ImageHistoryChecksKt
 nodellm.gateway.CaptureFolderChecksKt
 nodellm.core.ProjectorChecksKt
 nodellm.gateway.ToolRowReadChecksKt
+nodellm.gateway.DriverThrowableChecksKt
+nodellm.gateway.HuntRobustnessChecksKt
+nodellm.core.KeyCoalescingChecksKt
+nodellm.core.DailyBudgetChecksKt
+nodellm.gateway.AdmissionCountChecksKt
+nodellm.gateway.HuntStorageChecksKt
+nodellm.gateway.UserPurgeResumeChecksKt

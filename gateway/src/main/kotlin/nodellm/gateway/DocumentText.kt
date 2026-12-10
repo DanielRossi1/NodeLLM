@@ -15,14 +15,16 @@ object DocumentText {
 
     fun extract(file: File, mime: String, characters: Int, limits: ArchiveLimits = ArchiveLimits()): ExtractedText {
         val text = when (mime) {
-            "text/plain" -> file.readText().removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+            "text/plain" -> BoundedText.read(file, characters) ?: throw tooLong(characters)
             ArchiveGuard.ODT_MIME -> xml(file, "content.xml", setOf("text:p", "text:h"), mapOf("text:tab" to "\t", "text:line-break" to "\n", "text:s" to " "), null, limits)
             else -> xml(file, "word/document.xml", setOf("w:p"), mapOf("w:tab" to "\t", "w:br" to "\n", "w:cr" to "\n"), "w:t", limits)
         }.trim()
         if (text.isEmpty()) throw DocumentRejected("The document contains no readable text.")
-        if (text.length > characters) throw DocumentRejected("The document exceeds ${characters / 1000} thousand text characters.")
+        if (text.length > characters) throw tooLong(characters)
         return ExtractedText(text)
     }
+
+    private fun tooLong(characters: Int) = DocumentRejected("The document exceeds ${characters / 1000} thousand text characters.")
 
     /** Collects character data (only inside [textTag] when given), with a newline after each block element. */
     private fun xml(file: File, entryName: String, blocks: Set<String>, inline: Map<String, String>, textTag: String?, limits: ArchiveLimits): String =

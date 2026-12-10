@@ -1,7 +1,7 @@
 @import url('/file-editor.css');
 /* Chat / Work switch in the header */
-.chat-mode{display:inline-flex;flex-shrink:0;padding:3px;gap:2px;border-radius:999px;background:var(--soft);border:1px solid var(--line);margin:0 auto}
-.chat-mode button{border:0;background:transparent;border-radius:999px;min-height:38px;min-width:64px;padding:6px 16px;font-weight:650;color:var(--muted)}
+.chat-mode{display:inline-flex;flex-shrink:0;padding:2px;gap:2px;border-radius:999px;background:var(--soft);border:1px solid var(--line);margin:0 auto}
+.chat-mode button{border:0;background:transparent;border-radius:999px;min-height:44px;min-width:60px;padding:6px 14px;font-weight:650;color:var(--muted)}
 .chat-mode button[aria-pressed=true]{background:var(--panel);color:var(--accent);box-shadow:0 1px 3px var(--backdrop)}
 .chat-mode button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
@@ -62,7 +62,7 @@ body[data-view=chat][data-work-view=project] :is(#chat-scroll,#chat-versions,#ch
 .file-viewer-title h2{margin:0;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file-viewer-title p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .file-viewer-actions{display:flex;align-items:center;gap:6px;flex:0 0 auto}
-.file-viewer-actions>button{min-height:40px;padding:8px 12px}
+.file-viewer-actions>button{min-height:44px;padding:8px 12px}
 .file-viewer-menu{position:relative}
 .file-viewer-body{flex:1;min-height:0;overflow:auto;padding:20px}
 .file-viewer-document{max-width:72ch;margin:0 auto;font-size:16px;line-height:1.65}
@@ -83,5 +83,5 @@ body[data-view=chat][data-work-view=project] :is(#chat-scroll,#chat-versions,#ch
 }
 @media(prefers-reduced-motion:no-preference){.file-viewer-panel{animation:file-viewer-in .18s ease-out}}
 @keyframes file-viewer-in{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
-.work-project-popover{position:absolute;z-index:3;min-width:200px;display:grid;gap:var(--space-1);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:var(--shadow)}
+.work-project-popover{position:fixed;z-index:3;min-width:200px;display:grid;gap:var(--space-1);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:var(--shadow)}
 .work-project-popover button{display:block;width:100%;border:0;background:transparent;text-align:left}

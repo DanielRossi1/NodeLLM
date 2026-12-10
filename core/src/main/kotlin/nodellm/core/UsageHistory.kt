@@ -18,7 +18,7 @@ object UsageHistory {
         if (day <= newest - DAYS) return history ?: emptyList()
         val current = (history ?: emptyList()).filter { it.day > newest - DAYS }
         val today = current.firstOrNull { it.day == day } ?: DayUsage(day)
-        val updated = today.copy(requests = today.requests + requests, promptTokens = today.promptTokens + prompt,
+        val updated = today.copy(requests = (today.requests + requests).coerceAtLeast(0), promptTokens = today.promptTokens + prompt,
             completionTokens = today.completionTokens + completion)
         return (current.filter { it.day != day } + updated).sortedBy { it.day }
     }

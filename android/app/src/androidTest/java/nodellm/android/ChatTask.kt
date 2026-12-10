@@ -4,7 +4,6 @@ import android.app.Instrumentation
 import android.os.Bundle
 import android.os.SystemClock
 import com.google.gson.JsonParser
-import nodellm.core.ModelPreset
 
 /**
  * Test task "chat" (arguments: turns as one text per line separated by "||", optional automatic=true, tokens, id): drives the

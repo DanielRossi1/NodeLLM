@@ -8,12 +8,12 @@ internal class ClientAdminRoutes(private val keys: KeyRegistry, private val engi
         path == "/api/admin/queue" && method == "GET" -> Reply.json(200, mapOf("jobs" to engine.adminJobs(master, Channel.NATIVE)))
         path.startsWith("/api/admin/queue/") && method == "DELETE" ->
             Reply.json(200, mapOf("cancelled" to engine.adminCancel(master, Channel.NATIVE, path.removePrefix("/api/admin/queue/"))))
-        path == "/api/admin/clients" && method == "GET" -> Reply.json(200, mapOf("clients" to
+        path == "/api/admin/clients" && method == "GET" -> { purges?.resume(master, Channel.NATIVE); Reply.json(200, mapOf("clients" to
             keys.details(master, Channel.NATIVE).map { (identity, settings) ->
                 mapOf("id" to identity.clientId, "userId" to identity.userId, "name" to (settings.label ?: identity.userId),
                     "scopes" to identity.scopes, "settings" to settings, "level" to PriorityLevel.of(settings.priority).name,
                     "status" to keys.status(identity)?.name, "active" to keys.active(identity))
-            }))
+            })) }
         path == "/api/admin/clients" && method == "POST" -> createKey(master, body)
         path.startsWith("/api/admin/clients/") && path.count { it == '/' } == 5 && method == "POST" -> {
             val id = path.removePrefix("/api/admin/clients/").substringBefore('/')

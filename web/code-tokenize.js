@@ -45,7 +45,7 @@ function nextToken(text, i, rules) {
 }
 
 /** Code languages: comments, strings, numbers, keywords and property names. */
-export function scanCode(text, rules) {
+function scanCode(text, rules) {
   const tokens = [];
   let i = 0;
   while (i < text.length) {

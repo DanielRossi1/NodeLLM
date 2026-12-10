@@ -173,9 +173,20 @@ perdita: l'output greedy deve essere identico al re-prefill completo.
   ripresa = celle meno (celle - n_pos) delle immagini; `seq_rm` taglia al bordo del chunk. Solo attenzione completa (modalità
   partial-kv, senza finestra scorrevole); celle scritte da richieste testuali o da altri proprietari non vengono mai riusate, e le celle di
   un turno con immagini non vengono mai riusate da una richiesta testuale. Ogni altra uscita (annullo, errore, memoria bassa) cancella la KV.
-- Un primo tentativo riusava anche una parte di un chunk di testo: su 20 passi riusati ne ha dato 1 con testo diverso (stessa immagine,
-  frase diversa), perché la divisione in batch cambia e con essa gli ultimi bit del calcolo. Scartato: il riuso a chunk interi decodifica
-  ogni chunk con la stessa chiamata e lo stesso batch del re-prefill, quindi per costruzione scrive gli stessi valori.
+- Riuso parziale del chunk di testo dopo l'immagine (`image-text.cpp`): un primo tentativo riusava un prefisso arbitrario e su 20 passi ne
+  ha dato 1 con testo diverso, perché la divisione in batch cambia e con essa gli ultimi bit del calcolo. Ora il chunk di testo si decodifica
+  sempre a blocchi di `n_batch` token contati dall'inizio del chunk (stessa funzione `decode_text_blocks` nel percorso completo e in quello
+  con riuso, al posto di `mtmd_helper_eval_chunk_single`), e si riusano solo blocchi interi del prefisso comune: il resto riparte dallo
+  stesso bordo di blocco di un prefill completo, quindi le chiamate di decode sono le stesse. Si riusano solo le celle scritte dal PROMPT
+  precedente (`chunk_ends`), mai quelle della sua risposta (decodificata un token per volta, con altre divisioni); l'ultimo token si decodifica
+  sempre. Il prompt cache testuale non risolve il problema: ripartiva da un offset qualunque (`reused`) con batch da `n_batch`, quindi non è
+  allineato; per questo qui il bordo è assoluto rispetto al chunk. Il log `image prefill` riporta `shared_text` (prefisso comune prima
+  dell'allineamento). Prova sul telefono (task `visionreuse`, ora con il flusso `toolLongChain`, 9 flussi): `identical=true`, hash testuale `2d054305...a329` uguale prima/dopo. Ciclo di
+  strumenti con risultato di 1500 token: passo 3 prefill 7,0 s con 1984 di 2312 celle riusate (50,3 s senza riuso; prima del blocco
+  allineato la decodifica del testo dopo l'immagine era di circa 29 s), passo 4 3,3 s con 2240 di 2394 celle (52,1 s senza riuso).
+  Limite: il template di Qwen3-VL riscrive il turno dell'assistente precedente quando arriva un nuovo messaggio utente
+  (il ragionamento viene tolto), quindi dopo un follow-up utente il prefisso comune dopo l'immagine è di pochi token e non si riusa nulla;
+  il guadagno è nei cicli di strumenti (stesso ultimo messaggio utente) con chunk dopo l'immagine più lungo di un blocco.
 
 Prova sul telefono (SM-A528B, debug, `am instrument` task `visionreuse`, 8 conversazioni di 2-4 passi: descrizione con strumento,
 follow-up, OCR con strumento, conteggio con strumento, risultato lungo di 2230 token oltre un batch, due immagini, cambio immagine e

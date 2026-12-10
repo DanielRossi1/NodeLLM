@@ -3,6 +3,7 @@ import {splitReasoning} from './message-renderer.js';
 import {includeInContext,parsingState} from './chat-recovery.js';
 import {isTerminal} from './request-state.js';
 import {bind as hold} from './message-hold.js';
+import {placeMenu} from './menu-place.js';
 let binding=null;
 export function available(message) {
   if(message.type==='error' && message.runId && message.outputStarted===true && message.text?.trim())return ['copy'];
@@ -55,10 +56,8 @@ export function bind(read,change) {
       };menu.append(option);
     }
     openDialog(menu);
-    const rect=row.getBoundingClientRect(),width=menu.offsetWidth,height=menu.offsetHeight;
-    const left=Number.isFinite(x)?x:rect.left,top=Number.isFinite(y)?y:rect.top+32;
-    menu.style.left=`${Math.max(12,Math.min(left,innerWidth-width-12))}px`;
-    menu.style.top=`${Math.max(12,Math.min(top,innerHeight-height-12))}px`;
+    const rect=row.getBoundingClientRect(),top=Number.isFinite(y)?y:rect.top+32;
+    placeMenu(menu,{left:Number.isFinite(x)?x:rect.left,top,flipTop:top});
     menu.querySelector('button')?.focus();return true;
   };
   const release=hold(list,show);

@@ -19,6 +19,7 @@ fun main() {
     val anna = keys.authenticate(issued.secret)!!
     keys.reserve(anna, 10).finish(GenerationOutcome(FinishReason.STOP, 4, 6))
     keys.reserve(anna, 10).finish(GenerationOutcome(FinishReason.STOP, 2, 1))
+    keys.flush()   // usage counters are written coalesced; shutdown flushes them
     val today = System.currentTimeMillis() / 86_400_000
     val daily = KeyRegistry(saved).details(master, Channel.NATIVE).single().second.daily
     check(daily == listOf(DayUsage(today, 2, 6, 7))) { daily.toString() }

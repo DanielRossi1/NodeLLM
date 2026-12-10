@@ -2,7 +2,7 @@
 import * as native from './native.js';
 const labels = { prefillMs: 'Prompt processing', decodeMs: 'Answer generation', completionTokens: 'Generated tokens, answer and reasoning', reasoningTokens: 'Reasoning tokens', promptTokens: 'Prompt tokens, all model turns', reusedTokens: 'Prompt tokens reused from cache', turns: 'Model turns', majorFaults: 'Storage page faults in this answer', prefillMajorFaults: 'Storage page faults, prompt processing', decodeMajorFaults: 'Storage page faults, answer generation' };
 /** Tokens per second of the decode phase, or null when the runtime did not report both counts. */
-export function decodeRate(timings) {
+function decodeRate(timings) {
   return Number.isFinite(timings.decodeMs) && timings.decodeMs > 0 && Number.isFinite(timings.completionTokens) && timings.completionTokens > 0
     ? timings.completionTokens * 1000 / timings.decodeMs : null;
 }

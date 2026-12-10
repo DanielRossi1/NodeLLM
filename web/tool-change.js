@@ -27,7 +27,7 @@ export function storedOps(name,args={},change){
   return [];
 }
 /** Adds for the first lines of new content, used when the full comparison is unavailable. */
-export function previewOps(content){
+function previewOps(content){
   const lines=String(content).split('\n');
   return lines.slice(0,previewLines).map(text=>({type:'add',text})).concat(lines.length>previewLines?[{type:'hunk',text:`… ${lines.length-previewLines} more lines`}]:[]);
 }

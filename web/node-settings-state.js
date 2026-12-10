@@ -5,8 +5,6 @@ import * as mcp from './mcp-ui.js';
 import * as inferenceDevice from './inference-device.js';
 
 let section = 'network';
-/** Opens a given section the next time the node settings page is shown. */
-export function focus(name) { section = name; }
 const busyStates = new Set(['IMPORTING', 'LOADING']);
 const taskText = task => ({ IMPORTING: task.message, LOADING: task.message, FAILED: `Last operation failed: ${task.message}`, READY: task.message })[task.state] || '';
 

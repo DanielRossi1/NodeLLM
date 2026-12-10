@@ -39,6 +39,11 @@ class SandboxService : Service() {
         }
         true
     })
+    override fun onCreate() {
+        super.onCreate()
+        // A registry/adapter drift must be visible, but never stops the node: unknown ids already answer with a protocol error.
+        SandboxRuntimes.registryMismatch()?.let { Log.e(TAG, it) }
+    }
     override fun onBind(intent: Intent): IBinder = messenger.binder
     override fun onDestroy() { worker.shutdownNow(); super.onDestroy(); Process.killProcess(Process.myPid()) }
 }

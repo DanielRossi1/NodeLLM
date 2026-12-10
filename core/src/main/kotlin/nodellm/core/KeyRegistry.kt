@@ -9,9 +9,15 @@ data class IssuedKey(val id: String, val secret: String)
 private data class RegisteredKey(val identity: Identity, val digest: ByteArray, val settings: ClientSettings)
 data class KeyRecord(val identity: Identity, val sha256: String, val settings: ClientSettings? = null)
 
-/** Stores digests only. Persistence and platform-protected storage are adapters. */
-class KeyRegistry(records: List<KeyRecord> = emptyList(), private val persist: (List<KeyRecord>) -> Unit = {}) {
+/**
+ * Stores digests only. Persistence and platform-protected storage are adapters. Lifecycle changes are written
+ * synchronously; reserve/settle only touch memory and are written coalesced (see [KeyPersistence]), so call [flush] at shutdown.
+ */
+class KeyRegistry(records: List<KeyRecord> = emptyList(), coalesceMillis: Long = KeyPersistence.DEFAULT_DELAY_MILLIS,
+                  private val clock: () -> Long = System::currentTimeMillis, persist: (List<KeyRecord>) -> Unit = {}) {
     private val keys = mutableMapOf<String, RegisteredKey>()
+    private var version = 0L
+    private val persistence = KeyPersistence(persist, coalesceMillis)
     private val random = SecureRandom()
 
     init {
@@ -29,30 +35,30 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), private val persist: (
 
     @Synchronized
     fun status(identity: Identity): KeyStatus? = keys[identity.clientId]?.takeIf { it.identity == identity }
-        ?.let { KeyStatus.of(it.identity.userId, it.settings, System.currentTimeMillis()) }
+        ?.let { KeyStatus.of(it.identity.userId, it.settings, clock()) }
     @Synchronized fun active(identity: Identity): Boolean = status(identity) == KeyStatus.ACTIVE
     @Synchronized fun requestMaximum(identity: Identity): Int? = keys[identity.clientId]?.takeIf { it.identity == identity && active(identity) }?.settings?.maximumTokens
 
-    @Synchronized
-    fun list(actor: Identity, channel: Channel): List<Identity> {
-        admin(actor, channel)
-        return keys.values.map { it.identity }
-    }
-
-    @Synchronized
-    fun priority(clientId: String): PriorityLevel =
-        keys[clientId]?.settings?.priority?.let(PriorityLevel::of) ?: PriorityLevel.NORMAL
+    @Synchronized fun list(actor: Identity, channel: Channel): List<Identity> { admin(actor, channel); return keys.values.map { it.identity } }
+    @Synchronized fun priority(clientId: String): PriorityLevel = keys[clientId]?.settings?.priority?.let(PriorityLevel::of) ?: PriorityLevel.NORMAL
 
     private fun admin(actor: Identity, channel: Channel) = check(Access.mayAdminister(actor, channel)) { "Native master access required" }
     /** Persists first, so a failed write leaves the in-memory key unchanged. */
     private fun update(id: String, change: (ClientSettings) -> ClientSettings) {
         val key = keys[id] ?: throw IllegalArgumentException("Key not found.")
-        val replacement = key.copy(settings = change(key.settings))
-        save(keys + (id to replacement)); keys[id] = replacement
+        val replacement = key.copy(settings = change(key.settings)); save(keys + (id to replacement)); keys[id] = replacement; version++
     }
-    private fun save(candidate: Map<String, RegisteredKey>) {
-        persist(candidate.values.map { KeyRecord(it.identity, it.digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 255) }, it.settings) })
+    private fun image(source: Map<String, RegisteredKey>, at: Long) = KeySnapshot(at, source.values.map {
+        KeyRecord(it.identity, it.digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 255) }, it.settings) })
+    private fun save(candidate: Map<String, RegisteredKey>) = persistence.now(image(candidate, version + 1))
+    private fun snapshot() = synchronized(this) { image(keys, version) }
+    /** Memory first, disk later: for usage counters only (a forgotten key is ignored). */
+    private fun adjust(id: String, change: (ClientSettings) -> ClientSettings) {
+        val key = keys[id] ?: return
+        keys[id] = key.copy(settings = change(key.settings)); version++; persistence.later(::snapshot)
     }
+    /** Writes a pending usage image now; call at shutdown. */
+    fun flush() = persistence.flush(::snapshot)
 
     @Synchronized
     /** [name] is the display name; the userId is random unless [attachToUser] names the existing user of that name. */
@@ -63,13 +69,13 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), private val persist: (
         val userId = KeyNames.userFor(name, attachToUser, keys.values.map { it.identity.userId to (it.settings.label ?: it.identity.userId) })
         check(keys.size < 256) { "The 256-key limit was reached: delete revoked keys from the archive." }
         settings.validate()
-        require(settings.expiresAt == 0L || settings.expiresAt > System.currentTimeMillis())
+        require(settings.expiresAt == 0L || settings.expiresAt > clock())
         val id = UUID.randomUUID().toString()
         val bytes = ByteArray(32).also { random.nextBytes(it) }
         val secret = "$id.${Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)}"
         val key = RegisteredKey(Identity(userId, id, Role.USER, scopes.toSet()), digest(secret), settings.copy(label = name.trim()))
         save(keys + (id to key))
-        keys[id] = key
+        keys[id] = key; version++
         return IssuedKey(id, secret)
     }
 
@@ -82,7 +88,7 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), private val persist: (
         if (secret.length !in 70..100) return null
         val key = keys[secret.substringBefore('.')] ?: return null
         if (!MessageDigest.isEqual(key.digest, digest(secret))) return null
-        return key.identity to KeyStatus.of(key.identity.userId, key.settings, System.currentTimeMillis())
+        return key.identity to KeyStatus.of(key.identity.userId, key.settings, clock())
     }
 
     /** Stops authentication at once; the record stays in the history until [forget]. */
@@ -90,7 +96,7 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), private val persist: (
     fun revoke(actor: Identity, channel: Channel, id: String): Boolean {
         admin(actor, channel)
         val key = keys[id] ?: return false
-        if (key.settings.revokedAt == 0L) update(id) { it.copy(revokedAt = System.currentTimeMillis()) }
+        if (key.settings.revokedAt == 0L) update(id) { it.copy(revokedAt = clock()) }
         return true
     }
 
@@ -101,12 +107,15 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), private val persist: (
             check(suspended || it.disabledReason == null) { KeyRecordRepair.DISABLED_REASON }; it.copy(suspended = suspended) }
     }
 
+    /** Records, durably, that this inactive key's user data is being erased and the key must then be forgotten. */
+    @Synchronized fun markPurge(actor: Identity, channel: Channel, id: String) { admin(actor, channel); update(id) { it.copy(purgePending = true) } }
+
     /** Permanently deletes the record, whatever its state. */
     @Synchronized
     fun forget(actor: Identity, channel: Channel, id: String): Boolean {
         admin(actor, channel)
         if (id !in keys) return false
-        save(keys - id); keys.remove(id)
+        save(keys - id); keys.remove(id); version++
         return true
     }
 
@@ -122,22 +131,15 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), private val persist: (
     }
     @Synchronized fun reserve(identity: Identity, tokens: Int): TokenLease {
         check(active(identity)) { "Identity expired or revoked" }
-        val key = keys.getValue(identity.clientId)
-        val settings = key.settings
-        val day = System.currentTimeMillis() / 86_400_000
+        val settings = keys.getValue(identity.clientId).settings
+        val day = clock() / KeyUsage.DAY_MILLIS
         val used = if (settings.usageDay == day) settings.usedTokens else 0
         if (tokens > settings.maximumTokens) throw UsageLimit("Per-request limit: ${settings.maximumTokens} output tokens.", UsageLimitReason.PER_REQUEST)
         if (used + tokens > settings.dailyTokenLimit) throw UsageLimit("Daily output token budget exhausted.", UsageLimitReason.DAILY)
-        update(identity.clientId) { it.copy(usageDay = day, usedTokens = used + tokens, requestCount = it.requestCount + 1,
-            lastUsedAt = System.currentTimeMillis(), daily = UsageHistory.add(it.daily, day, requests = 1)) }
+        adjust(identity.clientId) { KeyUsage.reserved(it, day, tokens, clock()) }
         return TokenLease { outcome -> synchronized(this) {
-            if (identity.clientId !in keys) return@synchronized
-            val actual = outcome?.completionTokens?.toLong() ?: tokens.toLong()
-            update(identity.clientId) { current -> current.copy(
-                usedTokens = if (current.usageDay == day) (current.usedTokens - tokens + actual).coerceAtLeast(0) else current.usedTokens,
-                promptTokens = current.promptTokens + (outcome?.promptTokens ?: 0),
-                completionTokens = current.completionTokens + actual,
-                daily = UsageHistory.add(current.daily, day, prompt = (outcome?.promptTokens ?: 0).toLong(), completion = actual)) }
+            if (outcome === TokenLease.REFUSED) adjust(identity.clientId) { KeyUsage.refused(it, day, tokens) }
+            else adjust(identity.clientId) { KeyUsage.settled(it, day, tokens, clock() / KeyUsage.DAY_MILLIS, outcome) }
         } }
     }
 

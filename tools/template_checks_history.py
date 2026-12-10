@@ -1,5 +1,4 @@
 """Regression cases: assistant history, reasoning removal and the sentinel fallback (native/prompt-template.cpp)."""
-import copy
 
 ZWSP = '​'
 CALL = '<function name="code.execute"><param name="code">print(6 * 7)</param></function>'

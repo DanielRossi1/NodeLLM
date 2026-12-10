@@ -65,6 +65,7 @@ class NodeService : Service() {
     override fun onDestroy() {
         notifier?.close(); locks?.close(); node.thermal.close()
         node.control.modelRepository.pauseDownload()
+        runCatching { node.keys.flush() }
         synchronized(this) { stopped = true; node.server?.stop(); node.server = null }
         node.status = "Server stopped"
         super.onDestroy()

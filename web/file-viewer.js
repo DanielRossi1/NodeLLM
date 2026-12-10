@@ -8,7 +8,7 @@ import { viewerBar, element, button } from './file-viewer-bar.js';
 import { languageOf } from './code-languages.js';
 import { extension } from './file-kind.js';
 import { sandboxLanguages, runLanguageFor } from './sandbox-languages.js';
-export { kind, glyph } from './file-kind.js';
+export { kind } from './file-kind.js';
 // One project file at a time, opened over the conversation: read first, edit on request, like an assistant's file panel.
 let state = null, runtime = null, returnFocus = null, epoch = 0, unregisterBack = () => {};
 export const busy = execution.busy;

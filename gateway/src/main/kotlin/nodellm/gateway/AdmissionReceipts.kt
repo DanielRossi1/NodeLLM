@@ -13,14 +13,16 @@ import nodellm.core.Role
  */
 internal class AdmissionReceipts(private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
                                  private val ttl: Long = 3_600_000, private val perOwner: Int = 64,
-                                 private val clients: Int = 2048, private val masters: Int = 256, private val tombstones: Int = 8192) {
+                                 private val clients: Int = 2048, private val masters: Int = 256, private val tombstones: Int = 8192,
+                                 /** A dispatch that never settled (its thread died between reserve and settle) is dropped after this long. */
+                                 private val pendingTtl: Long = 600_000) {
     private data class Entry(val owner: String, val endpoint: String, val master: Boolean, val expires: Long,
                              var state: String = "PENDING", var id: String? = null, var rejection: Reply? = null,
                              var used: Boolean = false)
     private val entries = linkedMapOf<Pair<String,String>, Entry>()
     /** Evicted request IDs, with the time their duplicate refusal ends. */
     private val spent = linkedMapOf<Pair<String,String>, Long>()
-    init { require(ttl > 0 && perOwner > 0 && clients > 0 && masters > 0 && tombstones > 0) }
+    init { require(ttl > 0 && pendingTtl > 0 && perOwner > 0 && clients > 0 && masters > 0 && tombstones > 0) }
     @Synchronized fun reserve(identity: Identity, token: String, endpoint: String): Reply? {
         prune()
         val key = identity.userId to token
@@ -92,6 +94,8 @@ internal class AdmissionReceipts(private val clock: () -> Long = { System.nanoTi
     }
     private fun prune() {
         entries.entries.removeAll { it.value.state != "PENDING" && clock() >= it.value.expires }
+        // A stale PENDING becomes a tombstone: its request ID stays a duplicate, so the dead dispatch can never be repeated.
+        entries.filter { it.value.state == "PENDING" && clock() >= it.value.expires - ttl + pendingTtl }.keys.forEach(::evict)
         spent.entries.removeAll { clock() >= it.value }
     }
 }

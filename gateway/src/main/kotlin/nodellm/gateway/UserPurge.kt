@@ -6,7 +6,9 @@ import nodellm.core.*
 class PurgeRefused(val status: Int, val code: String, message: String) : IllegalStateException(message)
 
 /**
- * Deletes a revoked or expired key's user data and then forgets the key. While a purge runs the userId is locked:
+ * Deletes a revoked or expired key's user data and then forgets the key; the key is marked first
+ * ([ClientSettings.purgePending]), so a crash between the two steps is completed by [resume] (the next purge
+ * and the next client listing) instead of leaving a key whose data is half deleted. While a purge runs the userId is locked:
  * no key can attach to it. The user's queued and running jobs and conversation runs are cancelled and must stop
  * (bounded wait) before the erase, so no in-flight work writes data after it.
  */
@@ -21,8 +23,16 @@ internal class UserPurge(private val keys: KeyRegistry, private val jobs: JobEng
         create()
     }
 
+    /** Finishes purges interrupted after the mark: erases the user's data and forgets the key. Returns how many were completed. */
+    fun resume(master: Identity, channel: Channel): Int = synchronized(gate) {
+        val all = keys.details(master, channel)
+        all.filter { (key, settings) -> settings.purgePending && key.userId !in purging && all.count { it.first.userId == key.userId } == 1 }
+            .count { (key, _) -> runCatching { eraser.erase(key.userId); keys.forget(master, channel, key.clientId) }.getOrDefault(false) }
+    }
+
     /** Returns false when the key no longer exists. */
     fun purge(master: Identity, channel: Channel, key: Identity): Boolean {
+        resume(master, channel)
         val userId = key.userId
         synchronized(gate) { if (!purging.add(userId)) throw busy() }
         try {
@@ -33,6 +43,7 @@ internal class UserPurge(private val keys: KeyRegistry, private val jobs: JobEng
                 if (keys.details(master, channel).count { it.first.userId == userId } > 1)
                     throw PurgeRefused(409, "USER_DATA_IN_USE", "Other keys still use this user's data. Forget those keys first, or forget this key without deleting its data.")
                 if (busy(userId)) throw busy()
+                keys.markPurge(master, channel, key.clientId)
                 eraser.erase(userId)
                 return keys.forget(master, channel, key.clientId)
             }

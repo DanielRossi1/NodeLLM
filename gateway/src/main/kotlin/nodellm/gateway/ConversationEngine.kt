@@ -93,7 +93,7 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
         job?.let { jobs.cancel(run.identity, it) }; tool?.let { tools.cancel(run.identity, it) }
     }
     /** Captures the state under the lock; the caller writes it with [write]. */
-    private fun snapshot(run: ConversationRun): Pair<Long, Map<String, Any?>> { run.revision++; return run.revision to run.view() }
+    private fun snapshot(run: ConversationRun): Pair<Long, Map<String, Any?>> { run.revision++; return run.revision to SnapshotBound.bound(run.view()) }
     /** Writes in capture order: a snapshot older than the last one written is skipped, so a late writer cannot roll back. */
     private fun write(run: ConversationRun, captured: Pair<Long, Map<String, Any?>>) {
         if (!run.retained) return

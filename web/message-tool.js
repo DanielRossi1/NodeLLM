@@ -70,7 +70,7 @@ export function render(root,message,approval,wasOpen=false) {
   if(tool.name==='user.ask'&&tool.state==='WAITING_INPUT'&&approval){const answer=element('button','Answer question');answer.type='button';answer.onclick=()=>approval(message.toolRunId,null).catch(error=>{answer.textContent=error.message;});root.append(answer);}
   if(canApprove) {
     // Only the active live run may offer approval; reopening archived cards cannot execute anything.
-    const controls=element('div',null,'tool-approval');const note=element('span',(notes[tool.name]||'Runs code in the isolated sandbox, without file or network access.').replace('{path}',args.path||'this file').replace('{name}',args.name||'').replace('{tool}',args.tool||'a tool').replace('{server}',args.server||''));
+    const controls=element('div',null,'tool-approval');const note=element('span',(notes[tool.name]||consent[tool.name]||'Runs code in the isolated sandbox, without file or network access.').replace('{path}',args.path||'this file').replace('{name}',args.name||'').replace('{tool}',args.tool||'a tool').replace('{server}',args.server||''));
     const target=approvalTarget(tool.name,args),size=approvalSize(tool.name,args);
     controls.append(note);
     if(target!==null)controls.append(element('p',target,'tool-consent'));

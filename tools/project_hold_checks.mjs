@@ -33,10 +33,14 @@ class Node {
   focus() { this.focused = true; }
   remove() { this.removed = true; }
   contains() { return false; }
+  getBoundingClientRect() { return { left: 0, top: 0, right: 40, bottom: 40, width: 40, height: 40 }; }
+  get offsetWidth() { return 120; } get offsetHeight() { return 100; }
+  get style() { return this._style ||= {}; }
   get classList() { return { add() {}, remove() {}, toggle() {} }; }
 }
 const dispatched = [], calls = [];
-globalThis.document = { createElement: tag => new Node(tag), querySelector: () => new Node('stub'), querySelectorAll: () => [], body: new Node('body') };
+globalThis.document = { createElement: tag => new Node(tag), querySelector: () => new Node('stub'), querySelectorAll: () => [], body: new Node('body'), addEventListener() {}, removeEventListener() {} };
+Object.assign(globalThis, { addEventListener() {}, removeEventListener() {}, innerWidth: 390, innerHeight: 800 });
 globalThis.window = { addEventListener() {}, dispatchEvent: event => dispatched.push(event.type) };
 globalThis.fetch = async (path, options) => {
   calls.push([path, options?.method || 'GET']);

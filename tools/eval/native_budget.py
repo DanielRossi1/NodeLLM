@@ -1,5 +1,4 @@
 """Observe the native master's allocation preview after the isolated LAN client's real run."""
-import json
 import subprocess
 from cdp import Page
 

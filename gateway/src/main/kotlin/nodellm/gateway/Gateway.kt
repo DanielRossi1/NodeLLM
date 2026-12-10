@@ -145,6 +145,6 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         catch (error: UsageLimit) { return Reply.error(429, "TOKEN_BUDGET_EXCEEDED", error.message ?: "Token budget exhausted.") }
         catch (error: ContextBudgetExceeded) { Reply.error(400, "CONTEXT_LIMIT", error.message ?: "The request exceeds the context limit.") }
         catch (_: IllegalArgumentException) { Reply.error(400, "MODEL_UNAVAILABLE", ChatCompletions.MODEL_UNAVAILABLE) }
-        catch (_: Exception) { Reply.error(503, "ENGINE_UNAVAILABLE", "Engine or personal preferences unavailable.") }
+        catch (error: Exception) { EngineFailureLog.unexpected("submission", error); Reply.error(503, "ENGINE_UNAVAILABLE", "Engine or personal preferences unavailable.") }
     }
 }

@@ -1,4 +1,4 @@
-// Native bench of the batching engine (built for Android by build/x10/p-batch/build-bench.sh, run from /data/local/tmp):
+// Native bench of the batching engine (run from /data/local/tmp; build with tools/build-batch-phone-bench.sh):
 // aggregate decode speed for 1/2/4 lanes, inter-token latency of a decoding lane while another lane prefills a long prompt
 // with the latency budget on and off, and the prefill time of a request that adopts the pinned prefix. Explicit small contexts.
 #include "batch-llama-test-util.hpp"

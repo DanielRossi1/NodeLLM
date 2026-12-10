@@ -43,7 +43,10 @@ export class ConversationSession {
     const project = body.tools?.some(tool=>tool.startsWith('project.')) ? projectId() : null;
     // The saved chat lets the node search its own archive (chat.search); the server checks that it is the caller's.
     const chat = body.tools?.length ? versions().id : null;
-    const run = await admission.submit(this,'/api/conversations/runs',{...body,skills:skillRequest(),...(project?{project}:{}),...(chat?{chat}:{})});
+    let run;
+    // A refused admission never starts follow(), so its session (and the client closure it holds) must leave the live set here.
+    try { run = await admission.submit(this,'/api/conversations/runs',{...body,skills:skillRequest(),...(project?{project}:{}),...(chat?{chat}:{})}); }
+    catch (error) { live.delete(this); throw error; }
     this.id = run.id;
     if (typeof run.reasoningPrefilled === 'boolean') this.reasoningPrefilled = run.reasoningPrefilled;
     if (this.cancelRequested) await this.cancel();
@@ -115,6 +118,7 @@ export class ConversationSession {
     this.questions?.dispose();this.questions=null;
     // A detached session leaves its run on the node: reopening the conversation reattaches to it.
     if (this.detached) return;
-    if (this.id && !this.done) await this.client(`/api/conversations/runs/${this.id}`, { method: 'DELETE' });
+    try { if (this.id && !this.done) await this.client(`/api/conversations/runs/${this.id}`, { method: 'DELETE' }); }
+    finally { if (!this.following) live.delete(this); } // a running follower removes itself when it ends
   }
 }

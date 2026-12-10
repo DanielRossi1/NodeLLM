@@ -84,7 +84,7 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
     internal fun listing(user: String): WorkspaceListing = WorkspaceListing.scan(owned(user) { storedIds(user) }) { id -> chat(user,id)?.apply { remove("messages") } }
     fun count(user: String): Int = owned(user) { storedIds(user).size }
     /** Deletes the whole storage folder and in-memory records of one user; an unknown user is a no-op. */
-    fun purge(user: String) = owned(user) { directory(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.keys.removeAll { it.first == user } }
+    fun purge(user: String) = owned(user) { directory(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.keys.removeAll { it.first == user }; lastTimestamps.remove(user) }
     fun chat(user: String,id: String): JsonObject? = owned(user) {
         UUID.fromString(id); return@owned (paged.header(user,id)?.let { paged.view(it) } ?: read(user,id))?.also { WorkspaceRecordInvalid.checked { WorkspaceSummary.chat(id,it) } }?.let { titles.decorate(user,it) }?.apply { if(has("projectId")&&!projects.known(user,get("projectId").asString))remove("projectId") }
     }

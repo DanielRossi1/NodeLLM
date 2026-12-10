@@ -11,6 +11,9 @@ fun main() {
     check(SandboxLanguages.byFileName("work/A.LUA")?.id == "lua" && SandboxLanguages.byFileName("db/init.sql")?.id == "sql") { "lua and sql extensions" }
     check(SandboxLanguages.find("sqlite")?.id == "sql" && SandboxLanguages.find("lua")?.id == "lua" && SandboxLanguages.find("lua")?.compiled == true) { "lua and sql ids" }
     check(SandboxLanguages.all.map { it.id }.distinct().size == SandboxLanguages.all.size && SandboxLanguages.all.all { it.compiled }) { "compiled ids" }
+    val compiledIds = SandboxLanguages.all.filter { it.compiled }.map { it.id }.toSet()
+    check(SandboxLanguages.adapterMismatch(compiledIds) == null) { "matching adapters report no mismatch" }
+    check("[sql]" in SandboxLanguages.adapterMismatch(compiledIds - "sql")!! && "[ruby]" in SandboxLanguages.adapterMismatch(compiledIds + "ruby")!!) { "mismatch names the missing and extra ids" }
 
     val python = CodeRunTool.resolve(CodeRunTool.NAME, mapOf("language" to "Python", "code" to "print(1)"))
     check(python.language.id == "python" && python.code == "print(1)") { "explicit language" }

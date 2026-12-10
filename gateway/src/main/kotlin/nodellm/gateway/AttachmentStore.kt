@@ -47,7 +47,7 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
     }
 
     @Synchronized fun get(user: String, id: String): AttachmentMeta? = runCatching { folder(user, id) }.getOrNull()
-        ?.resolve("meta.json")?.takeIf { it.isFile }?.let { gson.fromJson(it.readText(), AttachmentMeta::class.java) }
+        ?.resolve("meta.json")?.takeIf { it.isFile }?.let { runCatching { gson.fromJson(it.readText(), AttachmentMeta::class.java) }.getOrNull() }
 
     @Synchronized fun list(user: String): List<AttachmentMeta> = user(user).listFiles()?.filter { it.isDirectory }
         ?.mapNotNull { runCatching { get(user, it.name) }.getOrNull() }?.sortedByDescending { it.createdAt } ?: emptyList()

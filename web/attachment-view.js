@@ -1,5 +1,5 @@
 import {thumb} from './attachment-image.js';
-export const size = bytes => `${(bytes / 1024).toLocaleString('en', {maximumFractionDigits: 1})} KiB`;
+const size = bytes => `${(bytes / 1024).toLocaleString('en', {maximumFractionDigits: 1})} KiB`;
 const status = file => file.reason || ({UPLOADING: 'Loading…', PREPARING: 'Preparing…', READY: file.usable ? 'Ready' : 'Unusable', FAILED: 'Error'})[file.state];
 /** The composer's draft row: a thumbnail for each prepared image, a status line and a remove button (text via textContent only). */
 export function paint(root, files, remove) {
