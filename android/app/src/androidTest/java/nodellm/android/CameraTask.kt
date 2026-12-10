@@ -32,7 +32,7 @@ object CameraTask {
         report["cameraPermissionDeclared"] = false
         val resolved = Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(context.packageManager)
         report["captureIntentResolves"] = resolved != null; report["captureHandler"] = resolved?.packageName
-        val host = FakeCamera(context); val capture = CameraCapture(host)
+        val host = FakeCamera(context); val capture = CameraCapture(host, uploadGraceMs = 400)
         report["availableMatchesResolution"] = (capture.available() == (resolved != null)).also { check(it) }
         val folder = CaptureFileProvider.folder(context)
         // A photo: the camera writes through EXTRA_OUTPUT; the page's chooser receives that URI and can read the bytes.
@@ -49,6 +49,9 @@ object CameraTask {
             check(context.contentResolver.getType(output) == "image/jpeg")
             for (bad in listOf("../x.jpg", "x.jpg", "12345678-1234-1234-1234-123456789abc.jpg")) check(runCatching {
                 context.contentResolver.openInputStream(Uri.Builder().scheme("content").authority(CaptureFileProvider.AUTHORITY).appendPath(bad).build())!!.close() }.isFailure) { "Foreign name $bad" }
+            Thread.sleep(1500); instrumentation.waitForIdleSync()
+            check(runCatching { context.contentResolver.openInputStream(output)!!.close() }.isFailure) { "The temp photo is deleted after the grace period" }
+            report["tempPhotoDeletedAfterUpload"] = true
             report["photoDeliveredAndReadable"] = true; report["foreignNamesRefused"] = true
             // Cancel and an empty file: the chooser gets null and the temp file is removed at once.
             for ((name, bytes, code) in listOf(Triple("cancel", host.photo, Activity.RESULT_CANCELED), Triple("empty", null, Activity.RESULT_OK))) {

@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.MediaStore
 import android.util.Log
 import android.webkit.ValueCallback
@@ -20,11 +22,12 @@ internal interface CameraHost { val context: Context; fun launch(intent: Intent,
  * The page asks through its file input (`capture`), so the LAN browser and the app share one upload path; this class answers
  * that chooser. A result that outlives its page (activity recreated) has nobody to receive it and is discarded.
  */
-internal class CameraCapture(private val host: CameraHost) {
+internal class CameraCapture(private val host: CameraHost, private val uploadGraceMs: Long = UPLOAD_GRACE_MS) {
     val requestCode = 16
     private val folder = CaptureFileProvider.folder(host.context)
     private var pending: File? = null
     private var callback: ValueCallback<Array<Uri>>? = null
+    private val handler = Handler(Looper.getMainLooper())
 
     private fun intent() = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
 
@@ -55,7 +58,7 @@ internal class CameraCapture(private val host: CameraHost) {
 
     private fun finish(file: File, taken: Boolean) {
         val answer = callback; callback = null; pending = null
-        if (taken && answer != null) answer.onReceiveValue(arrayOf(CaptureFileProvider.uri(file)))
+        if (taken && answer != null) { answer.onReceiveValue(arrayOf(CaptureFileProvider.uri(file))); handler.postDelayed({ folder.discard(file) }, uploadGraceMs) }
         else { folder.discard(file); answer?.onReceiveValue(null) }
     }
 
@@ -68,6 +71,8 @@ internal class CameraCapture(private val host: CameraHost) {
 
     companion object {
         private const val KEY = "nodellm.capture"
+        /** The page copies the photo into its own attachment store within seconds; the private temp copy is then deleted. */
+        const val UPLOAD_GRACE_MS = 120_000L
         fun of(activity: Activity) = CameraCapture(object : CameraHost {
             override val context: Context get() = activity
             override fun launch(intent: Intent, requestCode: Int) = activity.startActivityForResult(intent, requestCode)
