@@ -22,7 +22,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
     private val completions = ChatCompletions(engine, completionTimeoutMillis, personalize = personal::personalize)
     private val tokens = TokenRoutes(engine, personal::personalize)
     private val promptRoutes = PromptRoutes(prompts); private val toolRoutes = ToolRoutes(tools); private val knowledgeRoutes = KnowledgeRoutes(knowledge)
-    private val attachmentRoutes = AttachmentRoutes(attachments); private val conversationRoutes by lazy { ConversationRoutes(conversations, personal, knowledge, ::expand, skills) }
+    private val attachmentRoutes = AttachmentRoutes(attachments); private val conversationRoutes by lazy { ConversationRoutes(conversations, personal, knowledge, ::expand, skills, attachments?.images) }
     companion object {
         private val OBSERVED_PATH = Regex("/api/(?:jobs|conversations/runs)/([0-9a-f-]{36})")
         /** `Authorization: Bearer …`, or the `x-api-key` header sent by Messages API SDKs; Authorization wins. */

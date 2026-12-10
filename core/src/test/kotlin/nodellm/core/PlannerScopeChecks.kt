@@ -40,7 +40,7 @@ fun main() {
     check(!keep.streamed && keep.context >= LoadPlanner.RESIDENT_ENOUGH) { "keep resident: $keep" }
 
     // Manual context above the RAM maximum: streamed when only streaming fits, refused with the numbers when nothing fits.
-    val manualStream = plan(dense, 3000 * mib, automatic = false, context = 32768)
+    val manualStream = plan(dense, 3700 * mib, automatic = false, context = 32768)
     check(manualStream.streamed && manualStream.context == 32768 && manualStream.maximumTokens == null && manualStream.notice != null) { "manual streamed: $manualStream" }
     val refused = runCatching { plan(moe, 1900 * mib, automatic = false, context = 32768) }.exceptionOrNull()
     check(refused is IllegalStateException && "even with streamed weights" in refused.message!!) { "manual refusal: $refused" }

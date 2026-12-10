@@ -12,7 +12,7 @@ fun main(args: Array<String>) {
     val numbers = mapOf("context_length" to 131072L, "block_count" to 42L, "attention.head_count" to 16L,
         "attention.head_count_kv" to 2L, "attention.key_length" to 128L, "attention.value_length" to 128L, "embedding_length" to 2048L)
     val tensors = listOf(TensorSpan("token_embd.weight", 0, listOf(52_428_800L))) + (0 until 42).map { TensorSpan("blk.$it.attn_q.weight", 0, listOf(10_485_760L)) }
-    for ((name, available, total) in listOf(Triple("roomy", 4096L shl 20, 16_000_000_000L), Triple("tight", 1916092L * 1024, 3_000_000_000L))) {
+    for ((name, available, total) in listOf(Triple("roomy", 4096L shl 20, 16_000_000_000L), Triple("tight", 1916092L * 1024 + (500L shl 20), 3_000_000_000L))) {
         NodeRuntime(File(root, name).also { check(it.mkdir()) }).use { node ->
             val files = node.modelStorage.registry.directory.also { check(it.mkdir()) }
             val file = File(files, "model-00000000-0000-4000-8000-000000000002.gguf")
@@ -23,7 +23,7 @@ fun main(args: Array<String>) {
             val repository = AndroidModelRepository(node)
             @Suppress("UNCHECKED_CAST") val choice = repository.contextChoice(record.id) as Map<String, Any?>
             @Suppress("UNCHECKED_CAST") val rows = choice["rows"] as List<ContextChoice.Row>
-            check(choice["minimum"] == 2048 && choice["maximum"] == 131072 && rows.first().context == 2048 && rows.last().context == 131072) { "$name range" }
+            check(choice["minimum"] == 2048 && (choice["maximum"] as Int) in 8192..131072 && rows.first().context == 2048 && rows.last().context == choice["maximum"]) { "$name range" }
             check(choice["fixedPromptEstimated"] == true && choice["loaded"] == false && rows.all { it.maximumTokens >= ContextChoice.MINIMUM_OUTPUT }) { "$name estimate flags" }
             val pick = rows.first { it.context == 8192 }
             check(pick.placement != ContextChoice.Placement.IMPOSSIBLE) { "$name: 8192 must run: $pick" }

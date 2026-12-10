@@ -1,8 +1,9 @@
 import * as api from './api.js';
+import * as imageCapability from './image-capability.js';
 let snapshot;
 export async function refresh() {
   if (!api.connected()) return;
-  try { snapshot = await api.request('/api/capabilities'); paint(); } catch {}
+  try { snapshot = await api.request('/api/capabilities'); imageCapability.set(snapshot); paint(); } catch {}
 }
 export function paint() {
   if (!snapshot) return;

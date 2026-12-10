@@ -109,3 +109,10 @@ buon supporto multilingue). Alternativa: MiniCPM-V 4.6. La RAM disponibile misur
 era ~2,9 GiB; la stima pesi+KV+proiettore va verificata con il caricamento reale, insieme a
 latenza per immagine e qualità su foto, documenti fotografati e screenshot. Serve prima mtmd nel
 JNI (dopo P9/P3). Nessuna capacità immagine dichiarata finché queste prove non passano.
+
+## UI immagini e fotocamera (P5-P6)
+
+- I pulsanti "Attach image" e "Take photo" del menu `+` dipendono solo da `imageInput` di `/api/capabilities`; la fotocamera richiede in più un'app che risolva `ACTION_IMAGE_CAPTURE` (app) o un dispositivo touch (browser LAN).
+- `GET /api/attachments/{id}/image` restituisce `{id,mime,width,height,base64}` del PNG preparato, solo al proprietario e solo per immagini READY.
+- Nei messaggi salvati un allegato può avere `kind` (`document` o `image`); le miniature si ricostruiscono da `id`.
+- I turni precedenti riagganciano le immagini per id (diario e chat salvata); con un modello senza visione vengono omesse.

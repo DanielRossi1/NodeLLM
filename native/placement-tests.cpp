@@ -4,6 +4,9 @@
 #include "placement.hpp"
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
+#include <string>
 
 static void expect(bool condition, const char *message) {
     if (!condition) { std::fprintf(stderr, "placement test failed: %s\n", message); std::exit(1); }
@@ -15,7 +18,36 @@ static bool page_cache(const std::vector<NamedRange> &tensors, uint64_t room, in
 static std::vector<NamedRange> dense(uint64_t bytes) { return {{"token_embd.weight", 0, bytes / 4}, {"blk.0.ffn_up.weight", bytes / 4, bytes - bytes / 4}}; }
 static std::vector<NamedRange> mixture(uint64_t bytes) { return {{"token_embd.weight", 0, bytes / 4}, {"blk.0.ffn_up_exps.weight", bytes / 4, bytes - bytes / 4}}; }
 
-int main() {
+/** native/placement-vectors.txt is also read by core PageCachePlanChecks: both implementations must give the same table. */
+static void check_vectors(const char *path) {
+    std::ifstream file(path);
+    expect(static_cast<bool>(file), "placement-vectors.txt is readable from the repository root");
+    int cases = 0;
+    for (std::string line; std::getline(file, line);) {
+        if (line.empty() || line[0] == '#') continue;
+        std::istringstream in(line);
+        std::string tag, kind;
+        in >> tag >> kind;
+        if (tag == "const") {
+            uint64_t value = 0; in >> value;
+            expect((kind == "credit" && value == kPageCacheCreditBytes) || (kind == "ring_margin" && value == kBlockRingMarginBytes) ||
+                   (kind == "mixture_margin" && value == 512ull << 20), "shared constant matches the native one");
+        } else if (tag == "margin") {
+            uint64_t value = 0; in >> value;
+            expect(ring_margin(kind == "mixture" ? mixture(kGiB) : dense(kGiB), 512ull << 20) == value, "ring margin per model kind");
+        } else if (tag == "case") {
+            uint64_t weight = 0, room = 0; int placement = 0, repeats = 0, expect_page_cache = 0, expect_populate = 0;
+            in >> weight >> room >> placement >> repeats >> expect_page_cache >> expect_populate;
+            const auto plan = dense_page_cache_plan(kind == "mixture" ? mixture(weight) : dense(weight), room, placement, repeats != 0);
+            expect(plan.page_cache == (expect_page_cache != 0) && plan.populate == (expect_populate != 0), line.c_str());
+            ++cases;
+        }
+    }
+    expect(cases >= 100, "the vector table is not empty");
+}
+
+int main(int argc, char **argv) {
+    check_vectors(argc > 1 ? argv[1] : "native/placement-vectors.txt");
     const uint64_t reserve = 971 * kMiB; // what the app sends for Qwen3.5-4B: KV of the 8192 working window plus the runtime margin
     const uint64_t q4 = 2604 * kMiB, q8 = 4082 * kMiB;
     const auto room = [&](uint64_t available_mib) { return page_cache_room(available_mib * kMiB, reserve); };

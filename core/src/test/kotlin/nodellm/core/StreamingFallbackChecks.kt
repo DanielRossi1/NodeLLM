@@ -11,16 +11,16 @@ fun main() {
     val model = ModelDescriptor("llama", "Streamed", "Q4_K_M", listOf("text"), 32768, 3000 * mib,
         layers = 32, keyDimensions = 128, valueDimensions = 128, kvHeads = 8, streamLayout = layout)
     val phoneTotal = 5200 * mib
-    // Need when streamed at 2048 tokens: 1212 MiB charge + 256 MiB KV + 512 MiB margin = 1980 MiB, within 2041 MiB free.
-    val resident = ModelMemory.estimate(model, 2048, 2041 * mib, true, totalBytes = phoneTotal)
-    val streamed = ModelMemory.estimate(model, 2048, 2041 * mib, true, streamed = true)
+    // Need when streamed at 2048 tokens: 1724 MiB charge + 256 MiB KV + 512 MiB compute = 2492 MiB, within 2700 MiB free (128 MiB slack).
+    val resident = ModelMemory.estimate(model, 2048, 2700 * mib, true, totalBytes = phoneTotal)
+    val streamed = ModelMemory.estimate(model, 2048, 2700 * mib, true, streamed = true)
     check(resident.fit == "FITS_WITH_STREAMING" && !resident.streamed) { resident.fit }
     check(ModelFit.assess(resident)["fit"] == "FITS_WITH_STREAMING")
     check(resident.maximumContextTokens == streamed.maximumContextTokens && (resident.maximumContextTokens ?: 0) >= 2048) {
         "resident ceiling ${resident.maximumContextTokens}, streamed ceiling ${streamed.maximumContextTokens}"
     }
     // Free RAM below the streamed need: refused, and the ceiling says so (0), not a resident budget that the plan cannot use.
-    val short = ModelMemory.estimate(model, 2048, 1900 * mib, true, totalBytes = phoneTotal)
+    val short = ModelMemory.estimate(model, 2048, 2200 * mib, true, totalBytes = phoneTotal)
     check(short.fit == "INSUFFICIENT" && short.maximumContextTokens == 0) { "${short.fit} ${short.maximumContextTokens}" }
     println("Streaming fallback checks passed: resident fallback ceiling matches the streamed verdict and uses free RAM")
 }

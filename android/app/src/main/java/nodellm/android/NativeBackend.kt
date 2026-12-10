@@ -35,7 +35,7 @@ class NativeBackend : InferenceBackend {
         CpuBackend.report["variant"] ?: throw IllegalStateException("CPU backend unavailable: ${CpuBackend.report["error"]}")
         // The resident engine is released before the new allocation, so both never coexist in RAM (see ModelSwap).
         close()
-        val replacement = nativeLoad(NativeLoadRequest(file.absolutePath.toByteArray(), contextSize, threads, threadsBatch, kv, batch.batch, batch.microBatch, streaming, if (streaming) StreamingReserve.nativeBytes(descriptor, contextSize, cache) else 0L, weightsInRam, device == InferenceDevice.GPU, flashMemoryGuard, mtpDrafts))
+        val replacement = nativeLoad(NativeLoadRequest(file.absolutePath.toByteArray(), contextSize, threads, threadsBatch, kv, batch.batch, batch.microBatch, streaming, if (streaming) StreamingReserve.nativeBytes(descriptor, contextSize, kv, memAvailable()) else 0L, weightsInRam, device == InferenceDevice.GPU, flashMemoryGuard, mtpDrafts))
         check(replacement != 0L) { "The runtime could not load the model: unsupported GGUF, excessive context size or insufficient RAM." }
         val next = try {
             prefix.configure(replacement, file)   // inside the try: a failure here closes the new engine instead of leaking it

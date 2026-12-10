@@ -11,8 +11,9 @@ internal data class KvShape(val layers: Long, val full: KvClass, val window: KvC
 internal object KvShapeReader {
     /** Plain decoders: no KV sharing, no recurrent layers; sliding_window is not read (phi3 disables it, as llama.cpp does).
      *  olmoe (MoE feed-forward, dense attention over every layer, llama-model olmoe graph) keeps the plain layout.
+     *  qwen3vl (llama.cpp qwen3vl graph: dense attention with q/k norm on every layer; the vision tower lives in the projector file).
      *  minicpm5_moe (llama.cpp minicpm5-moe graph: gated full attention on every layer, MoE feed-forward) is dense the same way. */
-    private val dense = setOf("llama", "qwen2", "qwen2moe", "qwen3", "qwen3moe", "olmoe", "minicpm5_moe", "granite", "mistral3", "smollm3", "phi3")
+    private val dense = setOf("llama", "qwen2", "qwen2moe", "qwen3", "qwen3moe", "qwen3vl", "olmoe", "minicpm5_moe", "granite", "mistral3", "smollm3", "phi3")
     /** Window period of llama.cpp's load_swa_pattern defaults (dense_first = false); a GGUF pattern key overrides it. */
     private val windowPeriod = mapOf("gemma2" to 2L, "gemma3" to 6L, "cohere2" to 4L)
     /** nanbeige (llama.cpp nanbeige graph): dense attention, num_loops passes over the same weights, each pass with its own KV layers. */

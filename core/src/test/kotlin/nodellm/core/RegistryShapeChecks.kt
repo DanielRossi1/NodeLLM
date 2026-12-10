@@ -17,7 +17,7 @@ fun main() {
                 .map { it.name }.sorted().joinToString(",")
         }
     val digest = MessageDigest.getInstance("SHA-256").digest(shape.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) }
-    val pinned = mapOf(3 to PINNED_SHAPE_V3, 4 to PINNED_SHAPE_V3, 5 to PINNED_SHAPE_V3, 6 to PINNED_SHAPE_V3, 7 to PINNED_SHAPE_V3, 8 to PINNED_SHAPE_V8) // v8: projector association fields; v4: minicpm5_moe KV layout is now read; v5: nanbeige KV layout (num_loops); v7: looped graphs charge the whole mapped file
+    val pinned = mapOf(3 to PINNED_SHAPE_V3, 4 to PINNED_SHAPE_V3, 5 to PINNED_SHAPE_V3, 6 to PINNED_SHAPE_V3, 7 to PINNED_SHAPE_V3, 8 to PINNED_SHAPE_V8, 9 to PINNED_SHAPE_V9) // v9: compute-buffer inputs and page-cache plan fields; v8: projector association fields; v4: minicpm5_moe KV layout is now read; v5: nanbeige KV layout (num_loops); v7: looped graphs charge the whole mapped file
     check(pinned[ModelRegistry.DESCRIPTOR_VERSION] == digest) {
         "Persisted descriptor fields changed (shape $shape, sha256 $digest). Bump ModelRegistry.DESCRIPTOR_VERSION and pin the new hash here."
     }
@@ -27,3 +27,5 @@ fun main() {
 private const val PINNED_SHAPE_V3 = "7eab503f4ca62b868871d12a0232f395bed69fdcc07de93dbac933f4e667f2ae"
 
 private const val PINNED_SHAPE_V8 = "104d9bc0cb79ddd9ccc23be168f0d997615ac87d4f0dd131a0b62d4fc70c9589"
+
+private const val PINNED_SHAPE_V9 = "d22ff856ab023b8e4e82629b258a7e06cf69e49d8d82253c9dfde12bc8c78b08"

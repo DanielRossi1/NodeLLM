@@ -6,7 +6,7 @@
 #include <memory>
 #include <string>
 
-/** Headroom kept free of streamed weights (policy). Not a device property: the budget itself comes from MemAvailable. */
+/** Headroom kept free of streamed weights (policy; a dense block ring keeps kBlockRingMarginBytes, placement.hpp). Not a device property: the budget itself comes from MemAvailable. */
 inline constexpr uint64_t kStreamingMarginBytes = 512ull << 20;
 /** Ring slots: one computing, one filled ahead, one in flight; see stream-ring.hpp. */
 inline constexpr size_t kStreamingRingSlots = 3;

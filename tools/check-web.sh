@@ -30,6 +30,7 @@ node tools/unexecuted_call_checks.mjs
 python3 tools/web_asset_serving_checks.py
 python3 tools/html_preview_browser_checks.py
 node tools/attachment_lifecycle_checks.mjs
+node --experimental-vm-modules tools/image_attachment_checks.mjs
 node tools/node_skills_ui_checks.mjs
 node tools/project_memory_ui_checks.mjs
 node tools/message_export_checks.mjs

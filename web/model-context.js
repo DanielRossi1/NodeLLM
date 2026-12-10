@@ -9,8 +9,8 @@ export const compact = value => {
   return String(value);
 };
 const node = (tag, text, className) => { const item = document.createElement(tag); if (text != null) item.textContent = text; if (className) item.className = className; return item; };
-const PLACEMENT = { RAM: 'All in RAM', STREAMED: 'Streaming — slower', IMPOSSIBLE: 'Cannot run' };
-const LONG = { RAM: 'All in RAM', STREAMED: 'Streaming from storage — slower', IMPOSSIBLE: 'Cannot run at this size' };
+const PLACEMENT = { RAM: 'All in RAM', MAPPED: 'Mapped from storage — slower', STREAMED: 'Streaming — slower', IMPOSSIBLE: 'Cannot run' };
+const LONG = { RAM: 'All in RAM', MAPPED: 'Fits, mapped from storage (slower)', STREAMED: 'Streaming from storage — slower', IMPOSSIBLE: 'Cannot run at this size' };
 const REFRESH_MS = 3000;
 
 /** [client] fetches the master route; the owner sets `onChange` to learn when the selection or its verdict changes. */
@@ -34,9 +34,10 @@ export function create(id, client) {
     state.context = current.context;
     value.textContent = tokens(current.context); input.setAttribute('aria-valuetext', tokens(current.context));
     line.textContent = `Context ${compact(current.context)} · ${PLACEMENT[current.placement] ?? current.placement}`; line.dataset.placement = current.placement;
-    weights.textContent = `${LONG[current.placement] ?? current.placement} · weights ${mib(current.residentWeightsBytes)} in RAM, ${mib(current.streamedWeightsBytes)} streamed`;
+    weights.textContent = current.placement === 'MAPPED' ? `${LONG.MAPPED} · weights ${mib(current.streamedWeightsBytes)} in the page cache, evicted by Android when RAM is needed`
+      : `${LONG[current.placement] ?? current.placement} · weights ${mib(current.residentWeightsBytes)} in RAM, ${mib(current.streamedWeightsBytes)} streamed`;
     const kv = current.kvBytes == null ? 'KV size unknown' : `KV ${data.kvFormat} ${mib(current.kvBytes)}`;
-    memory.textContent = `Estimate: ${kv} · margin ${mib(current.marginBytes)} · RAM budget ${mib(current.budgetBytes)} · answer up to ${tokens(current.maximumTokens)}`;
+    memory.textContent = `Estimate: ${kv} · compute buffer ${mib(current.marginBytes)} · RAM budget ${mib(current.budgetBytes)} · answer up to ${tokens(current.maximumTokens)}`;
     const v = data.vision; vision.hidden = !v;
     if (v) vision.textContent = !v.usable ? `Vision projector: ${v.reason}` : v.layoutKnown === false ? `Vision projector (+${mib(v.extraBytes)}, estimate): the KV cache of this architecture cannot be sized, so the joint fit is judged on weights only. The load attaches it only when the projector fits; otherwise the model loads text-only.` : !v.fits ? 'Vision projector: it does not fit in RAM at any window now, so the model would load text-only.' :
       current.context <= v.maxContext ? `Vision projector fits at this window (+${mib(v.extraBytes)}, estimate).` : `Vision projector: above ${tokens(v.maxContext)} the model loads text-only.`;

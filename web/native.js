@@ -52,6 +52,12 @@ async function post(payload, update = () => {}, timeoutMillis = 15000) {
 
 /** Same contract as the HTTPS API: resolves with { status, body } as text. */
 export const request = (method, path, body = '', timeoutMillis = 15000) => post({ kind: 'request', method, path, body }, () => {}, timeoutMillis);
+/** True when a camera app can take a photo on this phone (never a permission prompt: the camera app does the capture). */
+export const cameraAvailable = async () => {
+  const reply = await post({ kind: 'camera-available' }, () => {}, 5000);
+  if (reply.status !== 200) throw new Error('Camera state unavailable.');
+  return JSON.parse(reply.body).available === true;
+};
 /** Native system document picker; only an already prepared owner-private export can be saved. */
 export const saveHistory = transfer => post({kind:'history-export',transfer},()=>{},0);
 /** Save (system document picker) or share (Android share sheet) a file made in the page, e.g. a chart rendered as PNG. */

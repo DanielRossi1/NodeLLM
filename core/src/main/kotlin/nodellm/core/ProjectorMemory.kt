@@ -32,7 +32,7 @@ object ProjectorMemory {
         val budget = memory["budgetBytes"] as? Long
         val required = (memory["estimatedRequiredBytes"] as? Long)?.let { runCatching { Math.addExact(it, extra) }.getOrNull() }
         val fit = when {
-            memory["streamed"] == true -> "STREAMED"
+            memory["streamed"] == true || (memory["placement"] ?: "RESIDENT") != "RESIDENT" -> "STREAMED"
             required == null || budget == null -> "UNKNOWN"
             required > budget -> "INSUFFICIENT"
             else -> "LIKELY_FITS"

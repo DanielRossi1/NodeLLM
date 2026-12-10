@@ -20,7 +20,7 @@ fun main() {
         check(data["vocabularySize"] == 50304L && data["unparsedKeys"] == null) { "vocabulary: ${data["vocabularySize"]} ${data["unparsedKeys"]}" }
         check((data["tensorInfos"] as List<*>).size == tensors.size) { "tensor table lost after the arrays" }
         val descriptor = ModelDescriptor.inspect(file)
-        check(descriptor.streamLayout == StreamLayout(142469120L, 244875264L, 302376960L, mixture = true)) { "${descriptor.streamLayout}" }
+        check(descriptor.streamLayout == StreamLayout(142469120L, 244875264L, 302376960L, mixture = true, tensorBytes = 3943032832L)) { "${descriptor.streamLayout}" }
         check(descriptor.kvBytes(2048, KvCacheMode.F16) == 256L shl 20) { "KV ${descriptor.kvBytes(2048, KvCacheMode.F16)}" }
         // An unsupported tensor type leaves the layout unknown: the streamed refusal says why instead of only "metadata".
         val unknownType = tensors.map { if (it.name == "blk.0.attn_q.weight") TensorSpan(it.name, 99, it.dims) else it }

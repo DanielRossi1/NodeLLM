@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private lateinit var channel: NativeChannel
     private lateinit var historySaver: HistoryDocumentSaver
     private lateinit var exporter: FileExporter
+    private lateinit var camera: CameraCapture
     private val modelRequest = 11
     private val fileRequest = 13
     private var pendingFiles: ValueCallback<Array<Uri>>? = null
@@ -37,8 +38,8 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
         startForegroundService(Intent(this, NodeService::class.java))
         web = newWebView()
-        historySaver = HistoryDocumentSaver(this,node); exporter = FileExporter(this)
-        channel = NativeChannel(node, web, backup = historySaver::save, appearance = { color -> PhoneAppearance.apply(window, web, color) }, exporter = exporter::export)
+        historySaver = HistoryDocumentSaver(this,node); exporter = FileExporter(this); camera = CameraCapture.of(this).also { it.restore(state) }
+        channel = NativeChannel(node, web, backup = historySaver::save, appearance = { color -> PhoneAppearance.apply(window, web, color) }, exporter = exporter::export, cameraAvailable = camera::available)
         node.modelPicker = picker; node.uiListener = updates; node.exitListener = exit
         setContentView(PhoneWindow.host(window, web))
         // Debuggable builds only: an adb start with --ez nodellm.debug.crash_renderer true crashes the renderer once (recovery test).
@@ -91,6 +92,7 @@ class MainActivity : Activity() {
         super.onActivityResult(request, result, data)
         if (request == historySaver.requestCode) historySaver.result(result,data)
         if (request == exporter.requestCode) exporter.result(result, data)
+        if (request == camera.requestCode) camera.result(result)
         if (request == fileRequest) { pendingFiles?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data)); pendingFiles = null }
         if (request == modelRequest && result == RESULT_OK) data?.data?.let { uri ->
             runCatching { node.control.importModel(uri) }.onFailure { channel.event("updated") }
@@ -112,8 +114,11 @@ class MainActivity : Activity() {
         }
     }
 
-    /** Attachment picker for the chat page; a previous unanswered request is closed first. */
+    override fun onSaveInstanceState(state: Bundle) { super.onSaveInstanceState(state); camera.save(state) }
+
+    /** Attachment picker for the chat page (the camera for an image input with `capture`); a previous unanswered request is closed first. */
     private fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
+        if (params.isCaptureEnabled && params.acceptTypes.any { it.startsWith("image/") }) return camera.start(callback)
         pendingFiles?.onReceiveValue(null); pendingFiles = callback
         return runCatching { startActivityForResult(params.createIntent().addCategory(Intent.CATEGORY_OPENABLE), fileRequest) }
             .onFailure { pendingFiles = null; callback.onReceiveValue(null) }.isSuccess
@@ -130,6 +135,6 @@ class MainActivity : Activity() {
         if (node.uiListener === updates) node.uiListener = null
         if (node.exitListener === exit) node.exitListener = null
         ui.removeCallbacks(screenTick); pendingFiles?.onReceiveValue(null); pendingFiles = null
-        historySaver.close(); exporter.close(); channel.close(); web.destroy(); super.onDestroy()
+        historySaver.close(); exporter.close(); camera.close(); channel.close(); web.destroy(); super.onDestroy()
     }
 }

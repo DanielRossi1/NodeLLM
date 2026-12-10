@@ -15,13 +15,13 @@ fun main() {
     check(olmoe.fixedBytes == 142469120L && olmoe.largestBlockBytes == 244875264L) { "$olmoe" }
     check(olmoe.nonExpertBytes == 302376960L && olmoe.mixture) { "$olmoe" }
     check(olmoe.requiredWeightsBytes == 302376960L) { "mixture needs the cheaper plan: ${olmoe.requiredWeightsBytes}" }
-    check(StreamLayout.charge(olmoe) == 302376960L + 512 * mib)
+    check(StreamLayout.charge(olmoe) == 302376960L + StreamLayout.HEADROOM_BYTES) { "a mixture keeps the 512 MiB headroom" }
     val model = ModelDescriptor.fromMetadata(mapOf("general.architecture" to "olmoe", "olmoe.block_count" to 16L,
         "olmoe.embedding_length" to 2048L, "olmoe.attention.head_count" to 16L, "olmoe.context_length" to 4096L,
         "tensorInfos" to olmoeTensors()), 3_944_815_424L)
     check(model.kvBytes(2048, KvCacheMode.F16) == 256L * mib)
     check(ModelMemory.estimate(model, 2048, 2048 * mib, true, streamed = true).fit == "FITS_WITH_STREAMING")
-    check(ModelMemory.estimate(model, 2048, 1500 * mib, true, streamed = true).fit == "INSUFFICIENT")
+    check(ModelMemory.estimate(model, 2048, 1100 * mib, true, streamed = true).fit == "INSUFFICIENT")
 
     // Dense model: fixed bytes plus a ring of three of the largest block; the packed size is the sum of aligned tensors.
     val dense = listOf(TensorSpan("token_embd.weight", 0, dims(4, 2)), TensorSpan("blk.0.attn_q.weight", 0, dims(16, 2)),

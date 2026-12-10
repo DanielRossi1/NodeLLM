@@ -39,7 +39,7 @@ object WebAssets {
         "/message-timeline.js" to "message-timeline.js", "/message-window.js" to "message-window.js",
         "/message-hold.js" to "message-hold.js", "/chat-exchange.js" to "chat-exchange.js",
         "/message-actions.js" to "message-actions.js", "/chat-versions.js" to "chat-versions.js",
-        "/chat-attachments.js" to "chat-attachments.js",
+        "/chat-attachments.js" to "chat-attachments.js", "/attachment-view.js" to "attachment-view.js", "/attachment-image.js" to "attachment-image.js", "/image-capability.js" to "image-capability.js",
         "/theme.js" to "theme.js", "/theme-sync.js" to "theme-sync.js", "/theme-picker.js" to "theme-picker.js", "/themes.css" to "themes.css", "/theme-picker.css" to "theme-picker.css", "/workspace.css" to "workspace.css",
         "/workspace-pages.js" to "workspace-pages.js", "/fonts/bricolage-OFL.txt" to "fonts/bricolage-OFL.txt",
         "/remembered-access.js" to "remembered-access.js", "/app.js" to "app.js", "/api.js" to "api.js",

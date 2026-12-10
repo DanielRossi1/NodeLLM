@@ -8,7 +8,7 @@ export async function fixture({text='',attachment=false,pending=false,answer=fal
     addEventListener(k,fn){this.listeners[k]=fn;},removeEventListener(k){delete this.listeners[k];},
     replaceChildren(){this.children=[];},append(...items){this.children.push(...items);},
     setAttribute(){},focus(){},close(){},dispatchEvent(event){this.listeners[event.type]?.();},querySelector(key){this.fields??={};return this.fields[key]??=element();}});
-  const controls=Object.fromEntries(['prompt','attachment-file','attach-file','attachment-note',
+  const controls=Object.fromEntries(['prompt','attachment-file','attach-file','attach-image','attachment-image','take-photo','attachment-camera','attachment-image-note','attachment-note',
     'chat-preset','history-toggle','project-dialog','project-form','project-cancel','work-panel','work-chat-bar','composer','chat-versions'].map(k=>[k,element()]));
   const buttons=['chat','work'].map(mode=>({...element(),dataset:{chatMode:mode}}));
   let unmounted=false;
@@ -47,12 +47,12 @@ export async function fixture({text='',attachment=false,pending=false,answer=fal
     'workspace-integrity.js':{catalog:()=>null,append:noop,render:noop},
     'work-layout.js':{bar:(_root,_project,options)=>{barOptions=options;},conversations:(_panel,_chats,open)=>{openConversation=open;}},
     'work-files.js':{render:(_panel,_files,actions)=>{fileActions=actions;}},
-    'back-navigation.js':{register:()=>noop},
+    'back-navigation.js':{register:()=>noop},'native.js':{available:()=>false,cameraAvailable:async()=>false},
     'file-operations.js':{projectFileOperations:()=>({})},
     'history-search.js':{fold:value=>value,select:value=>value},
     'history-hold.js':{holdable:()=>()=>false},
     'tool-controls.js':{resetSkills:()=>{},restoreSkills:()=>{}}};
-  const actual=new Set(['chat.js','chat-draft.js','chat-attachments.js','work-ui.js','chat-versions.js','dialog-open.js','project-menu.js']);
+  const actual=new Set(['chat.js','chat-draft.js','chat-attachments.js','attachment-view.js','attachment-image.js','image-capability.js','work-ui.js','chat-versions.js','dialog-open.js','project-menu.js']);
   const modules=new Map();
   async function get(name) {
     if(modules.has(name))return modules.get(name);

@@ -9,7 +9,6 @@ import nodellm.core.KvFormat
 import nodellm.core.LoadPlanner
 import nodellm.core.ModelDescriptor
 import nodellm.core.ModelMemory
-import nodellm.core.RuntimeLimits
 import java.io.File
 
 /**
@@ -30,10 +29,11 @@ object RamAuditTask {
         fields("/proc/self/smaps_rollup", setOf("Rss", "Pss", "Pss_Anon", "Pss_File", "Pss_Shmem", "Swap", "SwapPss")) +
             fields("/proc/self/status", setOf("VmHWM", "VmRSS", "RssAnon", "RssFile", "RssShmem")) + fields("/proc/meminfo", setOf("MemAvailable", "Cached"))
 
-    private fun estimate(descriptor: ModelDescriptor, context: Int, available: Long, total: Long, format: KvFormat): Map<String, Any?> {
+    private fun estimate(descriptor: ModelDescriptor, context: Int, available: Long, total: Long, format: KvFormat, streaming: Boolean): Map<String, Any?> {
         val memory = ModelMemory.estimate(descriptor, context, available, true, format, totalBytes = total)
-        val plan = runCatching { LoadPlanner.plan(descriptor, format, available, total, null, false, context, false) }
-        return mapOf("weights" to descriptor.bytes, "kv" to descriptor.kvBytes(context, format), "reserve" to RuntimeLimits.RUNTIME_MARGIN_BYTES,
+        val plan = runCatching { LoadPlanner.plan(descriptor, format, available, total, null, false, context, streaming) }
+        return mapOf("weights" to descriptor.bytes, "kv" to descriptor.kvBytes(context, format), "reserve" to memory.computeBytes, "placement" to memory.placement.name, "placementLabel" to memory.assessment()["placementLabel"],
+            "reserveSent" to nodellm.core.StreamingReserve.nativeBytes(descriptor, context, format, available),
             "required" to memory.estimatedRequiredBytes, "verdict" to memory.fit, "budget" to memory.budgetBytes, "streamCharge" to nodellm.core.StreamLayout.charge(descriptor.streamLayout),
             "streamRequired" to memory.streamRequiredBytes, "maxContextEstimate" to memory.maximumContextTokens,
             "plan" to (plan.getOrNull()?.let { "streamed=${it.streamed}" } ?: ("REFUSED: " + plan.exceptionOrNull()?.message)))
@@ -52,13 +52,23 @@ object RamAuditTask {
             "kvFormat" to format.label, "threads" to storage.threadsOf(id, preset).decode)
         val runs = mutableListOf<Map<String, Any?>>(); report["runs"] = runs
         try {
-            for (context in (arguments.getString("contexts") ?: "2048").split(",").map { it.trim().toInt() }) {
+            if (arguments.getString("vision") == "true") {   // the app's own load (preset, projector reserved with the context), not a direct backend.load
+                runCatching { node.backend.close() }; Thread.sleep(1500)
+                storage.load(id)
+                report["visionLoad"] = mapOf("loadedContext" to node.backend.models.firstOrNull()?.contextSize, "streaming" to node.backend.loadedStreaming, "attached" to storage.vision.status?.attached,
+                    "reason" to storage.vision.status?.reason, "notice" to storage.loadNotice, "unavailable" to storage.vision.unavailable(), "memAvailable" to process()["MemAvailable"])
+                return report
+            }
+            // "max" = the largest window the slider offers for this model right now, computed while the active model is still loaded (as the master sees it).
+            @Suppress("UNCHECKED_CAST") val slider = runCatching { AndroidModelRepository(node).contextChoice(id) as Map<String, Any?> }.getOrNull()
+            report["slider"] = slider?.filterKeys { it != "rows" }?.plus("rowCount" to (slider["rows"] as? List<*>)?.size)
+            for (context in (arguments.getString("contexts") ?: "2048").split(",").map { if (it.trim() == "max") (slider?.get("maximum") as Int) else it.trim().toInt() }) {
                 val run = linkedMapOf<String, Any?>("context" to context); runs += run
                 runCatching { node.backend.close() }; Thread.sleep(1500)   // the node's engine worker stays alive so the final reload works
                 val available = storage.availableRam(); val total = storage.totalRam()
                 run["marker"] = "RAMAUDIT ${file.name} ctx=$context"; run["availMemBytes"] = available; run["totalMemBytes"] = total
-                run["estimate"] = estimate(descriptor, context, available, total, format)
-                val plan = runCatching { LoadPlanner.plan(descriptor, format, available, total, null, false, context, false) }.getOrNull()
+                run["estimate"] = estimate(descriptor, context, available, total, format, preset.streaming)
+                val plan = runCatching { LoadPlanner.plan(descriptor, format, available, total, null, false, context, preset.streaming) }.getOrNull()
                 if (plan == null && force == "plan") { run["skipped"] = "planner refused"; continue }
                 val streamed = when (force) { "mmap" -> true; "resident" -> false; else -> plan!!.streamed }
                 run["loadedStreamed"] = streamed; run["before"] = process()
@@ -72,6 +82,13 @@ object RamAuditTask {
                 run["loadMs"] = SystemClock.elapsedRealtime() - start; run["afterLoad"] = process(); run["loadSummary"] = node.backend.loadSummary
                 val out = StringBuilder()
                 val outcome = node.backend.generate(file.name, listOf(ChatMessage("user", prompt)), GenerationParameters(tokens, 0.0, 1.0, nodeClock = FixedClock.NOW), { false }) { out.append(it) }
+                // Second identical turn: the prompt prefix is cached, so its time is almost all decode (tokens per second below).
+                val again = StringBuilder(); val timed = SystemClock.elapsedRealtime()
+                val second = node.backend.generate(file.name, listOf(ChatMessage("user", prompt)), GenerationParameters(tokens, 0.0, 1.0, nodeClock = FixedClock.NOW), { false }) { again.append(it) }
+                run["secondMs"] = SystemClock.elapsedRealtime() - timed; run["secondTokens"] = second.completionTokens
+                run["secondTokensPerSecond"] = (second.completionTokens ?: 0) * 1000.0 / maxOf(1L, SystemClock.elapsedRealtime() - timed)
+                run["textSha256"] = java.security.MessageDigest.getInstance("SHA-256").digest(out.toString().toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+                run["textSameOnSecondTurn"] = out.toString() == again.toString()
                 run["afterGenerate"] = process(); run["promptTokens"] = outcome.promptTokens; run["completionTokens"] = outcome.completionTokens
                 run["memorySnapshot"] = node.backend.memorySnapshot; run["text"] = out.toString().take(80)
                 android.util.Log.i("NodeLLM-ramaudit", "END ${file.name} ctx=$context")

@@ -42,13 +42,13 @@ fun main(args: Array<String>) {
         // The runtime refuses the planned resident load: the native message is kept and nothing is loaded.
         "phone-refused" to attempt("phone-refused", phoneAvailable, automatic, accept = false),
         // A 3 GB device: the resident need is above the measured free RAM, so the load streams with a notice.
-        "tiny-streamed" to attempt("tiny-streamed", phoneAvailable, automatic, accept = true, total = 3_000_000_000L),
+        "tiny-streamed" to attempt("tiny-streamed", phoneAvailable + (200L shl 20), automatic, accept = true, total = 3_000_000_000L),
         // Not even streamed weights fit (600 MiB total keeps the resident budget at the measured 300 MiB).
         "no-ram" to attempt("no-ram", 300L shl 20, automatic, accept = true, total = 600L shl 20),
         // Plenty of RAM: resident, no notice, and the context is larger than the minimum.
         "roomy" to attempt("roomy", 4096L shl 20, automatic, accept = true, total = 16_000_000_000L),
         // A manual preset whose resident load cannot fit on the 3 GB device is streamed with a notice, never loaded resident.
-        "manual-tight" to attempt("manual-tight", phoneAvailable, manual, accept = true, total = 3_000_000_000L),
+        "manual-tight" to attempt("manual-tight", phoneAvailable + (400L shl 20), manual, accept = true, total = 3_000_000_000L),
     )
     val failures = mutableListOf<String>()
     fun expect(ok: Boolean, message: String) { if (!ok) failures += message }

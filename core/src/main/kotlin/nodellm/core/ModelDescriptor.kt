@@ -18,7 +18,9 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
                            /** Text models: width of the embeddings; a projector's output width must equal it (see [ProjectorCompatibility]). */
                            val embeddingLength: Long? = null,
                            /** Projector (clip) files: output width of the projection and the projector type, both from the header. */
-                           val projectionDim: Long? = null, val projectorType: String? = null) {
+                           val projectionDim: Long? = null, val projectorType: String? = null,
+                           /** Largest attention head count and tokenizer size: the inputs of the compute-buffer estimate ([ComputeBuffer]). */
+                           val attentionHeads: Long? = null, val vocabularySize: Long? = null) {
     /** A vision projector (mmproj) is read from the header's architecture, never from the file name. */
     val isProjector: Boolean get() = architecture == "clip"
     /** Why this GGUF cannot run as a chat model by itself, read from its header (never its file name), or null. */
@@ -74,7 +76,10 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
                 windowKv = shape?.window, keyOnlyCache = shape?.keyOnly ?: false,
                 streamLayout = streamLayout(data, shape), embeddingLength = number("embedding_length"),
                 projectionDim = (data["clip.vision.projection_dim"] as? Number)?.toLong()?.takeIf { it > 0 },
-                projectorType = (data["clip.projector_type"] as? String)?.take(64))
+                projectorType = (data["clip.projector_type"] as? String)?.take(64),
+                attentionHeads = ((data["$architecture.attention.head_count"] as? List<*>)?.mapNotNull { (it as? Number)?.toLong() }?.maxOrNull()
+                    ?: number("attention.head_count"))?.takeIf { it > 0 },
+                vocabularySize = (data["vocabularySize"] as? Long)?.takeIf { it > 0 })
         }
     }
 }

@@ -75,7 +75,8 @@ internal object WorkspaceMessage {
         val files = FieldRules.rows(message, "attachments", 8)
         FieldRules.check(files.size in 1..8, "attachments", "must have 1 to 8 files")
         val ids = files.map { file ->
-            FieldRules.keys(file, setOf("id", "name", "bytes"), prefix = "attachments")
+            FieldRules.keys(file, setOf("id", "name", "bytes"), setOf("kind"), "attachments")
+            if (file.has("kind")) FieldRules.check(FieldRules.text(file, "kind", 16, "attachments") in setOf("document", "image"), "attachments.kind", "must be document or image")
             val id = FieldRules.text(file, "id", 36, "attachments")
             runCatching { UUID.fromString(id) }.getOrElse { FieldRules.fail("attachments.id", "must be a UUID") }
             FieldRules.check(FieldRules.text(file, "name", 128, "attachments").isNotEmpty(), "attachments.name", "must be 1 to 128 characters")

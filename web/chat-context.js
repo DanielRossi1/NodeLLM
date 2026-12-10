@@ -1,15 +1,16 @@
 // Select whole recent turns for the bounded transport; the server then fits exact tokenizer tokens.
 import {splitReasoning} from './message-renderer.js';
 import {includeInContext,parsingState} from './chat-recovery.js';
+import {sendable} from './image-capability.js';
 export function previousRun(messages) {
   const latest=messages.filter(message=>['user','assistant'].includes(message.type)).at(-1);
   return latest?.type==='assistant' && latest.complete && latest.runId ? latest.runId : null;
 }
 export function prepare(messages,parameters,extra={}) {
   const history=messages.filter(message=>['user','assistant'].includes(message.type) && includeInContext(message))
-    .map(message=>{const state=parsingState(message);return {role:message.type,content:message.type==='assistant'
+    .map(message=>{const state=parsingState(message),files=message.type==='user'?sendable(message.attachments||[]):[];return {role:message.type,content:message.type==='assistant'
       ? splitReasoning(message.text,!!message.reasoningPrefilled,state.complete,state.finishReason).answer : message.text,
-      ...(message.type==='user' && message.attachments?.length?{attachments:message.attachments.map(file=>file.id)}:{})};})
+      ...(files.length?{attachments:files.map(file=>file.id)}:{})};})
     .filter(message=>message.content.trim());
   let dropped=0;
   const body=()=>({messages:history.slice(dropped),parameters,...extra});

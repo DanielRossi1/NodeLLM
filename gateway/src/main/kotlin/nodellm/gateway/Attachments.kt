@@ -1,7 +1,6 @@
 package nodellm.gateway
 
 import nodellm.core.ChatMessage
-import nodellm.core.ImageInput
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -36,6 +35,8 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
         data class Failed(val reason: String) : Verdict
         data class Typed(val type: AttachmentSniffer.Type) : Verdict
     }
+
+    val images = AttachmentImages(store) { preparer.visionUnavailable() }
 
     /** Null when the loaded runtime accepts images (the capability the API publishes); otherwise why not. */
     fun imageInputReason(): String? = preparer.visionUnavailable()
@@ -121,14 +122,12 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
                 require(view["usable"] == true) { "Attachment «${meta.name}» cannot be used: ${view["reason"] ?: "preparing."}" }
                 meta
             }
-            val images = metas.filter { it.kind == "image" }.map { meta ->
-                ImageInput(meta.id, meta.width ?: 0, meta.height ?: 0) { store.preparedImage(user, meta.id).readBytes() }
-            }
+            val inputs = metas.filter { it.kind == "image" }.mapNotNull { images.input(user, it.id) }
             val blocks = metas.filter { it.kind == "document" }.map { meta ->
                 "$ATTACHMENT_ID_PREFIX${meta.id} (documents.read can read more prepared text)\n"+AttachmentContext.block(meta.name, meta.pages, AttachmentContext.select(store.prepared(user, meta.id).readText(), message.content, share))
             }
             val text = if (blocks.isEmpty()) message.content else blocks.joinToString("\n\n") + "\n\n" + message.content
-            ChatMessage(message.role, text, images = images)
+            ChatMessage(message.role, text, images = inputs)
         }
         return request.copy(messages = messages, attachments = emptyMap())
     }

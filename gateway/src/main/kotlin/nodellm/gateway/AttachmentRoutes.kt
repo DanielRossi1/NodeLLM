@@ -34,6 +34,7 @@ class AttachmentRoutes(private val attachments: Attachments?) {
                     Reply.json(201, mapOf("id" to created.id, "chunkBytes" to service.store.limits.chunkBytes))
                 }
                 parts.size == 1 && method == "GET" -> service.store.get(user, parts[0])?.let { Reply.json(200, service.view(it)) } ?: missing()
+                parts.size == 2 && parts[1] == "image" && method == "GET" -> service.images.preview(user, parts[0])?.let { Reply.json(200, it) } ?: missing()
                 parts.size == 1 && method == "DELETE" -> if (service.store.delete(user, parts[0])) Reply.json(200, mapOf("deleted" to true)) else missing()
                 parts.size == 3 && parts[1] == "content" && method == "PUT" -> {
                     val data = if (isRawContent(type)) body

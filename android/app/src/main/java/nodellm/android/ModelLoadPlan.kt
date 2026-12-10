@@ -27,7 +27,9 @@ internal fun ModelStorage.plannedLoad(id: String): () -> Unit {
     val threads = threadsOf(id, preset)
     return { loadNotice = null
         val textOnly = plan(model.descriptor, null)
-        val joint = withPair?.takeIf { !preset.streaming }?.let { runCatching { plan(it, null) }.getOrNull() }?.takeIf { !it.streamed }
+        // The projector is reserved when the window is chosen: the largest resident window with the pair, never the streamed plan that would drop it.
+        val joint = withPair?.takeIf { !preset.streaming }?.let { runCatching { LoadPlanner.residentPlan(it, format.format, availableRam(), totalRam(), null, preset.automatic, preset.contextSize)
+            ?.let { found -> ContextChoice.withReservedOutput(found, node.fixedPrompt(preset, id, count = false).tokens) } }.getOrNull() }
         val now = joint ?: textOnly
         val batch = preset.batchFor(now.streamed) // the planner may stream a preset saved as resident
         android.util.Log.i("NodeLLM", "load ${model.displayName}: ${now.context} tokens, streamed=${now.streamed}, batch=${batch.batch}/${batch.microBatch}, ${availableRam() shr 20} MiB free after release, projector=${pair != null && joint != null}")

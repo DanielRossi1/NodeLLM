@@ -17,23 +17,23 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
                        /** Weights of the native streamed plan + KV + margin + headroom; null when the tensor table is unknown. */
                        val streamRequiredBytes: Long? = null,
                        /** V cache mode when it differs from [kvCache] (asymmetric master option); null when K and V are equal. */
-                       val kvValueCache: KvCacheMode? = null) {
-    val runtimeReserveBytes: Long get() = RuntimeLimits.RUNTIME_MARGIN_BYTES
-    /** RAM a verdict may use: the measured free RAM when streamed, else the resident budget. */
-    val ramBudgetBytes: Long get() = if (streamed) ramAvailableBytes else ResidentBudget.bytes(ramAvailableBytes, totalRamBytes)
+                       val kvValueCache: KvCacheMode? = null,
+                       /** Compute buffer of the judged placement ([ComputeBuffer]); the legacy flat margin when the metadata does not give it. */
+                       val computeBytes: Long = RuntimeLimits.RUNTIME_MARGIN_BYTES,
+                       /** Where the weights live under this verdict and the verdict itself (see [MemoryVerdict]). */
+                       val placement: WeightPlacement = WeightPlacement.RESIDENT, private val verdict: String? = null) {
+    val runtimeReserveBytes: Long get() = computeBytes
+    /** RAM a verdict may use: the measured free RAM when streamed or mapped, else the resident budget. */
+    val ramBudgetBytes: Long get() = if (streamed || placement != WeightPlacement.RESIDENT) ramAvailableBytes else ResidentBudget.bytes(ramAvailableBytes, totalRamBytes)
     /** RAM budget plus what the loaded instance of this model holds; the bound every verdict uses. */
     val budgetBytes: Long get() = runCatching { Math.addExact(ramBudgetBytes, ownCreditBytes) }.getOrDefault(Long.MAX_VALUE)
     /** Budget of a streamed plan: the measured free RAM plus the credit, never the resident share (the native loader reads MemAvailable). */
     val streamBudgetBytes: Long get() = runCatching { Math.addExact(ramAvailableBytes, ownCreditBytes) }.getOrDefault(Long.MAX_VALUE)
     val estimatedRequiredBytes: Long? get() = estimatedBaseBytes?.let { runCatching { Math.addExact(it,runtimeReserveBytes) }.getOrNull() }
-    /** Verdicts: FITS_WITH_STREAMING means the model fits only when its weights are streamed (slow, but usable). */
-    val fit: String get() = when {
-        streamed -> when {
-            estimatedRequiredBytes == null -> "UNKNOWN"
-            estimatedRequiredBytes!! > budgetBytes -> "INSUFFICIENT"
-            else -> "FITS_WITH_STREAMING"
-        }
-        weightsBytes > budgetBytes -> if (streamRequiredBytes != null && streamRequiredBytes <= streamBudgetBytes) "FITS_WITH_STREAMING" else "INSUFFICIENT"
+    /** Verdicts: FITS_WITH_STREAMING means the model fits only when its weights stay in the file mapping or are streamed (slow, but usable). */
+    val fit: String get() = verdict ?: when {
+        streamed -> if (estimatedRequiredBytes == null) "UNKNOWN" else if (estimatedRequiredBytes!! > budgetBytes) "INSUFFICIENT" else "FITS_WITH_STREAMING"
+        weightsBytes > budgetBytes -> "INSUFFICIENT"
         exceedsAvailable == true -> "INSUFFICIENT"
         estimatedRequiredBytes == null -> "UNKNOWN"
         estimatedRequiredBytes!! > budgetBytes -> "INSUFFICIENT"
@@ -45,7 +45,9 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
         "runtimeReserveBytes" to runtimeReserveBytes,"estimatedRequiredBytes" to estimatedRequiredBytes,"fit" to fit,
         "kvCache" to kvCache.name,"kvValueCache" to kvValueCache?.name,"maximumContextTokens" to maximumContextTokens,"measuredWeights" to measuredWeights,
         "streamed" to streamed,"ownCreditBytes" to ownCreditBytes,"budgetBytes" to budgetBytes,
-        "totalRamBytes" to totalRamBytes,"ramBudgetBytes" to ramBudgetBytes)
+        "totalRamBytes" to totalRamBytes,"ramBudgetBytes" to ramBudgetBytes,
+        "placement" to placement.name,"placementLabel" to if (fit == "INSUFFICIENT" || fit == "UNKNOWN") null else placement.label,"computeBytes" to computeBytes,
+        "pageCacheCreditBytes" to if (placement == WeightPlacement.MAPPED) PageCachePlan.CREDIT_BYTES else 0L)
     companion object {
         const val NEW_LOAD_NOTE = "New-load estimate. Runtime model buffers can exceed GGUF size. Current free RAM gives no credit for unloading the active model. Reserve is an allowance; buffer allocations are not resident RAM."
         const val RELOAD_NOTE = "Reload estimate for the loaded model: its own weights and KV buffers count as released before the new load. Runtime allowance is not a peak guarantee."
@@ -61,33 +63,26 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
                      observedWeights: Long? = null, streamed: Boolean = false, credit: Long = 0L, totalBytes: Long? = null,
                      note: String? = null): ModelMemory {
             require(requestedContext in 128..RuntimeLimits.MAX_CONTEXT && available >= 0 && credit >= 0)
-            val ram = if (streamed) available else ResidentBudget.bytes(available, totalBytes)
-            val budget = runCatching { Math.addExact(ram, credit) }.getOrDefault(Long.MAX_VALUE)
+            val budgets = MemoryVerdict.Budgets(runCatching { Math.addExact(ResidentBudget.bytes(available, totalBytes), credit) }.getOrDefault(Long.MAX_VALUE),
+                runCatching { Math.addExact(available, credit) }.getOrDefault(Long.MAX_VALUE))
             val context = descriptor.contextLength?.let { minOf(it,requestedContext.toLong()).toInt() } ?: requestedContext
-            // KV layout from metadata per architecture (KvShapeReader); null when unknown.
-            val kv = verdictKv(descriptor,context,format)
             // Runtime tensor buffers can be smaller than the file (tokenizer/metadata are not tensors).
             val weights=observedWeights?.takeIf { it>0 } ?: descriptor.bytes
-            // Streamed: the weights charge is the native plan's need (StreamLayout), null when the tensor table is unknown.
-            val streamRequired = StreamLayout.charge(descriptor.streamLayout)?.let { c -> kv?.let { k -> runCatching { Math.addExact(Math.addExact(c, k), RuntimeLimits.RUNTIME_MARGIN_BYTES) }.getOrNull() } }
-            // A resident request whose weights do not fit but whose streamed plan fits the measured free RAM gets the
-            // FITS_WITH_STREAMING verdict (see fit). Its base and ceiling use the same streamed charge and free-RAM budget.
-            val streamBudget = runCatching { Math.addExact(available, credit) }.getOrDefault(Long.MAX_VALUE)
-            val streamFallback = !streamed && streamRequired != null && weights > budget && streamRequired <= streamBudget
-            val charged: Long? = if (streamed || streamFallback) StreamLayout.charge(descriptor.streamLayout) else weights
-            val searchBudget = if (streamed || streamFallback) streamBudget else budget
-            val base = kv?.let { k -> charged?.let { c -> runCatching { Math.addExact(c, k) }.getOrNull() } }
-            var low = 0; var high = minOf(RuntimeLimits.MAX_CONTEXT.toLong(),descriptor.contextLength ?: RuntimeLimits.MAX_CONTEXT.toLong()).toInt()
-            while (low < high) {
-                val mid = (low+high+1)/2
-                val required = charged?.let { c -> verdictKv(descriptor,mid,format)?.let { runCatching { Math.addExact(Math.addExact(c,it),RuntimeLimits.RUNTIME_MARGIN_BYTES) }.getOrNull() } }
-                if (required != null && required <= searchBudget) low=mid else high=mid-1
-            }
-            return ModelMemory(weights,kv,base,context,available,base?.let { it > searchBudget },verified,format.key,
-                if (kv == null) null else low.takeIf { it >= 128 } ?: 0,observedWeights?.let { it>0 }==true,
+            // One rule for every consumer (MemoryVerdict): the placement the load will take, what it charges, and the largest context that fits.
+            val need = if (unpromoted(descriptor)) null else MemoryVerdict.need(descriptor, context, format, weights, streamed, budgets)
+            val kv = if (unpromoted(descriptor)) null else descriptor.kvBytes(context, format)
+            val search = if (need == null) 0 else MemoryVerdict.largestContext(descriptor, minOf(RuntimeLimits.MAX_CONTEXT.toLong(), descriptor.contextLength ?: RuntimeLimits.MAX_CONTEXT.toLong()).toInt(), format, weights, !streamed, true, budgets)
+            val fits = need?.let { MemoryVerdict.fits(it, budgets) }
+            val fit = when { need == null -> if (!streamed && weights > budgets.residentBudget) "INSUFFICIENT" else "UNKNOWN"
+                fits != true -> "INSUFFICIENT"; need.placement == WeightPlacement.RESIDENT -> "LIKELY_FITS"; else -> "FITS_WITH_STREAMING" }
+            val shown = need?.placement ?: WeightPlacement.RESIDENT
+            val base = need?.let { it.requiredBytes - it.computeBytes }
+            return ModelMemory(weights,kv,base,context,available,fits?.not(),verified,format.key,
+                if (need == null) null else search.takeIf { it >= 128 } ?: 0,observedWeights?.let { it>0 }==true,
                 note = note ?: if (credit > 0) RELOAD_NOTE else NEW_LOAD_NOTE,
                 streamed = streamed, ownCreditBytes = credit, totalRamBytes = if (streamed) null else totalBytes,
-                streamRequiredBytes = streamRequired, kvValueCache = format.value.takeUnless { format.symmetric })
+                streamRequiredBytes = need?.takeIf { it.placement != WeightPlacement.RESIDENT }?.requiredBytes, kvValueCache = format.value.takeUnless { format.symmetric },
+                computeBytes = need?.computeBytes ?: RuntimeLimits.RUNTIME_MARGIN_BYTES, placement = shown, verdict = fit)
         }
 
         /**
@@ -104,18 +99,14 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
          *  header and the planner already used it; granitehybrid stays UNKNOWN until its layout is verified on a device. */
         private val UNPROMOTED_ARCHITECTURES = setOf("granitehybrid")
 
-        /**
-         * KV bytes behind the memory verdict. Hybrid layouts are not promoted here even when the metadata gives a
-         * layout; legacy records do not keep the layout, so the architecture decides. AutomaticLimits reads the layout directly.
-         */
-        private fun verdictKv(descriptor: ModelDescriptor, context: Int, format: KvFormat): Long? =
-            if (descriptor.architecture in UNPROMOTED_ARCHITECTURES) null else descriptor.kvBytes(context, format)
+        /** Hybrid layouts of these architectures give no verdict even when the metadata yields a layout (legacy records do not keep it). */
+        private fun unpromoted(descriptor: ModelDescriptor) = descriptor.architecture in UNPROMOTED_ARCHITECTURES
 
         /** Up to [RuntimeLimits.LEGACY_CONTEXT] as before; beyond it only with a known estimate that fits with a margin. */
         fun allowsContext(descriptor: ModelDescriptor, context: Int, available: Long, cache: KvCacheMode = KvCacheMode.F16): Boolean {
             if (context <= RuntimeLimits.LEGACY_CONTEXT) return true
-            val base = estimate(descriptor, context, available, true,cache).estimatedBaseBytes ?: return false
-            return runCatching { Math.addExact(base, RuntimeLimits.RUNTIME_MARGIN_BYTES) <= available }.getOrDefault(false)
+            val required = estimate(descriptor, context, available, true,cache).estimatedRequiredBytes ?: return false
+            return required <= available
         }
     }
 }

@@ -2,6 +2,7 @@ import * as api from './api.js';
 import {projectId} from './work-context.js';
 import {markup as attachments} from './chat-attachments.js';
 import * as skillPicker from './skill-selection.js';
+import * as imageCapability from './image-capability.js';
 import * as skillSheet from './skill-sheet.js';
 export const restoreSkills = id => skillPicker.restore(id), resetSkills = () => skillPicker.reset();
 const labels = { 'web.search': 'Web search', 'deep.research': 'Deep research', 'code.run': 'Code execution', 'web.images': 'Images', 'mcp.call': 'MCP', 'browser.open': 'Browser' };
@@ -37,6 +38,7 @@ export function bind() {
   const close = () => { menu.hidden = true; toggle.setAttribute('aria-expanded','false'); };
   let availabilityVersion = 0;
   const availability = (catalog,caps) => {
+    imageCapability.set(caps); // the + menu's image and camera buttons follow the loaded model
     codeTools=['code.run'].filter(id=>catalog.tools.some(tool=>tool.id===id && tool.available));
     prefilled = caps.models.some(model => model.prefilledReasoning); prefilledLow = caps.models.some(model => model.prefilledReasoningLow);
     const modelReady = caps.models.some(model => model.tools);

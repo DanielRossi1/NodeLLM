@@ -24,7 +24,9 @@ import java.util.concurrent.atomic.AtomicInteger
 class NativeChannel(private val node: NodeRuntime, private var web: WebView,
                     private val backup: (String,(Reply)->Unit)->Unit = { _,done -> done(Reply.error(503,"SAVE_UNAVAILABLE","Document saving is unavailable.")) },
                     private val appearance: (String) -> Unit = {},
-                    private val exporter: (ExportFiles.Export,(Reply)->Unit)->Unit = { _,done -> done(Reply.error(503,"EXPORT_UNAVAILABLE","Saving and sharing are unavailable.")) }) {
+                    private val exporter: (ExportFiles.Export,(Reply)->Unit)->Unit = { _,done -> done(Reply.error(503,"EXPORT_UNAVAILABLE","Saving and sharing are unavailable.")) },
+                    /** Whether a camera app can take a photo; asked by the page before it shows its camera button. */
+                    private val cameraAvailable: () -> Boolean = { false }) {
     private val main = Handler(Looper.getMainLooper())
     private val gson = GsonBuilder().serializeNulls().create()
     private val requests = ChannelWork(Executors.newFixedThreadPool(4) { Thread(it, "nodellm-native-request").apply { isDaemon = true } })
@@ -80,6 +82,7 @@ class NativeChannel(private val node: NodeRuntime, private var web: WebView,
                 try { val file = ExportFiles.parse(message); main.post { if (!closed && epoch.isCurrent(current)) exporter(file, answer) } }
                 catch (error: IllegalArgumentException) { answer(Reply.error(400, "INVALID_EXPORT", error.message ?: "Invalid file.")) }
             }
+            "camera-available" -> send(current, mapOf("kind" to "reply", "id" to id, "status" to 200, "body" to """{"available":${runCatching(cameraAvailable).getOrDefault(false)}}"""))
             "request" -> (if (isStatusRead(message)) probes else requests).submit({ !closed && epoch.isCurrent(current) }) { reply(current, id, message) }
             "watch" -> watch(current, id, runCatching { message.get("job").asString }.getOrDefault(""))
             "appearance" -> runCatching { message.get("color").asString }.getOrNull()?.let(appearance)

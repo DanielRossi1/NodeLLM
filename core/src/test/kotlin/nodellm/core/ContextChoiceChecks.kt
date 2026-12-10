@@ -42,19 +42,19 @@ fun main() {
     check(b.default == 32768 && b.maximum == 32768 && b.rows.first().residentWeightsBytes == 904_315_776L && b.rows.first().streamedWeightsBytes == moe.bytes - 904_315_776L) { "b ${b.default}" }
     check(b.rows.all { it.maximumTokens >= ContextChoice.MINIMUM_OUTPUT })
     val bTight = table(moe, 2300 * mib)
-    check(bTight.canLoad && bTight.default in 2048 until 32768 && bTight.rows.last().placement == ContextChoice.Placement.IMPOSSIBLE && bTight.rows.last().reason != null) { "b tight ${bTight.default}" }
+    check(bTight.canLoad && bTight.default in 2048 until 32768 && bTight.maximum < 32768 && bTight.rows.last().context == bTight.maximum && bTight.rows.last().placement != ContextChoice.Placement.IMPOSSIBLE) { "b tight ${bTight.default}" }
     check(!table(moe, 1500 * mib).canLoad)
 
     // Trained length beyond the old 32K engine cap: 131072 rows exist; those whose KV (plus streamed weights and margin) exceed the RAM are impossible, with Long sums.
     val moe131 = moe.copy(contextLength = 131072)
     val big = table(moe131, 3000 * mib)
-    check(big.maximum == 131072 && big.rows.last().context == 131072 && big.rows.any { it.context == 98304 }) { "big range ${big.rows.last().context}" }
-    val bigTop = big.rows.last()
-    check(bigTop.placement == ContextChoice.Placement.IMPOSSIBLE && (bigTop.kvBytes ?: 0) > 3000 * mib && bigTop.reason!!.contains("MiB") && bigTop.reason!!.contains("131072")) { "big top ${bigTop.reason}" }
-    check(big.rows.first().placement == ContextChoice.Placement.STREAMED && big.canLoad && big.default < 131072 && big.default >= 32768) { "big default ${big.default}" }
+    check(big.maximum < 131072 && big.rows.last().context == big.maximum && big.rows.any { it.context == 8192 } && big.maximum >= 32768) { "big range ${big.maximum}" }
+    check(big.rows.last().placement != ContextChoice.Placement.IMPOSSIBLE && big.maximumReason.contains("free RAM")) { "the slider ends at the last window that loads: ${big.maximumReason}" }
+    check(big.rows.first().placement == ContextChoice.Placement.STREAMED && big.canLoad && big.default <= big.maximum && big.default >= 32768) { "big default ${big.default}" }
     val roomy = table(moe131, 8192 * mib); check(roomy.rows.none { it.placement == ContextChoice.Placement.IMPOSSIBLE } && roomy.default == 131072)
     val million = dense.copy(contextLength = 1_048_576); val milKv = million.kvBytes(1_048_576)!!
-    check(milKv > Int.MAX_VALUE.toLong() * 4 && table(million, 3500 * mib).rows.last().let { it.kvBytes == milKv && it.placement == ContextChoice.Placement.IMPOSSIBLE }) { "1M window must not overflow" }
+    val millionTable = table(million, 3500 * mib)
+    check(milKv > Int.MAX_VALUE.toLong() * 4 && millionTable.maximum < 1_048_576 && millionTable.rows.last().placement != ContextChoice.Placement.IMPOSSIBLE) { "1M window must not overflow" }
 
     // (c) Dense model larger than RAM: streamed from the first step.
     val c = table(huge, 3000 * mib)

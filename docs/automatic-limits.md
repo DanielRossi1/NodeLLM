@@ -471,3 +471,86 @@ Il ring a blocchi percorre i blocchi una volta e in ordine, quindi un grafo cicl
 order`): il caricatore sceglie sempre la mappatura del file (`PLAIN_MMAP`, `graph_repeats_blocks`) e il piano Kotlin addebita il file
 intero senza margine del ring (`StreamLayout.from(..., repeatsBlocks)`). Sul telefono (5,4 GB) servono circa 3524 MiB liberi per
 contesto 2048: carica solo se MemAvailable li raggiunge (3316-3541 MiB nelle prove). Misure complete in `build/x10/nanbeige/REPORT.txt`.
+
+## Aggiornamento 10 dicembre: una sola regola di RAM per verdetti, slider, limiti automatici e caricatore
+
+Prima di questa revisione il margine di calcolo era 512 MiB fissi (`RUNTIME_MARGIN_BYTES`) e i pesi dei modelli densi venivano addebitati
+interi come RAM anonima anche quando il caricatore li lascia nella page cache. Verifica sul telefono (`RamAuditTask`, modalità `ramaudit`,
+16 caricamenti su 9 modelli; prove grezze in `build/x10/ram-audit/`): buffer di calcolo misurato 24..565 MiB; falsi negativi (Qwen3.5-4B
+«INSUFFICIENT» ma in esecuzione mappato, Nanbeige «IMPOSSIBLE» a 4096 ma in esecuzione); con il ring a blocchi (Qwen3-4B Q8_0) la RAM libera
+scendeva a 1018 MiB. Ora `MemoryNeed` (core) è l'unica regola; la usano `ModelMemory` (verdetto e tetto dello slider), `ContextChoice`,
+`AutomaticLimits`, `LoadPlanner`, `KvAuto` e `StreamingReserve` (riserva inviata al caricatore).
+
+**Buffer di calcolo (`ComputeBuffer`).** Dai metadati GGUF (teste di attenzione H, embedding E, vocabolario V), dal micro-batch u e dal contesto C
+(arrotondato a 256):
+
+`calcolo = max(32 MiB, 1,10 * (4*u*(H+1)*C + 40*u*E + 24*V) + 8 MiB)`
+
+Il termine `4*u*(H+1)*C` (punteggi KQ f32 di uno strato più la maschera) è esatto su tutti i punti misurati; il termine `40*u*E` è l'inviluppo
+(4,7..9,5 float per elemento di embedding) delle attivazioni di un micro-batch, `24*V` le righe di logit (`n_outputs_max` = 4). Il margine 10% + 8 MiB e il
+pavimento di 32 MiB (SmolLM2-135M misura 24 MiB) tengono la stima sempre sopra il misurato; la stima non scende con l'attenzione flash (che ha bisogno di meno).
+Micro-batch usato: 256 (caricamento residente), 512 (mappato e miscele), nel ring a blocchi la scelta del caricatore (`choose_streamed_ubatch`, specchiata in
+`ComputeBuffer.streamedMicroBatch`: 928 per Qwen3-4B a 2048). Se i metadati non danno teste o embedding resta il valore fisso di 512 MiB. Un micro-batch
+manuale del preset non entra ancora nella stima (si assume l'automatico).
+
+| Modello | u | C | misurato MiB | stima MiB |
+| --- | --- | --- | --- | --- |
+| SmolLM2-135M | 256 | 2048 / 8192 | 23,8 / 83,8 | 37 / 103 |
+| Qwen3.5-2B, Bonsai-2B | 256 | 2048 / 8192 | 33,0 / 87,0 | 51 / 111 |
+| MiniCPM5-2B | 256 | 2048 / 8192 | 46,5 / 148,5 | 69 / 181 |
+| Qwen3.5-4B | 512 | 2048 / 8192 | 121,0 / 325,0 | 142 / 366 |
+| Nanbeige4.3-3B | 512 | 2048 / 4096 | 254,0 / 450,0 | 294 / 510 |
+| Qwen3-4B Q8_0 (ring) | 928 | 2048 | 320,8 | 378 |
+| OLMoE | 512 | 2048 | 100,0 | 130 |
+| MiniCPM5-15B | 512 | 2048 / 8192 | 169,0 / 565,0 | 200 / 636 |
+
+`ComputeBufferChecks` verifica che nessun punto sia sotto il misurato né oltre il doppio.
+
+**Collocazione dei pesi (`MemoryNeed.streamed`, `PageCachePlan`).** `PageCachePlan` specchia `dense_page_cache_plan` di `native/placement.hpp`
+(credito `kPageCacheCreditBytes` 256 MiB). Un modello denso non residente è giudicato MAPPATO quando `pesi <= MemAvailable - riserva + 256 MiB`
+(riserva = KV della finestra di lavoro 8192 + buffer di calcolo a micro-batch 512): si addebitano la riserva e i pesi meno il credito, non il file intero
+come RAM anonima; la RAM anonima nel caso peggiore (KV completa + calcolo + 128 MiB di processo) deve comunque stare nella RAM libera. Altrimenti RING
+(prefisso residente + anello + margine 1 GiB, KV intera, calcolo al micro-batch del ring); le miscele di esperti restano a mappatura degli esperti
+(non-esperti anonimi + 512 MiB); un grafo ciclico (Nanbeige) è sempre mappato. Ogni requisito in streaming (e la riserva inviata al caricatore) include 128 MiB di scarto (`STREAM_SLACK_BYTES`): MemAvailable cambia di circa 100 MiB tra anteprima e caricamento, e senza scarto una finestra offerta poteva diventare un rifiuto o passare al ring. Il verdetto dice «fits, mapped from storage (slower)» (mappato),
+«fits in RAM» (residente) o «fits, streamed from storage in blocks» (ring); il codice `FITS_WITH_STREAMING` resta, con `placement` nel JSON.
+`native/placement-vectors.txt` (240 casi più costanti) è letto da `native/placement-tests.cpp` e da `PageCachePlanChecks`: le due implementazioni
+devono dare la stessa tabella, credito compreso. `StreamingReserve.nativeBytes` riceve la MemAvailable letta nel telefono e invia la riserva del
+collocamento che il verdetto sceglie (mappato 512, ring la più grande), così caricatore e interfaccia decidono con gli stessi numeri.
+
+**Ring a blocchi: pavimento di RAM libera.** Il prefisso residente riempiva la RAM libera meno margine 512 MiB. Ora un modello denso usa
+`kBlockRingMarginBytes` = 1 GiB (`StreamLayout.RING_MARGIN_BYTES`): se la riserva copre KV e calcolo, MemAvailable resta sopra 1 GiB dopo il caricamento e la
+generazione; le miscele mantengono 512 MiB (la mappatura degli esperti non riempie nulla). Il piano è quindi deterministico (non dipende dal riempimento).
+
+**Qwen3-VL.** `qwen3vl` (attenzione densa con norma q/k su ogni strato, torre visiva nel file proiettore) è ora in `KvShapeReader`: Qwen3-VL-2B ha KV
+224 MiB a 2048 e un tetto di contesto reale invece di 262144. Gli altri modelli della libreria (llama, qwen35, minicpm5_moe, nanbeige, olmoe, qwen3) erano già coperti.
+
+Le registrazioni della libreria passano alla versione 9 del descrittore (teste di attenzione, vocabolario, byte dei tensori, grafo ciclico): al primo avvio il
+registro rilegge le intestazioni (nessun peso viene toccato).
+
+**Slider = Load.** `ContextChoice.table` ferma le righe all'ultima finestra che il caricatore accetta ora (`maximum`, con motivo «largest window the free RAM allows»);
+il tetto esatto (`MemoryVerdict.largestContext`) è l'unione di tre prefissi monotoni (residente, mappato finché vale il test della page cache, ring dove la mappatura è rifiutata),
+perché una ricerca binaria sul predicato unito si fermava in un buco. `RamRuleChecks` prova su 7 modelli e 6 livelli di RAM libera (798 finestre) che ogni finestra offerta
+passa dal `LoadPlanner`, la successiva no, il piano automatico resta entro il tetto e il tetto del verdetto cade fra l'ultimo passo e il successivo.
+
+**Misure sul telefono (SM-A528B, 5,36 GiB, MemAvailable 3,0-3,4 GiB, 10 dicembre).** Per ogni modello della libreria la finestra massima dello slider
+è stata caricata con generazione (stesso testo al secondo turno). Il massimo dipende dalla RAM libera al momento.
+
+| Modello | Massimo slider | Piazzamento | Esito |
+|---|---|---|---|
+| SmolLM2-135M | 8192 | residente | carica, genera |
+| Ternary-Bonsai-2B | 94208 | residente | carica, genera |
+| Qwen3.5-2B Q4 / Q6 | 77824 / 69632 | residente | carica, genera |
+| MiniCPM5-2B | 30720 | residente | carica, genera |
+| Qwen3-VL-2B | 18432-21504 | mappato | carica; con proiettore l'app carica 6144 (avviso) e il proiettore si attacca |
+| Qwen3.5-4B | 14336 | ring oltre il limite della mappatura, mappato a 2048-8192 | carica, genera |
+| Nanbeige4.3-3B (grafo ciclico) | 9216 | mappato | carica e genera a 2048, 4096 e 9216; MemAvailable resta 3,07 GiB |
+| Qwen3-4B Q8 | 4096 | ring | carica, genera; MemAvailable dopo il carico 2,2 GiB (soglia 1 GiB) |
+| OLMoE-1B-7B | 4096 | mappato (esperti) | carica, genera |
+| MiniCPM5-15B-A2.5B | 16384 | mappato (esperti) | carica, genera |
+
+Un grafo ciclico è sempre mappato dal caricatore: i pesi sono page cache evictabile, quindi la stima carica solo KV, buffer di calcolo e scarto
+(prima caricava anche i pesi e rifiutava Nanbeige a 3,1 GiB liberi, che invece carica). Con un proiettore associato il piano è solo residente
+(`LoadPlanner.residentPlan`): la finestra è scelta con il proiettore riservato, altrimenti si carica solo testo con un avviso. L'impostazione predefinita
+dello slider preferisce l'ultima finestra mappata al ring a blocchi.
+Le velocità end-to-end (prefill di circa 760 token incluso) sono 0,1-0,2 tok/s per i modelli mappati o ring e 0,5-0,7 tok/s per i residenti grandi:
+non sono velocità di decodifica pura. Non è stato misurato il confronto di decodifica del ring prima e dopo il margine di 1 GiB.

@@ -5,7 +5,7 @@ import nodellm.core.*
 class ConversationRoutes(private val conversations: ConversationEngine?, private val personal: WorkspaceRoutes,
                          private val knowledge: KnowledgeBase? = null,
                          private val expand: (Identity, GenerationRequest) -> GenerationRequest = { _, request -> request },
-                         private val skills: SkillRoutes? = null) {
+                         private val skills: SkillRoutes? = null, private val images: AttachmentImages? = null) {
     init {
         conversations?.projectAlive = { identity, id -> personal.ownsProject(identity, id) }
         conversations?.projectFiles = { identity, id -> runCatching { personal.projectEntries(identity, id).mapTo(HashSet()) { it.path } }.getOrNull() }
@@ -45,8 +45,8 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
                     if (previous != null) {
                         require(generation.messages.size == 1)
                         // An evicted run journal is rebuilt from the saved chat; the tool turns of that run are not replayed.
-                        val earlier = try { engine.previous(identity, previous) } catch (_: ConversationExpired) {
-                            ContinuationHistory.rebuild(personal, identity, chat, generation.messages.single().content) }
+                        val earlier = try { engine.previous(identity, previous, images) } catch (_: ConversationExpired) {
+                            ContinuationHistory.rebuild(personal, identity, chat, generation.messages.single().content, images) }
                         generation = generation.copy(messages = earlier + generation.messages)
                         carried = engine.typedUrls(identity, previous)
                     }

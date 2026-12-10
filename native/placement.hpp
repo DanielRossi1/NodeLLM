@@ -5,6 +5,7 @@
 // much larger than the free RAM; mixtures of experts keep their own plan (expert mapping, stream-plan.hpp).
 #include "streaming-budget.hpp"
 #include "streaming-layout.hpp"
+#include <algorithm>
 #include <optional>
 #include <vector>
 
@@ -20,7 +21,7 @@ inline constexpr int kPlacementAuto = 0, kPlacementPageCache = 2, kPlacementBloc
  */
 inline constexpr uint64_t kPageCacheCreditBytes = 256ull << 20;
 
-/** MemAvailable minus the reserve (KV of the working window plus the runtime margin, see core StreamingReserve). Unknown RAM gives 0. */
+/** MemAvailable minus the reserve (KV of the working window plus the compute buffer, see core StreamingReserve). Unknown RAM gives 0. */
 inline uint64_t page_cache_room(std::optional<uint64_t> available, uint64_t reserve_bytes) { return prefetch_budget(available, 0, reserve_bytes); }
 
 inline bool has_expert_tensors(const std::vector<NamedRange> &tensors) {
@@ -32,6 +33,18 @@ inline uint64_t weight_bytes(const std::vector<NamedRange> &tensors) {
     uint64_t total = 0;
     for (const auto &tensor : tensors) total += tensor.size;
     return total;
+}
+
+/**
+ * Margin of a dense block ring: its resident prefix takes everything the budget leaves, so without a larger floor MemAvailable fell to
+ * 1018 MiB after a Qwen3-4B Q8_0 load (build/x10/ram-audit). With this margin and a reserve that covers KV and compute, MemAvailable
+ * stays above 1 GiB after the load (core StreamLayout.RING_MARGIN_BYTES). Mixtures keep kStreamingMarginBytes: expert mapping fills nothing.
+ */
+inline constexpr uint64_t kBlockRingMarginBytes = 1ull << 30;
+
+/** Margin kept free of the ring's resident prefix: dense models use the larger block-ring floor, mixtures the caller's margin. */
+inline uint64_t ring_margin(const std::vector<NamedRange> &tensors, uint64_t margin_bytes) {
+    return has_expert_tensors(tensors) ? margin_bytes : std::max(margin_bytes, kBlockRingMarginBytes);
 }
 
 struct PageCachePlan { bool page_cache = false; bool populate = false; };

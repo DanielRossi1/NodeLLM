@@ -215,6 +215,9 @@ nodellm.core.StreamedHeaderChecksKt
 nodellm.core.RegistryShapeChecksKt
 nodellm.core.StreamingLimitsChecksKt
 nodellm.core.StreamingReserveChecksKt
+nodellm.core.PageCachePlanChecksKt
+nodellm.core.ComputeBufferChecksKt
+nodellm.core.RamRuleChecksKt
 nodellm.core.ProcessStatChecksKt
 nodellm.gateway.StreamingPresetChecksKt
 nodellm.gateway.JobTimingsChecksKt
@@ -361,4 +364,6 @@ nodellm.gateway.ApiEnglishChecksKt
 nodellm.gateway.McpSessionExpiryChecksKt
 nodellm.gateway.ImageChecksKt
 nodellm.gateway.ImageExpandChecksKt
+nodellm.gateway.ImageHistoryChecksKt
+nodellm.gateway.CaptureFolderChecksKt
 nodellm.core.ProjectorChecksKt

@@ -5,7 +5,7 @@ fun main() {
     val mib = 1L shl 20
     val minicpm = ModelDescriptor("llama", "MiniCPM5", "Q4_K_M", listOf("text"), 131072, 1_561_318_368,
         layers = 42, keyDimensions = 128, valueDimensions = 128, kvHeads = 2,
-        // Dense layout: 200 MiB fixed tensors and a ring of three 40 MiB blocks, charged with the 512 MiB headroom.
+        // Dense layout: 200 MiB fixed tensors and a ring of three 40 MiB blocks, charged with the 1 GiB ring margin.
         streamLayout = StreamLayout(fixedBytes = 200 * mib, largestBlockBytes = 40 * mib, nonExpertBytes = 0, mixture = false))
     // OLMoE-like: 3.67 GiB Q4_0 weights, 16 layers of 16 full KV heads (128 KiB of F16 KV per token).
     val olmoe = ModelDescriptor("llama", "OLMoE", "Q4_0", listOf("text"), 4096, 3_940_000_000L,
@@ -46,12 +46,12 @@ fun main() {
     val hugeRefusal = runCatching { plan(500 * mib, descriptor = huge, cache = KvCacheMode.F16) }.exceptionOrNull()
     check(hugeRefusal is IllegalStateException && hugeRefusal.message!!.contains("even with streamed weights")) { "$hugeRefusal" }
     // Tiny RAM (3 GB total, 1.9 GB free): the resident budget is 1.9 GB, below MiniCPM5 resident need, so it streams.
-    val tiny = plan(phoneAvailable, total = 3_000_000_000L, cache = KvCacheMode.F16)
+    val tiny = plan(phoneAvailable + 400 * mib, total = 3_000_000_000L, cache = KvCacheMode.F16)
     check(tiny.streamed && tiny.notice == LoadPlanner.STREAMED_NOTICE) { "tiny 3 GB: $tiny" }
     // Tiny RAM with 0.5 GB free: streaming also does not fit, so the load is refused.
     check(runCatching { plan(500 * mib, total = 3_000_000_000L, cache = KvCacheMode.F16) }.isFailure) { "tiny refusal" }
     // Streaming asked for explicitly: no notice, same planned context.
-    val explicit = plan(phoneAvailable, streaming = true)
+    val explicit = plan(phoneAvailable + 400 * mib, streaming = true)
     check(explicit.streamed && explicit.notice == null) { "$explicit" }
     // Nothing fits, even streamed: refusal names the RAM and the smallest need (a device this small has no resident budget).
     val refusal = runCatching { plan(300 * mib, total = 600 * mib) }.exceptionOrNull()

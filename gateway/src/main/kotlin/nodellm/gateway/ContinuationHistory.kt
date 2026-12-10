@@ -14,15 +14,15 @@ internal object ContinuationHistory {
     const val MAXIMUM_EARLIER_CHARACTERS = 32_000
 
     /** Rebuilds the earlier turns, or throws [ConversationExpired] when the chat is missing or does not end with [current]. */
-    fun rebuild(personal: WorkspaceRoutes, identity: Identity, chat: String?, current: String): List<ChatMessage> {
+    fun rebuild(personal: WorkspaceRoutes, identity: Identity, chat: String?, current: String, images: AttachmentImages? = null): List<ChatMessage> {
         val saved = chat?.let { personal.chatMessages(identity, it) } ?: throw ConversationExpired()
-        val earlier = earlier(saved, current) ?: throw ConversationExpired()
+        val earlier = earlier(saved, current) { message, ids -> images?.restore(identity.userId, message, ids) ?: message } ?: throw ConversationExpired()
         System.err.println("NodeLLM continuation journal missing; rebuilt from chat history")
         return earlier
     }
 
     /** The saved exchange before the request's [current] user message, newest turns kept within the transport window; null when [current] is not the last. */
-    fun earlier(saved: List<JsonObject>, current: String): List<ChatMessage>? {
+    fun earlier(saved: List<JsonObject>, current: String, restore: (ChatMessage, List<String>) -> ChatMessage = { message, _ -> message }): List<ChatMessage>? {
         // Same inclusion rule as the client: incomplete answers, tool rows and errors never re-enter the model's context.
         val exchange = saved.filter { message ->
             message.get("type")?.asString in setOf("user", "assistant") && message.get("complete")?.asBoolean != false
@@ -36,7 +36,8 @@ internal object ContinuationHistory {
             val content = message.get("text")?.asString.orEmpty().let { if (role == "assistant") ReasoningText.strip(it) else it }
             if (content.isBlank()) continue
             if (kept.size >= MAXIMUM_EARLIER_MESSAGES || characters + content.length > MAXIMUM_EARLIER_CHARACTERS) break
-            kept.addFirst(ChatMessage(role, content)); characters += content.length
+            val ids = message.getAsJsonArray("attachments")?.map { it.asJsonObject.get("id").asString }.orEmpty()
+            kept.addFirst(restore(ChatMessage(role, content), ids)); characters += content.length
         }
         while (kept.isNotEmpty() && kept.first().role != "user") kept.removeFirst()
         return kept.toList()

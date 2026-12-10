@@ -6,7 +6,11 @@ package nodellm.core
  * of [RING_SLOTS] slots of the largest block. A mixture of experts can keep every non-expert tensor resident instead and
  * leave the expert matrices in the file mapping; the loader takes the cheaper plan that fits.
  */
-data class StreamLayout(val fixedBytes: Long, val largestBlockBytes: Long, val nonExpertBytes: Long, val mixture: Boolean) {
+data class StreamLayout(val fixedBytes: Long, val largestBlockBytes: Long, val nonExpertBytes: Long, val mixture: Boolean,
+                        /** Sum of the tensor sizes in the file (native weight_bytes): what the page cache holds when the model is mapped. */
+                        val tensorBytes: Long = 0L,
+                        /** The graph runs its blocks more than once per token (nanbeige): only the file mapping can serve it. */
+                        val repeatsBlocks: Boolean = false) {
     /** Weights RAM of the plan the native loader uses when it fits: the cheaper of the two when this is a mixture. */
     val requiredWeightsBytes: Long get() {
         val ring = Math.addExact(fixedBytes, RING_SLOTS * largestBlockBytes)
@@ -15,33 +19,39 @@ data class StreamLayout(val fixedBytes: Long, val largestBlockBytes: Long, val n
 
     companion object {
         const val RING_SLOTS = 3L
-        /** Kept free of streamed weights by the native loader (kStreamingMarginBytes in native/streaming-setup.hpp). */
+        /** Kept free of streamed weights by the native loader for a mixture (kStreamingMarginBytes in native/streaming-setup.hpp). */
         const val HEADROOM_BYTES = 512L shl 20
+        /** Kept free by the loader for a dense block ring (kBlockRingMarginBytes): the resident prefix fills free RAM, so MemAvailable stays above 1 GiB after the load. */
+        const val RING_MARGIN_BYTES = 1L shl 30
         private const val ALIGNMENT = 64L
         private val BLOCK = Regex("^blk\\.(\\d+)\\.")
 
         /** RAM charged to a streamed load: weights plus the native headroom of the ring (a mapped file, largestBlockBytes 0, has none:
          *  the runtime margin the caller adds is its only reserve, as in native/placement.hpp). Null when the layout is unknown. */
         fun charge(layout: StreamLayout?): Long? = layout?.let {
-            runCatching { Math.addExact(it.requiredWeightsBytes, if (it.largestBlockBytes == 0L) 0L else HEADROOM_BYTES) }.getOrNull()
+            val headroom = when { it.largestBlockBytes == 0L -> 0L; it.mixture -> HEADROOM_BYTES; else -> RING_MARGIN_BYTES }
+            runCatching { Math.addExact(it.requiredWeightsBytes, headroom) }.getOrNull()
         }
 
         /** Null when a tensor type is unknown or the model has no transformer blocks: the verdict then stays UNKNOWN.
          *  A graph that repeats its blocks ([repeatsBlocks], nanbeige) cannot use the ring: the loader maps the whole file, so
          *  every weight byte is charged (native/placement.hpp). */
         fun from(tensors: List<TensorSpan>, repeatsBlocks: Boolean = false): StreamLayout? {
-            var fixed = 0L; var nonExpert = 0L
+            var fixed = 0L; var nonExpert = 0L; var raw = 0L
             val blockTotals = HashMap<Int, Long>()
             for (tensor in tensors) {
-                val packed = align(tensor.bytes ?: return null)
+                val bytes = tensor.bytes ?: return null
+                raw += bytes
+                val packed = align(bytes)
                 val expert = tensor.name.endsWith("_exps.weight")
                 if (!expert) nonExpert += packed
                 val block = BLOCK.find(tensor.name)?.groupValues?.get(1)?.toIntOrNull()
                 if (block == null) fixed += packed else blockTotals[block] = (blockTotals[block] ?: 0L) + packed
             }
             if (blockTotals.isEmpty()) return null
-            if (repeatsBlocks) return StreamLayout(fixed + blockTotals.values.sum(), 0L, nonExpert, false)
-            return StreamLayout(fixed, blockTotals.values.maxOf { it }, nonExpert, tensors.any { it.name.endsWith("_exps.weight") })
+            val mixture = tensors.any { it.name.endsWith("_exps.weight") }
+            if (repeatsBlocks) return StreamLayout(fixed + blockTotals.values.sum(), 0L, nonExpert, false, raw, true)
+            return StreamLayout(fixed, blockTotals.values.maxOf { it }, nonExpert, mixture, raw)
         }
 
         private fun align(bytes: Long): Long = Math.multiplyExact(Math.floorDiv(Math.addExact(bytes, ALIGNMENT - 1), ALIGNMENT), ALIGNMENT)
