@@ -17,6 +17,7 @@ class KnowledgeBase(private val root: File?, private val attachments: Attachment
     data class Passage(val document: Document, val offset: Int, val text: String, val score: Double)
     private val gson = Gson()
     private val memory = mutableMapOf<String, MutableMap<String, Pair<Document, String>>>()
+    private val passageCache = mutableMapOf<String, Pair<List<Triple<Document, Int, String>>, List<List<String>>>>()
     private fun folder(user: String) = root?.resolve(MessageDigest.getInstance("SHA-256").digest(user.toByteArray()).joinToString("") { "%02x".format(it) })
 
     @Synchronized fun list(user: String): List<Document> {
@@ -41,11 +42,11 @@ class KnowledgeBase(private val root: File?, private val attachments: Attachment
             try { atomic(File(dir, "index.json"), gson.toJson(documents + document).toByteArray()) } catch (error: Exception) { copy.delete(); throw error } }
         return document
     }
-    @Synchronized fun purge(user: String) { folder(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.remove(user) }
+    @Synchronized fun purge(user: String) { val ids = runCatching { list(user) }.getOrDefault(emptyList()).map { it.id }; folder(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.remove(user); synchronized(passageCache) { ids.forEach { passageCache.remove(it) } } }
     @Synchronized fun remove(user: String, id: String): Boolean {
         UUID.fromString(id); val documents = list(user); if (documents.none { it.id == id }) return false
-        val dir = folder(user) ?: return memory[user]?.remove(id) != null
-        atomic(File(dir, "index.json"), gson.toJson(documents.filter { it.id != id }).toByteArray()); File(dir, "$id.txt").delete(); return true
+        val dir = folder(user) ?: run { synchronized(passageCache) { passageCache.remove(id) }; return memory[user]?.remove(id) != null }
+        atomic(File(dir, "index.json"), gson.toJson(documents.filter { it.id != id }).toByteArray()); File(dir, "$id.txt").delete(); synchronized(passageCache) { passageCache.remove(id) }; return true
     }
     private fun text(user: String, document: Document): String =
         folder(user)?.let { File(it, "${document.id}.txt").readText() } ?: memory[user]?.get(document.id)?.second ?: ""
@@ -55,9 +56,19 @@ class KnowledgeBase(private val root: File?, private val attachments: Attachment
         val terms = words(query).distinct().take(16); if (terms.isEmpty()) return emptyList()
         // Snapshot files under the library lock; passage splitting and BM25 must not block other users' list() calls.
         val texts = synchronized(this) { list(user).map { it to text(user, it) } }
-        val passages = texts.flatMap { (document, text) -> split(text).map { (offset, value) -> Triple(document, offset, value) } }
+        val passages = mutableListOf<Triple<Document, Int, String>>(); val tokens = mutableListOf<List<String>>()
+        for ((document, text) in texts) {
+            val cached = synchronized(passageCache) { passageCache[document.id] }
+            if (cached != null) { passages += cached.first; tokens += cached.second }
+            else {
+                val split = split(text).map { Triple(document, it.first, it.second) }
+                val tokenized = split.map { words(it.third) }
+                synchronized(passageCache) { if (passageCache.size > 512) passageCache.clear(); passageCache[document.id] = split to tokenized }
+                passages += split; tokens += tokenized
+            }
+        }
         if (passages.isEmpty()) return emptyList()
-        val tokens = passages.map { words(it.third) }; val average = tokens.sumOf { it.size }.toDouble() / tokens.size
+        val average = tokens.sumOf { it.size }.toDouble() / tokens.size
         val frequency = terms.associateWith { term -> tokens.count { term in it } }
         return passages.indices.mapNotNull { index ->
             check(!cancelled()) { "Search cancelled" }

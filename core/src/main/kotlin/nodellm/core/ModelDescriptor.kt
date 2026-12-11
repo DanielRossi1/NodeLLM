@@ -58,6 +58,7 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
         private fun streamLayout(data: Map<String, Any>, shape: KvShape?): StreamLayout? {
             val blocks = (data["${data["general.architecture"]}.block_count"] as? Number)?.toLong()
             val repeats = shape != null && blocks != null && shape.layers != blocks
+            (data["tensorStream"] as? StreamAccumulator)?.let { return it.finish(repeats) }
             return (data["tensorInfos"] as? List<*>)?.let { infos -> StreamLayout.from(infos.filterIsInstance<TensorSpan>(), repeats) }
         }
 

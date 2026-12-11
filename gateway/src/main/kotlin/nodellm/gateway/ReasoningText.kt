@@ -8,7 +8,6 @@ package nodellm.gateway
 object ReasoningText {
     const val OPEN = "<think>"
     const val CLOSE = "</think>"
-    private val markers = Regex("<think>[\\s\\S]*?</think>|</?think>")
 
     /** An earlier turn as the installed templates show it to the model: `content.split('</think>')[-1]`. */
     fun strip(content: String): String {
@@ -54,8 +53,21 @@ object ReasoningText {
     /** Visible text without reasoning markers outside code: a closing marker is always an orphan here, an opening one only when unpaired. */
     fun stripOrphans(text: String): String = CodeSpans.mapOutside(text, ::removeMarkers)
 
-    /** Removes reasoning markers from one part of text; a complete `<think>…</think>` pair is kept as written. */
-    fun removeMarkers(part: String): String = markers.replace(part) { match ->
-        if (match.value.startsWith(OPEN) && match.value.endsWith(CLOSE)) match.value else ""
+    /** Removes reasoning markers from one part of text; a complete `<think>…</think>` pair is kept as written. Linear scan: a regex rescans to end-of-text per unmatched opening tag. */
+    fun removeMarkers(part: String): String {
+        val out = StringBuilder(part.length); var i = 0
+        while (i < part.length) {
+            val open = part.indexOf(OPEN, i); val close = part.indexOf(CLOSE, i)
+            when {
+                open < 0 && close < 0 -> { out.append(part, i, part.length); break }
+                close >= 0 && (open < 0 || close < open) -> { out.append(part, i, close); i = close + CLOSE.length }
+                else -> {
+                    val end = part.indexOf(CLOSE, open + OPEN.length)
+                    if (end < 0) { out.append(part, i, open); i = open + OPEN.length }
+                    else { out.append(part, i, end + CLOSE.length); i = end + CLOSE.length }
+                }
+            }
+        }
+        return out.toString()
     }
 }

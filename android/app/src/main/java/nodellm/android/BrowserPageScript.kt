@@ -4,7 +4,8 @@ package nodellm.android
 object BrowserPageScript {
     /** Injected first into every HTML document (see HtmlPreamble): WebSocket, WebRTC and workers (which open sockets of their own) cannot be policed by the request interceptor, so pages lose them (best effort, see docs). */
     const val HARDEN = "(function(){var no=function(){throw new Error('Not available in the node browser')};" +
-        "['WebSocket','Worker','SharedWorker','WebTransport','RTCPeerConnection','webkitRTCPeerConnection','EventSource'].forEach(function(n){try{Object.defineProperty(window,n,{value:no,configurable:false})}catch(e){}});})()"
+        "['WebSocket','Worker','SharedWorker','WebTransport','RTCPeerConnection','webkitRTCPeerConnection','EventSource'].forEach(function(n){try{Object.defineProperty(window,n,{value:no,configurable:false})}catch(e){}});" +
+        "try{Object.defineProperty(navigator,'serviceWorker',{value:undefined,configurable:false})}catch(e){}})()"
 
     /** Walks the visible DOM once, numbering links, buttons, inputs, selects and checkboxes; returns JSON text of {url,title,e:[[kind,id,text]]}. */
     const val SNAPSHOT = """(function(){

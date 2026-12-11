@@ -41,7 +41,10 @@ class BrowserIntercept(private val fetcher: BrowserFetcher, private val cancelle
             synchronized(this) { bytes += response.body.size; if (bytes > MAX_BYTES) return refuse(413, "Blocked: this browser session downloaded too much.") }
             if (response.status in 300..399) return refuse(502, "Blocked: unexpected redirect.")
             val type = response.headers["content-type"].orEmpty()
-            val html = type.substringBefore(';').trim().equals("text/html", true)
+            val mainType = type.substringBefore(';').trim().lowercase()
+            val documentLike = main || request.requestHeaders.entries.any { it.key.equals("Accept", true) && it.value.contains("text/html") }
+            if (documentLike && mainType != "text/html") return refuse(403, "Blocked: only HTML pages are allowed in the browser.")
+            val html = mainType.equals("text/html")
             // HTML gets the hardening script first, in every frame; the page's CSP would block that inline script, so it is not passed on.
             val headers = response.headers.filterKeys { it in passed && !(html && it == "content-security-policy") }
             val body = if (html) HtmlPreamble.inject(response.body, BrowserPageScript.HARDEN) else response.body

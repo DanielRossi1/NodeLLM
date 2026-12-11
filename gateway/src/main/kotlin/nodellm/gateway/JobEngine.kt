@@ -112,20 +112,19 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
             // Any failure, including JNI linkage Errors and OutOfMemoryError, fails this job; the worker keeps serving the queue.
             if (error !is Exception) System.err.println("NodeLLM inference failed: ${error.javaClass.name}")
             synchronized(lock) {
-                if (!data.interrupted()) data.error = if (error is Exception) "Inference interrupted or failed. Check the model and context."
-                    else "Inference failed unexpectedly. Check the model and free RAM."
-                // A backend failure leaves no outcome counters: settle as no tokens spent instead of billing the full reservation.
-                if (data.outcome == null) data.outcome = GenerationOutcome(FinishReason.CANCELLED,0,0)
+                if (!data.interrupted()) data.error = if (error is Exception) "Inference interrupted or failed. Check the model and context." else "Inference failed unexpectedly. Check the model and free RAM."
+                if (data.outcome == null) data.outcome = GenerationOutcome(FinishReason.CANCELLED,0,0) // backend failure: no counters, settle as no tokens spent
             }
             if (error.endsWorker()) throw error
         } finally {
-            synchronized(lock) {
+            val sample = synchronized(lock) {
                 expire()
                 if (!authorized(data.identity)) { data.output.clear(); data.error = REVOKED_MESSAGE }
                 runCatching { data.lease.finish(data.outcome) }.onFailure { data.error = "Token usage could not be saved."; success = false }
-                data.measurement.finish(data.outcome)?.let { runCatching { measured(data.identity,it) } }
-                scheduler.finish(job.id, success); prune(); lock.notifyAll()
+                val measuredSample = data.measurement.finish(data.outcome); scheduler.finish(job.id, success); prune(); lock.notifyAll(); measuredSample
             }
+            // Activity persistence does file IO: it must not hold the engine lock that submit/cancel/result need.
+            sample?.let { runCatching { measured(data.identity, it) } }
         }
     }
 

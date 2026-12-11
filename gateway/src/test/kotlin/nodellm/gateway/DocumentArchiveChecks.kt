@@ -68,6 +68,12 @@ fun main() {
     check("expands" in rejection { extract(docxFile, ArchiveLimits(maxTotalBytes = 10)) }) { "total" }
     check("larger than" in rejection { extract(docxFile, ArchiveLimits(maxEntryBytes = 10)) }) { "entry" }
 
+    // F6: text:s expansion is capped while parsing, not after building the whole text.
+    val spaces = (0 until 200_000).joinToString("") { "<text:s text:c=\"64\" a=\"$it\"/>" }
+    val spacesXml = "<office:document-content><office:body><office:text><text:p>$spaces</text:p></office:text></office:body></office:document-content>"
+    val spacesMessage = rejection { extract(file("odt-spaces.odt", zip(listOf("mimetype" to ArchiveGuard.ODT_MIME.toByteArray(), "content.xml" to spacesXml.toByteArray())))) }
+    check("too long" in spacesMessage) { "text:s expansion capped during parse: $spacesMessage" }
+
     root.deleteRecursively()
     println("Document archive checks passed: mimetype cap, streamed byte caps, ratio, entry count, total budget, UTF-8/UTF-16 DOCTYPE and external entities refused, normal DOCX/ODT extracted")
 }

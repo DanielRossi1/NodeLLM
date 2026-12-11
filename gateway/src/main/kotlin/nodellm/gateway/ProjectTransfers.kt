@@ -22,7 +22,7 @@ internal class ProjectTransfers(private val now: () -> Long = System::currentTim
         const val MAX_PER_OWNER = 2
     }
     private class Session(val owner: String, val export: Boolean, val name: String, val bytes: ByteArray, val digest: String,
-                          var received: Int, var touched: Long)
+                          var received: Int, val created: Long)
     private val sessions = HashMap<String, Session>()
 
     @Synchronized fun openExport(owner: String, name: String, content: ByteArray): JsonObject {
@@ -78,7 +78,7 @@ internal class ProjectTransfers(private val now: () -> Long = System::currentTim
 
     private fun admit(owner: String): String {
         val cutoff = now() - EXPIRY_MILLIS
-        sessions.entries.removeAll { it.value.touched < cutoff }
+        sessions.entries.removeAll { it.value.created < cutoff }
         if (sessions.size >= MAX_SESSIONS || sessions.values.count { it.owner == owner } >= MAX_PER_OWNER) throw ProjectTransferBusy()
         return UUID.randomUUID().toString()
     }
@@ -86,8 +86,7 @@ internal class ProjectTransfers(private val now: () -> Long = System::currentTim
     /** Another owner's or an expired session is reported as missing, so ids never reveal other owners. */
     private fun session(owner: String, id: String): Session {
         val session = sessions[id]?.takeIf { it.owner == owner } ?: throw NoSuchElementException("Transfer unavailable")
-        if (now() - session.touched > EXPIRY_MILLIS) { sessions.remove(id); throw NoSuchElementException("Transfer expired") }
-        session.touched = now()
+        if (now() - session.created > EXPIRY_MILLIS) { sessions.remove(id); throw NoSuchElementException("Transfer expired") }
         return session
     }
 

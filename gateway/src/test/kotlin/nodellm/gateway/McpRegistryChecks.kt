@@ -96,5 +96,10 @@ fun main() {
     } finally { dir.deleteRecursively() }
     check(McpClient.bounded(java.io.ByteArrayInputStream(ByteArray(McpClient.MAX_BYTES))).size == McpClient.MAX_BYTES &&
         runCatching { McpClient.bounded(java.io.ByteArrayInputStream(ByteArray(McpClient.MAX_BYTES + 1))) }.isFailure) { "replies are bounded without API 33 calls" }
+    check(runCatching { McpClient.bounded(java.io.ByteArrayInputStream(ByteArray(8192)), System.nanoTime() - 1) }.isFailure) { "reply deadline" }
+    val manyProps = JsonObject().apply { addProperty("type", "object"); add("required", com.google.gson.JsonArray().apply { add("p0"); add("zz") }); val props = JsonObject(); for (i in 0 until 20) props.add("p$i", JsonObject().apply { addProperty("type", "string") }); add("properties", props) }
+    val paged = McpToolPages.list { JsonObject().apply { add("tools", com.google.gson.JsonArray().apply { add(JsonObject().apply { addProperty("name", "t"); add("inputSchema", manyProps) }) }) } }
+    check(paged.single().schema?.getAsJsonObject("properties")?.size() == 12) { "schemas trimmed to the consumed properties" }
+    check(paged.single().schema?.getAsJsonArray("required")?.size() == 1) { "required trimmed to kept properties" }
     println("MCP registry checks passed: vault tokens, URL validation, cached discovery, disabled tools, search, calls, admin replies without tokens")
 }

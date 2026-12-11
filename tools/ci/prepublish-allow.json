@@ -96,6 +96,11 @@
       "reason": "Deliberate SSRF test list of private and special-use addresses that web tools must refuse."
     },
     {
+      "path": "tools/rendering_checks.mjs",
+      "rule": "lan-address",
+      "reason": "Deliberate private-address link that the markdown renderer must refuse to linkify."
+    },
+    {
       "path": "native/draft-bench-llama.cpp",
       "rule": "secret-assignment",
       "reason": "Variable named token holds a sampled vocabulary id in a benchmark, not a credential."

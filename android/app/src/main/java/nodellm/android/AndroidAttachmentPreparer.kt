@@ -30,10 +30,17 @@ class AndroidAttachmentPreparer(context: Context, private val vision: () -> Stri
             catch (_: java.io.IOException) { throw DocumentRejected("The PDF is damaged or unreadable.") }
         return document.use {
             if (it.numberOfPages > limits.pages) throw DocumentRejected("The PDF exceeds ${limits.pages} pages.")
-            val text = PDFTextStripper().apply { sortByPosition = true }.getText(it).replace("\r\n", "\n").trim()
-            if (text.isEmpty()) throw DocumentRejected("The PDF has no selectable text: scanned pages are not supported.")
-            if (text.length > limits.characters) throw DocumentRejected("The PDF exceeds ${limits.characters / 1000} thousand text characters.")
-            ExtractedText(text, it.numberOfPages)
+            val stripper = PDFTextStripper().apply { sortByPosition = true }
+            val text = StringBuilder()
+            for (page in 1..it.numberOfPages) {
+                stripper.startPage = page; stripper.endPage = page
+                text.append(stripper.getText(it))
+                if (text.length > limits.characters) throw DocumentRejected("The PDF exceeds ${limits.characters / 1000} thousand text characters.")
+            }
+            val extracted = text.toString().replace("\r\n", "\n").trim()
+            if (extracted.isEmpty()) throw DocumentRejected("The PDF has no selectable text: scanned pages are not supported.")
+            if (extracted.length > limits.characters) throw DocumentRejected("The PDF exceeds ${limits.characters / 1000} thousand text characters.")
+            ExtractedText(extracted, it.numberOfPages)
         }
     }
 

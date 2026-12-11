@@ -68,5 +68,9 @@ fun main() {
     check(runCatching { HistoryFormat.validate(traversal) }.isFailure)
     var clock=1000L;val transfers=HistoryTransfers({ _,_,_->"{}" },{ _,_->JsonObject() },{ clock })
     val expired=transfers.begin(user,"export").get("id").asString;clock+=600001;check(runCatching { transfers.chunk(user,expired,0) }.exceptionOrNull() is NoSuchElementException)
+    val held1=transfers.begin(user,"export").get("id").asString;val held2=transfers.begin("other-user","export").get("id").asString
+    clock+=540000;transfers.chunk(user,held1,0)
+    clock+=540000;check(runCatching { transfers.chunk(user,held1,0) }.exceptionOrNull() is NoSuchElementException) { "absolute expiry despite touches" }
+    check(transfers.begin("third-user","export").has("id")) { "slot freed after absolute expiry" }
     println("History transfers passed: owner/chunks/SHA, legacy+paged+branches+Work roundtrip/restart, inert IDs/notes, exact-source preservation, history-off, strict format/path rejection, expiry, idempotent commit")
 }

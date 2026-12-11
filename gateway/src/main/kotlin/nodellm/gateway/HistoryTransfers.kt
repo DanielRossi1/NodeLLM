@@ -12,10 +12,10 @@ internal class HistoryOffset : RuntimeException("Transfer offset changed. Restar
 internal class HistoryTransfers(private val export: (String,String?,Boolean)->String,private val restore: (String,String)->JsonObject,
                                 private val now: ()->Long = System::currentTimeMillis) {
     private data class Entry(val owner: String,val mode: String,val total: Int,val digest: String,val text: StringBuilder,
-                             var touched: Long,var receivedBytes: Int=0,var result: JsonObject?=null,val master: Boolean=false)
+                             val created: Long,var receivedBytes: Int=0,var result: JsonObject?=null,val master: Boolean=false)
     private val entries=mutableMapOf<String,Entry>()
     @Synchronized fun begin(user: String,mode: String,total: Int=0,digest: String="",family: String?=null,versionOnly: Boolean=false,master: Boolean=false): JsonObject {
-        entries.entries.removeAll { now()-it.value.touched>600000 }
+        entries.entries.removeAll { now()-it.value.created>600000 }
         if(!master&&entries.values.count { !it.master }>=2||entries.values.any { it.owner==user })throw HistoryBusy()
         require(mode in setOf("export","import"))
         val content=if(mode=="export")export(user,family,versionOnly) else ""
@@ -27,8 +27,8 @@ internal class HistoryTransfers(private val export: (String,String?,Boolean)->St
     }
     private fun entry(user: String,id: String): Entry {
         val entry=entries[id]?.takeIf { it.owner==user }?:throw NoSuchElementException("Transfer unavailable")
-        if(now()-entry.touched>600000) { entries.remove(id);throw NoSuchElementException("Transfer expired") }
-        entry.touched=now();return entry
+        if(now()-entry.created>600000) { entries.remove(id);throw NoSuchElementException("Transfer expired") }
+        return entry
     }
     @Synchronized fun chunk(user: String,id: String,offset: Int): JsonObject {
         val entry=entry(user,id);require(entry.mode=="export"&&offset in 0..entry.text.length)

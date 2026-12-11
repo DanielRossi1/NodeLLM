@@ -35,10 +35,9 @@ private fun validHeader(): ByteArray = Writer().apply {
 
 private fun parse(bytes: ByteArray): Map<String, Any> = GgufMetadata.read(MemorySource(bytes))
 
-/** Negative sizes would mean an overflow in the tensor-size arithmetic downstream of the reader. */
+/** The tensor table is aggregated during the walk, never retained: a successful parse always carries the accumulator. */
 private fun assertSizesSane(metadata: Map<String, Any>) {
-    @Suppress("UNCHECKED_CAST")
-    for (tensor in metadata["tensorInfos"] as List<TensorSpan>) check((tensor.bytes ?: 0L) >= 0) { "negative tensor size" }
+    check(metadata["tensorStream"] is StreamAccumulator) { "tensor table aggregated" }
 }
 
 private fun outcome(bytes: ByteArray): String = try {
@@ -62,7 +61,7 @@ fun main() {
     val valid = validHeader()
     val metadata = parse(valid)
     check(metadata["general.architecture"] == "llama" && metadata["vocabularySize"] == 3L) { "valid fixture must parse: $metadata" }
-    check((metadata["tensorInfos"] as List<*>).size == 1)
+    check(metadata["tensorCount"] == 1L)
     // Every truncation of the minimal header must fail: nothing after the last tensor entry is optional.
     for (length in 0 until valid.size) check(outcome(valid.copyOf(length)) == "exception") { "truncation at $length parsed" }
     // Deterministic mutations (fixed seed): one to four bytes of the header changed, or a 0xff run written over a field.

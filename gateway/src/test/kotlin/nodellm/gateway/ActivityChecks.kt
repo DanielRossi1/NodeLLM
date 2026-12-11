@@ -67,5 +67,29 @@ fun main() {
         check(JsonParser.parseString(gateway.dispatch("GET","/api/activity","Bearer ${b.secret}",null).body).asJsonObject.getAsJsonArray("buckets").isEmpty)
         check(gateway.dispatch("GET","/api/activity?userId=a","Bearer ${b.secret}",null).status==404)
     }
+    // Activity persistence must not hold the engine lock: submit stays responsive while measured blocks.
+    val measuredEntered = java.util.concurrent.CountDownLatch(1); val measuredRelease = java.util.concurrent.CountDownLatch(1)
+    val measuredOnce = java.util.concurrent.atomic.AtomicBoolean(false)
+    val slowBackend = object : InferenceBackend {
+        override val models = listOf(ModelCapabilities("fixture", true))
+        override fun generate(model: String, messages: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome { onText("x"); return GenerationOutcome(FinishReason.STOP,3,2) }
+        override fun close() = Unit
+    }
+    JobEngine(PriorityScheduler(QueuePolicy()), slowBackend, measured = { _, _ ->
+        if (measuredOnce.compareAndSet(false,true)) { measuredEntered.countDown(); check(measuredRelease.await(10, TimeUnit.SECONDS)) }
+    }).use { engine2 ->
+        val who = Identity("lock-probe","key",Role.USER,Scopes.user)
+        val request = GenerationRequest(listOf(ChatMessage("user", "hi")), "fixture", GenerationParameters(16))
+        engine2.submit(who, request)
+        check(measuredEntered.await(10, TimeUnit.SECONDS)) { "first job reached activity persistence" }
+        val secondJob = java.util.concurrent.atomic.AtomicReference<Job>()
+        val submitter = Thread { secondJob.set(engine2.submit(who, request)) }.apply { start() }
+        submitter.join(2_000)
+        check(!submitter.isAlive) { "submit is not blocked by activity persistence" }
+        measuredRelease.countDown(); submitter.join(5_000)
+        val until2 = System.nanoTime()+TimeUnit.SECONDS.toNanos(10)
+        val second = secondJob.get()
+        while (second == null || engine2.result(who, second.id)?.get("state") != JobState.COMPLETED) { check(System.nanoTime() < until2) { "second job never completed" }; Thread.sleep(5) }
+    }
     println("Activity checks passed: measured model/source/tokens, restart, isolation, bounded retention and corruption preservation")
 }

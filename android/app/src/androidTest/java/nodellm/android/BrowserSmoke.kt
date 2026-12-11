@@ -42,6 +42,11 @@ object BrowserSmoke {
                 Thread.sleep(500); check(fixture.upgrades == 0) { "a worker WebSocket reached the server" }; report["webSocketBlocked"] = true
                 runCatching { engine.click(id(again, "button", "Send post"), never) }
                 check(fixture.requests.none { it.startsWith("POST") }) { "POST reached the server: ${fixture.requests}" }; report["postRefused"] = true
+                val swPage = engine.open("https://fixture.test/sw", never)
+                check("sw:blocked" in text(swPage)) { "service worker registration must be neutralised: ${text(swPage)}" }; report["serviceWorkerBlocked"] = true
+                val xhtmlError = denied(engine, "https://fixture.test/xhtml")
+                check(xhtmlError.contains("Blocked")) { "non-HTML main documents are refused: $xhtmlError" }
+                Thread.sleep(500); check(fixture.upgrades == 0) { "a WebSocket reached the server from SW/XHTML" }; report["xhtmlBlocked"] = true
                 for (url in listOf("https://" + listOf("192", "168", "1", "1").joinToString(".") + "/", "https://127.0.0.1:${fixture.port}/", "https://localhost/", "https://nodellm.local/", "http://fixture.test/"))
                     check(denied(engine, url).isNotEmpty()) { "$url must be refused" }
                 check(fixture.requests.none { it.contains("168") }); report["egressDenied"] = true

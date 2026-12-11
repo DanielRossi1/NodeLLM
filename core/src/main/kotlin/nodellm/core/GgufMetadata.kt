@@ -37,7 +37,8 @@ object GgufMetadata {
             if (name == "tokenizer.ggml.tokens") result["vocabularySize"] = reader.lastArrayCount
         }
         result["wireTypes"] = wire
-        result["tensorInfos"] = List(tensors.toInt()) { reader.tensorInfo() } // sizes only: the table follows the metadata
+        val stream = StreamAccumulator(); repeat(tensors.toInt()) { stream.add(reader.tensorInfo()) } // aggregated as parsed: the table is never retained
+        result["tensorStream"] = stream
         result
     }
     private const val MAX_RETAINED_ARRAY = 4096L

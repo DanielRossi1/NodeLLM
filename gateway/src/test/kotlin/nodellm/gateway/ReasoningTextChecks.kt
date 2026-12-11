@@ -25,5 +25,7 @@ fun main() {
     val history = (1..8).flatMap { listOf(nodellm.core.ChatMessage("user", "Q$it"), nodellm.core.ChatMessage("assistant", ReasoningText.strip(turn))) } +
         nodellm.core.ChatMessage("user", "Next")
     check(nodellm.core.ContextTransport.tail(history).removedMessages == 0) { "stripped history fits the transport" }
+    check(ReasoningText.answer("x" + "<think>".repeat(2000)) == "x") { "unmatched opening tags are dropped in linear time" }
+    check(ReasoningText.removeMarkers("a<think>r</think>b<think>c") == "a<think>r</think>bc") { "paired markers kept, lone opening dropped" }
     println("Reasoning text checks passed: history as templates, visible answer as the parser, idempotent, transport budget")
 }

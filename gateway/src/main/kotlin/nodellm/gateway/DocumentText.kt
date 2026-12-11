@@ -33,16 +33,20 @@ object DocumentText {
             val input = ArchiveGuard.open(zip, entryName, limits.maxEntryBytes)
                 ?: throw DocumentRejected("Incomplete document: $entryName is missing.")
             val output = StringBuilder()
+            fun appendInline(value: String) {
+                if (output.length + value.length > MAX_TEXT_CHARACTERS) throw DocumentRejected("Document text is too long.")
+                output.append(value)
+            }
             val handler = object : DefaultHandler() {
                 override fun resolveEntity(publicId: String?, systemId: String?) = throw DocumentRejected("External entities are not allowed.")
                 var inside = textTag == null
                 override fun startElement(uri: String, local: String, name: String, attributes: Attributes) {
                     if (name == textTag) inside = true
-                    inline[name]?.let { output.append(if (name == "text:s") " ".repeat((attributes.getValue("text:c")?.toIntOrNull() ?: 1).coerceIn(1, 64)) else it) }
+                    inline[name]?.let { appendInline(if (name == "text:s") " ".repeat((attributes.getValue("text:c")?.toIntOrNull() ?: 1).coerceIn(1, 64)) else it) }
                 }
                 override fun endElement(uri: String, local: String, name: String) {
                     if (name == textTag) inside = false
-                    if (name in blocks) output.append('\n')
+                    if (name in blocks) appendInline("\n")
                 }
                 override fun characters(chars: CharArray, start: Int, length: Int) {
                     if (inside) output.appendRange(chars, start, start + length)

@@ -38,6 +38,8 @@ fun main() {
         GgufTestFile.write(file, emptyMap(), dense)
         val parsed = ModelDescriptor.inspect(file)
         check(parsed.streamLayout == layout) { "parsed layout ${parsed.streamLayout}" }
+        val raw = GgufMetadata.read(file)
+        check("tensorInfos" !in raw && "tensorStream" in raw) { "tensor table aggregated without retention" }
     } finally { file.delete() }
     // Individually valid tensor sizes whose sums overflow stay unknown instead of wrapping negative.
     val huge = listOf(1_000_000_000_000_000_000L, 1_000_000_000_000_000_000L, 1_000_000_000_000_000_000L)

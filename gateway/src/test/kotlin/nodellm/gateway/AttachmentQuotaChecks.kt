@@ -22,4 +22,11 @@ fun attachmentQuotaChecks(root: File) {
     }
     check(AttachmentQuota("limite",AttachmentQuotaReason.STORAGE).reason==AttachmentQuotaReason.STORAGE)
     check(AttachmentQuota("quota",AttachmentQuotaReason.FILE_SIZE).reason==AttachmentQuotaReason.FILE_SIZE)
+    // Prepared bytes retained on disk count against the same quota as originals.
+    val disk=AttachmentStore(File(root,"quota-disk"),AttachmentLimits(fileBytes=100,userBytes=100,userFiles=10))
+    val owner="quota-disk-user"
+    val first=disk.create(owner,"a.png",10,null)
+    disk.update(owner,first.id){ it.copy(state="READY") }
+    val png=disk.preparedImage(owner,first.id);png.parentFile.mkdirs();png.writeBytes(ByteArray(200))
+    check(runCatching { disk.create(owner,"b.png",10,null) }.exceptionOrNull() is AttachmentQuota) { "prepared bytes count against the user quota" }
 }

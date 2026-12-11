@@ -18,7 +18,7 @@ fun main() {
         val file = GgufTestFile.write(File(root, "model-cd3e7ff9-5bc6-4418-829a-f487e183782b.gguf"), metadata, tensors)
         val data = GgufMetadata.read(file)
         check(data["vocabularySize"] == 50304L && data["unparsedKeys"] == null) { "vocabulary: ${data["vocabularySize"]} ${data["unparsedKeys"]}" }
-        check((data["tensorInfos"] as List<*>).size == tensors.size) { "tensor table lost after the arrays" }
+        check((data["tensorStream"] as StreamAccumulator).finish(false) == StreamLayout.from(tensors)) { "tensor table lost after the arrays" }
         val descriptor = ModelDescriptor.inspect(file)
         check(descriptor.streamLayout == StreamLayout(142469120L, 244875264L, 302376960L, mixture = true, tensorBytes = 3943032832L)) { "${descriptor.streamLayout}" }
         check(descriptor.kvBytes(2048, KvCacheMode.F16) == 256L shl 20) { "KV ${descriptor.kvBytes(2048, KvCacheMode.F16)}" }

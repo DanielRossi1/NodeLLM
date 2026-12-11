@@ -59,7 +59,8 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
         if (bytes !in 1..limits.fileBytes) throw AttachmentQuota("The file exceeds the ${limits.fileBytes shr 20} MiB limit.", AttachmentQuotaReason.FILE_SIZE)
         expireAbandoned(user)
         val existing = list(user)
-        if (existing.size >= limits.userFiles || existing.sumOf { it.bytes } + bytes > limits.userBytes)
+        val usedBytes = user(user).takeIf { it.isDirectory }?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+        if (existing.size >= limits.userFiles || usedBytes + bytes > limits.userBytes)
             throw AttachmentQuota("Attachment storage is full: delete old attachments.")
         val meta = AttachmentMeta(UUID.randomUUID().toString(), name, bytes, sha256 = sha256, createdAt = clock())
         save(user, meta); uploadStarted[meta.id] = ticks()

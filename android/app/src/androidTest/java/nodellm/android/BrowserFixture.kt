@@ -23,6 +23,7 @@ class BrowserFixture : AutoCloseable {
             w.onmessage=function(m){document.getElementById('ws').textContent='ws:'+m.data};
             try{new WebSocket('ws://127.0.0.1:$port/socket')}catch(e){document.getElementById('ws').textContent+=' page-ws:blocked'}</script>"""),
         "/next" to page("""<p>Second page</p><a href="/">Back home</a>""", "Next"),
+        "/sw" to page("""<div id="sw">sw:pending</div><script>try{navigator.serviceWorker.register('/sw.js').then(function(){document.getElementById('sw').textContent='sw:registered'}).catch(function(){document.getElementById('sw').textContent='sw:rejected'})}catch(e){document.getElementById('sw').textContent='sw:blocked'}</script>""", "SW"),
         "/slow" to "")
 
     private val acceptor = thread(isDaemon = true) {
@@ -39,11 +40,14 @@ class BrowserFixture : AutoCloseable {
         val (status, location, body) = when {
             path == "/redirect" -> Triple("302 Found", "/next", "")
             path == "/search" -> Triple("200 OK", null, page("<p>Results for ${java.net.URLDecoder.decode(target.substringAfter("q=", ""), "UTF-8").substringBefore('&')}</p>", "Results"))
+            path == "/sw.js" -> Triple("200 OK", null, """try{new WebSocket('ws://127.0.0.1:$port/socket')}catch(e){}""")
+            path == "/xhtml" -> Triple("200 OK", null, """<?xml version="1.0"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>XHTML fixture</title></head><body><p>xhtml-fixture</p><script>try{new WebSocket('ws://127.0.0.1:$port/socket')}catch(e){}</script></body></html>""")
             path in pages -> Triple("200 OK", null, pages.getValue(path))
             else -> Triple("404 Not Found", null, page("<p>missing</p>"))
         }
+        val type = when (path) { "/sw.js" -> "application/javascript; charset=utf-8"; "/xhtml" -> "application/xhtml+xml"; else -> "text/html; charset=utf-8" }
         val bytes = body.toByteArray()
-        val head = "HTTP/1.1 $status\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n" + (location?.let { l -> "Location: $l\r\n" } ?: "") + "\r\n"
+        val head = "HTTP/1.1 $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nConnection: close\r\n" + (location?.let { l -> "Location: $l\r\n" } ?: "") + "\r\n"
         it.getOutputStream().apply { write(head.toByteArray()); write(bytes); flush() }
     } }
 

@@ -58,5 +58,36 @@ data class StreamLayout(val fixedBytes: Long, val largestBlockBytes: Long, val n
         }
 
         private fun align(bytes: Long): Long = Math.multiplyExact(Math.floorDiv(Math.addExact(bytes, ALIGNMENT - 1), ALIGNMENT), ALIGNMENT)
+
+    }
+}
+
+private val STREAM_BLOCK = Regex("^blk\\.(\\d+)\\.")
+
+/** Streaming form of [StreamLayout.from]: aggregates each tensor as it is parsed, so a maximal table is never retained whole. */
+class StreamAccumulator {
+    private var fixed = 0L; private var nonExpert = 0L; private var raw = 0L; private var unknown = false; private var tensors = 0
+    private val blockTotals = HashMap<Int, Long>(); private var mixture = false
+
+    fun add(tensor: TensorSpan) {
+        tensors++
+        if (unknown) return
+        val bytes = tensor.bytes ?: run { unknown = true; return }
+        try {
+            raw = Math.addExact(raw, bytes)
+            val packed = Math.multiplyExact(Math.floorDiv(Math.addExact(bytes, 63), 64), 64)
+            val expert = tensor.name.endsWith("_exps.weight")
+            if (expert) mixture = true else nonExpert = Math.addExact(nonExpert, packed)
+            val block = STREAM_BLOCK.find(tensor.name)?.groupValues?.get(1)?.toIntOrNull()
+            if (block == null) fixed = Math.addExact(fixed, packed) else blockTotals[block] = Math.addExact(blockTotals[block] ?: 0L, packed)
+        } catch (overflow: ArithmeticException) { unknown = true }
+    }
+
+    fun finish(repeatsBlocks: Boolean): StreamLayout? {
+        if (unknown || tensors == 0 || blockTotals.isEmpty()) return null
+        return try {
+            if (repeatsBlocks) StreamLayout(blockTotals.values.fold(fixed) { acc, v -> Math.addExact(acc, v) }, 0L, nonExpert, false, raw, true)
+            else StreamLayout(fixed, blockTotals.values.maxOf { it }, nonExpert, mixture, raw)
+        } catch (overflow: ArithmeticException) { null }
     }
 }

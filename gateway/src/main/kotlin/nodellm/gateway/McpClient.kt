@@ -98,6 +98,7 @@ class McpClient(private val url: String, private val token: String?, private val
             setRequestProperty("MCP-Protocol-Version", protocol)
             sent?.let { setRequestProperty("Mcp-Session-Id", it) }; token?.let { setRequestProperty("Authorization", "Bearer $it") }
         }
+        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
         try {
             connection.outputStream.use { it.write(message.toString().toByteArray()) }
             val status = connection.responseCode
@@ -107,7 +108,7 @@ class McpClient(private val url: String, private val token: String?, private val
             check(status in 200..299) { if (status == 401 || status == 403) "The MCP server refused the credentials (HTTP $status)" else "MCP server answered HTTP $status" }
             val id = message.get("id").asInt
             return connection.inputStream.use { input ->
-                if ((connection.contentType ?: "").startsWith("text/event-stream")) reply(input, id) else reply(JsonParser.parseString(bounded(input).decodeToString()), id)
+                if ((connection.contentType ?: "").startsWith("text/event-stream")) reply(input, id, deadline) else reply(JsonParser.parseString(bounded(input, deadline).decodeToString()), id)
             }
         } finally { connection.disconnect() }
     }
@@ -119,13 +120,13 @@ class McpClient(private val url: String, private val token: String?, private val
         internal fun reply(element: JsonElement?, id: Int): JsonObject? = (if (element?.isJsonArray == true) element.asJsonArray.toList() else listOfNotNull(element))
             .filter { it.isJsonObject }.map { it.asJsonObject }.firstOrNull { it.get("id")?.takeIf { value -> !value.isJsonNull }?.asInt == id }
         /** Reads SSE events until the reply with [id]: a server may keep the stream open after answering. Bounded to [MAX_BYTES]. */
-        internal fun reply(input: java.io.InputStream, id: Int): JsonObject? {
+        internal fun reply(input: java.io.InputStream, id: Int, deadlineNanos: Long = Long.MAX_VALUE): JsonObject? {
             // The byte budget sits below the reader, so an endless line fails at 1 MiB instead of growing in memory.
             val limited = object : java.io.FilterInputStream(input) {
                 var left = MAX_BYTES.toLong()
                 override fun read(): Int = super.read().also { if (it >= 0) spend(1) }
                 override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) spend(it) }
-                fun spend(n: Int) { left -= n; check(left >= 0) { "MCP reply exceeds 1 MiB" } }
+                fun spend(n: Int) { left -= n; check(left >= 0) { "MCP reply exceeds 1 MiB" }; check(System.nanoTime() <= deadlineNanos) { "MCP reply timed out" } }
             }
             val reader = limited.bufferedReader(Charsets.UTF_8); val data = StringBuilder()
             while (true) {
@@ -137,9 +138,9 @@ class McpClient(private val url: String, private val token: String?, private val
             }
         }
         /** Whole body up to [MAX_BYTES]; InputStream.readNBytes needs API 33, the app supports API 26. */
-        internal fun bounded(input: java.io.InputStream): ByteArray {
+        internal fun bounded(input: java.io.InputStream, deadlineNanos: Long = Long.MAX_VALUE): ByteArray {
             val output = java.io.ByteArrayOutputStream(); val buffer = ByteArray(8192)
-            while (true) { val n = input.read(buffer); if (n < 0) return output.toByteArray(); check(output.size() + n <= MAX_BYTES) { "MCP reply exceeds 1 MiB" }; output.write(buffer, 0, n) }
+            while (true) { check(System.nanoTime() <= deadlineNanos) { "MCP reply timed out" }; val n = input.read(buffer); if (n < 0) return output.toByteArray(); check(output.size() + n <= MAX_BYTES) { "MCP reply exceeds 1 MiB" }; output.write(buffer, 0, n) }
         }
     }
 }

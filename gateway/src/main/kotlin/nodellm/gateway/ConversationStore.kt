@@ -10,6 +10,7 @@ import nodellm.core.QueueFull
 class ConversationStore internal constructor(private val root: File?, private val files: ConversationFiles) {
     constructor(root: File? = null) : this(root, ConversationFiles())
     private val memory = mutableMapOf<Pair<String, String>, JsonObject>()
+    private val cache = mutableMapOf<Pair<String, String>, JsonObject>()
     private val gson = Gson()
     private fun directory(user: String) = root?.resolve(MessageDigest.getInstance("SHA-256").digest(user.toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) })
@@ -19,13 +20,13 @@ class ConversationStore internal constructor(private val root: File?, private va
         return gson.toJson(data).toByteArray().also { check(it.size <= SnapshotBound.CAP_BYTES) { "Conversation journal exceeds 512 KiB" } }
     }
     /** Deletes every retained conversation run of one user. */
-    @Synchronized fun purge(user: String) { directory(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.keys.removeAll { it.first == user } }
+    @Synchronized fun purge(user: String) { directory(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.keys.removeAll { it.first == user }; cache.keys.removeAll { it.first == user } }
     /** Removes the given runs of one user; an interrupted removal is completed by the next read of the journal. */
     @Synchronized fun purgeRuns(user: String, ids: Set<String>) {
         if (ids.isEmpty()) return
         val dir = directory(user)
-        if (dir == null) { ids.forEach { memory.remove(user to it) }; return }
-        if (dir.isDirectory) ConversationManifest(dir, files).purge(ids)
+        if (dir == null) { ids.forEach { memory.remove(user to it); cache.remove(user to it) }; return }
+        if (dir.isDirectory) { ConversationManifest(dir, files).purge(ids); ids.forEach { cache.remove(user to it) } }
     }
     /** Every retained run of every owner, as stored. A journal that cannot be read is skipped, so nothing is removed from it. */
     @Synchronized fun retainedRecords(): List<JsonObject> {
@@ -44,6 +45,7 @@ class ConversationStore internal constructor(private val root: File?, private va
         }
         check(dir.isDirectory && id in ConversationManifest(dir, files).load().ids) { "Conversation is not retained" }
         files.write(dir.resolve("$id.json"), bytes)
+        cache[user to id] = JsonInput.objectFrom(bytes, 524_288)
     }
     /** Persist before dispatch; keep every previous snapshot until the manifest commits the replacement. */
     @Synchronized fun admit(user: String, id: String, data: Map<String, Any?>, activeIds: Set<String>) {
@@ -78,6 +80,7 @@ class ConversationStore internal constructor(private val root: File?, private va
         }
         // A committed admission remains successful. Failed housekeeping stays bounded and blocks the next admission.
         try { manifest!!.recover(manifest.load()) } catch (_: Exception) { /* Manifest retains deferred cleanup. */ }
+        cache[user to id] = JsonInput.objectFrom(bytes, 524_288); oldest?.let { cache.remove(user to it) }
     }
     @Synchronized fun read(user: String, id: String): JsonObject? {
         ConversationManifest.canonical(id)
@@ -86,11 +89,12 @@ class ConversationStore internal constructor(private val root: File?, private va
         return snapshot(user, id, dir)
     }
     private fun snapshot(user: String, id: String, dir: File?): JsonObject? {
-        val value = if (dir == null) memory[user to id]?.deepCopy() else {
+        val raw = (if (dir == null) memory[user to id] else cache[user to id] ?: run {
             val file = dir.resolve("$id.json")
             check(file.isFile && file.length() <= 524_288) { "Conversation journal is missing or too large" }
-            JsonInput.objectFrom(file.readBytes(), 524_288)
-        } ?: return null
+            JsonInput.objectFrom(file.readBytes(), 524_288).also { cache[user to id] = it }
+        }) ?: return null
+        val value = raw.deepCopy()
         require(value.get("id").asString == id) { "Conversation journal ID mismatch" }
         if (value.get("state").asString !in ConversationRun.terminalStates) {
             value.addProperty("state", "INTERRUPTED")
