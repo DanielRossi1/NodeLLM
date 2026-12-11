@@ -69,6 +69,8 @@ fun main() {
         check(savedLevels == mapOf(Endpoints.CHAT_COMPLETIONS to PriorityLevel.HIGH))
         check(native("PUT", "/api/admin/priorities/unknown", """{"level":"HIGH"}""").status == 400)
         check(native("PUT", "/api/admin/tool-policy/code.run", """{"decision":"ALLOW"}""").status == 200)
+        check(native("PUT", "/api/admin/tool-policy/knowledge.search", """{"decision":"DENY"}""").status == 200) { "knowledge.search is manageable" }
+        check(native("PUT", "/api/admin/tool-policy/project.list_files", """{"decision":"DENY"}""").status == 200) { "project.list_files is manageable" }
         check(native("PUT", "/api/admin/tool-policy/shell.exec", """{"decision":"ALLOW"}""").status == 400)
         check(native("PUT", "/api/admin/engine", """{"contextSize":4096,"threads":4}""").status == 200)
         check(native("PUT", "/api/admin/engine", """{"contextSize":99999,"threads":4}""").status == 400)

@@ -64,9 +64,14 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
         runCatching { tools(server.id) }.getOrDefault(emptyList()).filter { it.name !in server.disabledTools }.map { server to it }
     }
     fun call(serverName: String, tool: String, arguments: com.google.gson.JsonObject): Pair<String, Boolean> {
+        val generation = synchronized(this) { cacheGeneration }
         val server = list().find { it.name == serverName && it.enabled } ?: throw IllegalArgumentException("MCP server unavailable: $serverName")
         require(tool !in server.disabledTools && tools(server.id).any { it.name == tool }) { "Tool $tool is not available on $serverName" }
-        return client(server.url, if (server.hasToken) vault.read("mcp-${server.id}") else null).use { it.call(tool, arguments) }
+        // A disable/remove during the discovery fetch must win over this in-flight call.
+        val current = synchronized(this) { cacheGeneration }
+        val now = list().find { it.name == serverName && it.enabled } ?: throw IllegalArgumentException("MCP server unavailable: $serverName")
+        require(current == generation && tool !in now.disabledTools) { "MCP server changed: $serverName" }
+        return client(now.url, if (now.hasToken) vault.read("mcp-${now.id}") else null).use { it.call(tool, arguments) }
     }
     private fun write(servers: List<Server>) {
         val target = file ?: run { memory = servers; return }

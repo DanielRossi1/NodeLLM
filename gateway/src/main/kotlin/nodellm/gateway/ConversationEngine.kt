@@ -26,12 +26,13 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
     /** A tool that works only on a verified Work project: it is refused, or dropped by [ProjectDetachment], without one. */
     fun needsProject(name: String): Boolean = name in ProjectWriteTool.names || "project" in tools.bound(name)
     fun available(identity: Identity): Set<String> = tools.definitions(identity).filter { it["available"] == true }.map { it["id"] as String }.toSet()
+    fun toolAllowed(identity: Identity, name: String): Boolean = tools.decision(identity, name) == Decision.ALLOW
+    fun decision(identity: Identity, name: String): Decision = tools.decision(identity, name)
     /** The master policy allows skills.create without a prompt (ALLOW): it is then offered in every default chat. */
     fun skillSaveEnabled(identity: Identity): Boolean = DefaultChatTools.skillSaveEnabled(tools.definitions(identity))
     init { require(timeoutMillis in 1..3_600_000 && maximumSteps in 1..ConversationGuards.MAXIMUM_STEPS) }
     internal fun eligible(identity: Identity) = authorized(identity) && identity.scopes.containsAll(setOf("inference:submit", "jobs:read", "jobs:cancel"))
-    fun submit(identity: Identity, request: GenerationRequest, names: List<String>, retained: Boolean = true, project: String? = null,
-               chat: String? = null, steps: Int? = null, calls: Int? = null, typedUrls: Set<String> = emptySet(), previous: String? = null, selectedSkills: Set<String>? = null): Map<String, Any?> = synchronized(lock) {
+    fun submit(identity: Identity, request: GenerationRequest, names: List<String>, retained: Boolean = true, project: String? = null, chat: String? = null, steps: Int? = null, calls: Int? = null, typedUrls: Set<String> = emptySet(), previous: String? = null, selectedSkills: Set<String>? = null): Map<String, Any?> = synchronized(lock) {
         check(!closed)
         require(names.any { needsProject(it) } == (project != null)) { "Project file tools need exactly one owned Work project" }
         val bindings = listOfNotNull(project?.let { "project" }, chat?.let { "chat" }).toSet()
@@ -41,14 +42,13 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
         val schemas = ModelToolCatalog.select(tools, identity, names, project != null)
         val master = identity.role == Role.MASTER // Clients can never fill the phone's slots.
         if ((!master && runs.values.count { outstanding(it) && it.identity.role != Role.MASTER } >= 16) ||
-            runs.values.count { outstanding(it) && it.identity.userId == identity.userId } >= 4)
+            (!master && runs.values.count { outstanding(it) && it.identity.userId == identity.userId } >= 4))
             throw QueueFull("Active conversation limit reached")
         // A run whose terminal state is not on disk stays in memory: evicting it would let the disk show an older state.
         while (runs.size >= 64) runs.remove((runs.entries.firstOrNull { !outstanding(it.value) && it.value.persistenceError == null } ?: throw QueueFull("Conversation journal is full")).key)
         val stepLimit = (steps ?: maximumSteps).coerceIn(1, ConversationGuards.MAXIMUM_STEPS)
         val run = ConversationRun(identity, request.copy(model = model?.id ?: request.model), schemas, stepLimit, timeoutMillis, retained, project, chat,
-            (calls ?: ConversationGuards.DEFAULT_CALLS).coerceIn(1, ConversationGuards.MAXIMUM_CALLS), model?.toolProtocol ?: ToolProtocols.MINICPM_XML, typedUrls,
-            ConversationBudget.runTokens(request.parameters.maximumTokens, stepLimit, project != null), previous?.let { facts(identity, it) } ?: RunFacts.EMPTY, selectedSkills)
+            (calls ?: ConversationGuards.DEFAULT_CALLS).coerceIn(1, ConversationGuards.MAXIMUM_CALLS), model?.toolProtocol ?: ToolProtocols.MINICPM_XML, typedUrls, ConversationBudget.runTokens(request.parameters.maximumTokens, stepLimit, project != null), previous?.let { facts(identity, it) } ?: RunFacts.EMPTY, selectedSkills)
         run.reasoningPrefilled = ReasoningStart.prefilled(jobs.models, run.request)
         run.event("admitted")
         if (retained) store.admit(identity.userId, run.id, run.view(), runs.values.filter(::outstanding).map { it.id }.toSet())

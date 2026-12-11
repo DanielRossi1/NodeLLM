@@ -68,6 +68,20 @@ fun main() {
     raceServers.tools(raceServer.id)
     check(raceListings == fetched + 1) { "stale discovery did not resurrect the cache" }
 
+    // A tool disabled while a call's discovery fetch is in flight must not execute remotely.
+    val disableEntered = java.util.concurrent.CountDownLatch(1); val disableRelease = java.util.concurrent.CountDownLatch(1); var remoteCalls = 0
+    val blockingCall = object : McpConnection {
+        override fun tools(): List<McpClient.Tool> { disableEntered.countDown(); disableRelease.await(5, java.util.concurrent.TimeUnit.SECONDS); return listOf(McpClient.Tool("t", "d", null)) }
+        override fun call(name: String, arguments: JsonObject): Pair<String, Boolean> { remoteCalls++; return "ok" to false }
+    }
+    val disableServers = McpServers(null, raceVault, { 0L }) { _, _ -> blockingCall }
+    val disableServer = disableServers.add("disable-race", "https://mcp.example/mcp", null)
+    val callThread = Thread { runCatching { disableServers.call("disable-race", "t", JsonObject()) } }.apply { start() }
+    check(disableEntered.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "call discovery in flight" }
+    disableServers.update(disableServer.id, null, setOf("t"), null)
+    disableRelease.countDown(); callThread.join(5_000); check(!callThread.isAlive)
+    check(remoteCalls == 0) { "call disabled during discovery does not execute" }
+
     // File-backed registry: a failed commit on removal keeps both the server and its token.
     val dir = java.nio.file.Files.createTempDirectory("mcp-registry").toFile()
     try {

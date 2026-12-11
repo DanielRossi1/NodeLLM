@@ -20,7 +20,8 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
                 KvPrecisionNote.forRun(loaded?.kvCache, parameters.tools.isNotEmpty())?.takeIf { run.progress.kvNote == null }?.let { note ->
                     update { progress.kvNote = note; event("kv_precision", mapOf("note" to note)) } }
                 requireRun(run.request.parameters.rollingContext || run.transcript.size <= 64 && run.transcript.sumOf { it.content.length } <= 64_000) { "Context is too long: open a new chat." }
-                val job = jobs.submit(run.identity, run.request.copy(messages = run.transcript.toList(), parameters = parameters))
+                // A momentarily full queue is transient (other runs/jobs finish): wait for a place instead of failing the whole run.
+                val job = submitTurn(run, parameters)
                 currentJob = job.id
                 update { activeJob = job.id; progress.forcedTools = null; state = "GENERATING"; steps++; event("generation_start", mapOf("jobId" to job.id, "step" to steps)) }
                 checkActive()
@@ -131,5 +132,16 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
             step.currentTool?.let { tools.cancel(run.identity, it) }
         }
     }
+    private fun submitTurn(run: ConversationRun, parameters: nodellm.core.GenerationParameters): Job {
+        while (true) {
+            checkActive()
+            try { return jobs.submit(run.identity, run.request.copy(messages = run.transcript.toList(), parameters = parameters)) }
+            catch (error: QueueFull) {
+                requireRun(System.nanoTime() < run.deadline) { "Conversation time limit exceeded." }
+                Thread.sleep(100)
+            }
+        }
+    }
+
     private fun checkActive() { requireRun(active()) { "Conversation cancelled or expired, or credential revoked." } }
 }

@@ -44,7 +44,9 @@ class ToolPolicy(initialRules: Map<String, Decision> = emptyMap(),
 
     @Synchronized
     fun decide(request: ToolRequest, approval: Approval? = null, now: Long): Decision {
-        if (!Access.mayAccess(request.identity, request.resourceOwner, "tool:${request.tool}"))
+        // Ownership only: per-tool scopes are not issued to keys, so a scope test here would be tautological
+        // (callers construct requests with eligible identities; the broker checks eligibility separately).
+        if (request.identity.userId != request.resourceOwner)
             return Decision.DENY
         // Shared credentials (such as MCP tokens) belong to the master: no other identity reaches these tools, whatever the rule.
         if (request.tool in masterOnly && request.identity.role != Role.MASTER) return Decision.DENY

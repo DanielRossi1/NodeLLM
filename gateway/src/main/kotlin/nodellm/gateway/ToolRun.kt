@@ -27,7 +27,7 @@ internal class ToolRun(val identity: Identity, val tool: String, val arguments: 
         val canonical = CallKey.of(tool, arguments)
         val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray()).joinToString("") { "%02x".format(it) }
         // Existing inference scopes make callers eligible; master policy still decides every execution.
-        request = ToolRequest(identity.copy(scopes = identity.scopes + "tool:$tool"), id, tool, digest, identity.userId)
+        request = ToolRequest(identity, id, tool, digest, identity.userId)
     }
     fun view(): Map<String, Any?> = mapOf("id" to id, "userId" to identity.userId, "clientId" to identity.clientId,
         "tool" to tool, "arguments" to arguments, "bound" to bound.sorted(), "questionChoices" to if(tool==UserQuestion.NAME)UserQuestion.choices(arguments) else null, "createdAt" to createdAt, "state" to state, "result" to result, "error" to error)

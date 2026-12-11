@@ -23,10 +23,10 @@ enum class PriorityLevel(val weight: Int) {
 data class QueueLimits(
     val maximumQueued: Int = 32,
     val maximumOutstandingPerUser: Int = 4,
-    val agingMillis: Long = 10_000,
+    val agingMillis: Long = 5_000,
     val retainedJobs: Int = 128,
     val maximumMasterQueued: Int = 8,
-    val maximumAgingBonus: Int = 50
+    val maximumAgingBonus: Int = 100
 ) {
     init {
         require(maximumQueued > 0 && maximumOutstandingPerUser > 0 && maximumMasterQueued > 0)

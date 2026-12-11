@@ -40,6 +40,9 @@ fun main() {
         check(gateway.nativeDispatch(master, "GET", "/api/session", null).body.contains("MASTER"))
         check(runCatching { gateway.nativeDispatch(keys.authenticate(key.secret)!!, "GET", "/api/status", null) }.isFailure)
         check(runCatching { engine.adminJobs(keys.authenticate(key.secret)!!, Channel.HTTP) }.isFailure)
+        val restricted = Identity("first", "restricted", Role.USER, setOf("jobs:read"))
+        check(WorkspaceRoutes(storage).handle(restricted, "GET", "/api/profile", null, ByteArray(0))?.status == 403) { "workspace data requires inference:submit" }
+        check(KnowledgeRoutes(null).handle(restricted, "GET", "/api/knowledge", ByteArray(0))?.status == 403) { "knowledge requires inference:submit" }
     }
     val request = GenerationRequest.parse("""{"prompt":"hello"}""".toByteArray())
     // New keys get their own random userId: the profile belongs to that identity, not to the display name.

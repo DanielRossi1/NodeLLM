@@ -45,7 +45,7 @@ fun main() {
     fun hashes()=root.walkTopDown().filter { it.isFile }.associate { it.relativeTo(root).path to it.readBytes().contentHashCode() }
     val before=hashes();matches("CAFFE");matches("Nothing");check(hashes()==before)
     check(runCatching { search.search(user,"unique late",false,cursor) }.exceptionOrNull() is ChatSearchChanged)
-    val routes=WorkspaceRoutes(storage);val owner=Identity(user,"key",Role.USER,emptySet())
+    val routes=WorkspaceRoutes(storage);val owner=Identity(user,"key",Role.USER,setOf("inference:submit","jobs:read","jobs:cancel"))
     fun request(body:String,actor:Identity=owner,method:String="POST",type:String?="application/json")=
         routes.handle(actor,method,"/api/chats/search",type,body.toByteArray())!!
     check(request("""{"query":"caffe","archived":false}""").status==200)

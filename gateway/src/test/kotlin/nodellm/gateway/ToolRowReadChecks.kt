@@ -20,7 +20,7 @@ fun main() {
             "timings":{"prefillMs":23041,"decodeMs":6730,"promptTokens":1376,"completionTokens":65,"prefixSource":0}}"""))
     // Small chats are saved whole (legacy record) and have no paged manifest: /rows used to answer 400 "Invalid personal data" for them.
     val legacy = workspace.saveChat("u", null, JsonObject().apply { addProperty("title", "Legacy"); add("messages", com.google.gson.JsonArray().apply { rows.forEach { add(it) } }) })
-    val routes = WorkspaceRoutes(workspace); val owner = Identity("u", "test", Role.USER, emptySet())
+    val routes = WorkspaceRoutes(workspace); val owner = Identity("u", "test", Role.USER, setOf("inference:submit", "jobs:read", "jobs:cancel"))
     fun call(method: String, path: String, body: String = "") = routes.handle(owner, method, path, "application/json", body.toByteArray())!!
     fun types(reply: Reply) = JsonParser.parseString(reply.body).asJsonObject.getAsJsonArray("messages").map { it.asJsonObject.get("type").asString }
     val id = legacy.get("id").asString

@@ -32,7 +32,7 @@ fun main() {
     val restored=UserWorkspace(root.resolve("chats"),attachments)
     check(restored.chat("u",id)!!.get("contextEdited").asBoolean)
     restored.delete("u",branch);check(attachments.get("u",file.id)==null)
-    val owner=Identity("u","test",Role.USER,emptySet());val routes=WorkspaceRoutes(restored)
+    val owner=Identity("u","test",Role.USER,setOf("inference:submit","jobs:read","jobs:cancel"));val routes=WorkspaceRoutes(restored)
     fun request(user: Identity,path: String,body: String)=routes.handle(user,"POST",path,"application/json",body.toByteArray())!!
     val version=removed.get("version").asLong
     check(request(owner.copy(userId="v"),"/api/chats/$id/remove","""{"expectedVersion":$version,"index":0}""").status==404)

@@ -32,9 +32,9 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
         val request = ToolRun(identity, tool.id, emptyMap(), clock()).request
         val decision = if (eligibility) policy.decide(request, now = clock()) else Decision.DENY
         mapOf("id" to tool.id, "label" to tool.label, "ready" to tool.ready, "policy" to decision.name,
-            "available" to (tool.ready && decision != Decision.DENY),
-            "reason" to if (!tool.ready) tool.reason else if (decision == Decision.DENY) "Denied by master" else if (decision == Decision.ASK) "Requires approval on the phone" else "Available")
+            "available" to (tool.ready && decision != Decision.DENY), "reason" to if (!tool.ready) tool.reason else if (decision == Decision.DENY) "Denied by master" else if (decision == Decision.ASK) "Requires approval on the phone" else "Available")
     }
+    fun decision(identity: Identity, name: String): Decision = if (eligible(identity)) policy.decide(ToolRun(identity, name, emptyMap(), clock()).request, now = clock()) else Decision.DENY
     fun submit(identity: Identity, tool: String, arguments: Map<String, String>, mode: String = "policy",
                trusted: Set<String> = emptySet(), selectedSkills: Set<String>? = null): Map<String, Any?> = synchronized(lock) {
         check(!closed)

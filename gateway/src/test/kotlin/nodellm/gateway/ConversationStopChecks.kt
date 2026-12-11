@@ -1,6 +1,8 @@
 package nodellm.gateway
 
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import nodellm.core.*
 
@@ -62,10 +64,57 @@ private fun purgedUserRunsLeaveMemory() {
     }
 }
 
+/** The master is outside the client run caps: five outstanding master runs are admitted. */
+private fun masterRunsAreNotCappedPerUser() {
+    ConversationFixture().use { fixture ->
+        val gate = CountDownLatch(1)
+        fixture.answer = { _, _ -> check(gate.await(10, TimeUnit.SECONDS)); "42" }
+        try {
+            val ids = (1..5).map { fixture.submit(fixture.master, tools = emptyList()) }
+            gate.countDown()
+            ids.forEach { id -> check(fixture.terminal(id, fixture.master).get("state").asString == "COMPLETED") { "master run $id completes" } }
+        } finally { gate.countDown() }
+    }
+}
+
+/** A turn that meets a full queue waits for a place instead of failing the whole run. */
+private fun queueFullTurnWaitsInsteadOfFailing() {
+    ConversationFixture().use { fixture ->
+        val gate = CountDownLatch(1)
+        fixture.answer = { _, _ -> check(gate.await(10, TimeUnit.SECONDS)); "42" }
+        try {
+            val plain = GenerationRequest(listOf(ChatMessage("user", "hi")), "fixture", GenerationParameters(16))
+            repeat(4) { fixture.jobs.submit(fixture.first, plain) }
+            val runId = fixture.submit(tools = emptyList())
+            Thread.sleep(400)
+            val during = fixture.result(runId)
+            check(during?.get("state")?.asString !in ConversationRun.terminalStates) { "run waits for a queue place instead of failing: $during" }
+            gate.countDown()
+            check(fixture.terminal(runId).get("state").asString == "COMPLETED") { "run completes once a place frees" }
+        } finally { gate.countDown() }
+    }
+}
+
+/** Preloads may rely on skills.read only under ALLOW: ASK needs approval per call. */
+private fun skillPreloadRequiresAllow() {
+    ConversationFixture(skillDecision = Decision.ASK).use { fixture ->
+        check(!fixture.conversations.toolAllowed(fixture.first, BuiltinSkills.NAME)) { "ASK must not preload" }
+    }
+    ConversationFixture(skillDecision = Decision.DENY).use { fixture ->
+        check(fixture.conversations.decision(fixture.first, BuiltinSkills.NAME) == Decision.DENY) { "DENY reported for the index gate" }
+    }
+    ConversationFixture().use { fixture ->
+        check(fixture.conversations.toolAllowed(fixture.first, BuiltinSkills.NAME)) { "ALLOW may preload" }
+    }
+}
+
 fun conversationStopChecks() {
     closeSurvivesRefusedStopWrite()
     unsavedResultsAreNotEvicted()
     purgedUserRunsLeaveMemory()
+    masterRunsAreNotCappedPerUser()
+    queueFullTurnWaitsInsteadOfFailing()
+    skillPreloadRequiresAllow()
     println("ConversationStopChecks passed")
 }
 

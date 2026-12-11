@@ -87,12 +87,11 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
 
     private fun generate(job: Job, data: JobWork) {
         var success = false
-        var generationStarted = false
         try {
             check(authorized(data.identity) && scheduler.live(job.id)) { "Request is no longer active" }
             synchronized(lock) { data.started = true; data.waitingForModel = false }
             val model = data.request.model ?: models.first().id
-            data.measurement.start(model, job.endpoint == Endpoints.CHAT_COMPLETIONS); generationStarted = true
+            data.measurement.start(model, job.endpoint == Endpoints.CHAT_COMPLETIONS)
             // The KV prefix may be kept only for this same user's next request (tool-loop steps reuse it).
             val outcome = checkNotNull(backend) { "Inference backend unavailable" }.generateInLane(job.master, model, data.request.messages, data.request.parameters.copy(cacheOwner = PromptCacheOwner.of(data.identity)),
                 { closed.get() || !authorized(data.identity) || !scheduler.live(job.id) }) { text ->
@@ -115,7 +114,8 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
             synchronized(lock) {
                 if (!data.interrupted()) data.error = if (error is Exception) "Inference interrupted or failed. Check the model and context."
                     else "Inference failed unexpectedly. Check the model and free RAM."
-                if (!generationStarted) data.outcome = GenerationOutcome(FinishReason.CANCELLED,0,0)
+                // A backend failure leaves no outcome counters: settle as no tokens spent instead of billing the full reservation.
+                if (data.outcome == null) data.outcome = GenerationOutcome(FinishReason.CANCELLED,0,0)
             }
             if (error.endsWorker()) throw error
         } finally {

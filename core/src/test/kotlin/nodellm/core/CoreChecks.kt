@@ -58,6 +58,7 @@ fun main() {
     rejects { tools.configure(master, Channel.HTTP, "web.search", Decision.ALLOW) }
     tools.configure(master, Channel.NATIVE, "web.search", Decision.ASK)
     check(tools.decide(request, now = 0) == Decision.ASK)
+    check(tools.decide(request.copy(identity = user("a").copy(scopes = setOf("inference:submit"))), now = 0) == Decision.ASK) { "no per-tool scope is minted or required" }
     val approval = tools.approve(request, 0, 100)
     check(tools.decide(request, approval, 50) == Decision.ALLOW)
     check(tools.decide(request, approval, 100) == Decision.ASK)

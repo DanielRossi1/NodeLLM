@@ -2,6 +2,7 @@ package nodellm.gateway
 
 import nodellm.core.Identity
 import nodellm.core.ModelTool
+import nodellm.core.Role
 
 /** search_knowledge_base: best passages of the requester's own document library; read-only, results are data. */
 class KnowledgeSearchTool(private val library: KnowledgeBase) : NodeTool {
@@ -42,6 +43,7 @@ class KnowledgeSearchTool(private val library: KnowledgeBase) : NodeTool {
 internal class KnowledgeRoutes(private val library: KnowledgeBase?) {
     fun handle(identity: Identity, method: String, path: String, body: ByteArray): Reply? {
         if (path != "/api/knowledge" && !path.startsWith("/api/knowledge/")) return null
+        if (identity.role == Role.USER && "inference:submit" !in identity.scopes) return Reply.error(403, "SCOPE_REQUIRED", "The key cannot use the document library.")
         val store = library ?: return Reply.error(503, "KNOWLEDGE_UNAVAILABLE", "The document library is unavailable on this node.")
         return try {
             when {

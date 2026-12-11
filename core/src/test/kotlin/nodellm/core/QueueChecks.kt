@@ -44,6 +44,15 @@ fun main() {
     levelsQueue.finish(low.id, true)
     check(levelsQueue.next()?.id == normal.id)
 
+    // Default aging: a LOW job waiting 550 s reaches the bonus cap and overtakes a fresh HIGH+HIGH arrival before any deadline.
+    val defaults = PriorityScheduler(QueuePolicy(clientLevel = { if (it == "batch") PriorityLevel.LOW else PriorityLevel.HIGH }), QueueLimits()) { time }
+    time = 0
+    val agedLow = defaults.submit(client("batch"), Endpoints.CHAT)
+    time = 550_000
+    val freshHigh = defaults.submit(client("vip2"), Endpoints.CHAT)
+    check(defaults.next()?.id == agedLow.id) { "aged low overtakes fresh high with default limits" }
+    defaults.finish(agedLow.id, true)
+
     check(PriorityLevel.legacyClient(0) == PriorityLevel.NORMAL && PriorityLevel.legacyClient(5) == PriorityLevel.LOW)
     check(PriorityLevel.legacyClient(30) == PriorityLevel.HIGH && PriorityLevel.legacyClient(75) == PriorityLevel.HIGH)
     check(PriorityLevel.legacyEndpoint(50) == PriorityLevel.NORMAL && PriorityLevel.legacyEndpoint(0) == PriorityLevel.LOW)

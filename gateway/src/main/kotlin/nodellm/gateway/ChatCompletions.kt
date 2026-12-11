@@ -48,7 +48,8 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
         if (request.stream && !allowStreaming)
             return Reply.error(400, "STREAM_REQUIRES_HTTP", "Use HTTPS for streaming; the local bridge uses jobs.")
         if (engine.models.isEmpty() && !engine.queuesWithoutModel) return Reply.error(503, "MODEL_NOT_LOADED", "No model loaded.")
-        if (!connections.tryAcquire()) return Reply.error(429, "COMPLETION_CONNECTION_LIMIT", "Too many simultaneous responses. Try again later.")
+        val master = identity.role == Role.MASTER
+        if (!master && !connections.tryAcquire()) return Reply.error(429, "COMPLETION_CONNECTION_LIMIT", "Too many simultaneous responses. Try again later.")
         var ownedJob: Job? = null
         var session: CompletionSession? = null
         var handedOff = false
@@ -61,7 +62,7 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
                 catch (_: IllegalArgumentException) { return Reply.error(400, "MODEL_UNAVAILABLE", MODEL_UNAVAILABLE) }
                 catch (_: IllegalStateException) { return Reply.error(503, "ENGINE_UNAVAILABLE", "Engine unavailable.") }
             ownedJob = job
-            val current = CompletionSession(engine, identity, job.id, request.generation.model!!, timeoutMillis, connections::release, request.stops,
+            val current = CompletionSession(engine, identity, job.id, request.generation.model!!, timeoutMillis, if (master) ({}) else connections::release, request.stops,
                 reasoningPrefix(personalized))
             session = current
             if (request.stream) {
@@ -87,7 +88,7 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
             if (!handedOff) {
                 val current = session
                 if (current != null) current.close()
-                else try { ownedJob?.let { engine.cancel(identity, it.id) } } finally { connections.release() }
+                else try { ownedJob?.let { engine.cancel(identity, it.id) } } finally { if (!master) connections.release() }
             }
         }
     }

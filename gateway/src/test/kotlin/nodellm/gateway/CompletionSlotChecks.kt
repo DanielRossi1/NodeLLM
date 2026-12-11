@@ -87,13 +87,38 @@ private fun streamOwnership() {
     println("Stream ownership retained until end of stream; a later close releases nothing twice")
 }
 
+private fun masterReservation() {
+    ConversationFixture().use { fixture ->
+        val gate = CountDownLatch(1)
+        fixture.answer = { _, _ -> check(gate.await(5, TimeUnit.SECONDS)); "42" }
+        val router = ChatCompletions(fixture.jobs, maximumConnections = 1)
+        val body = """{"model":"fixture","messages":[{"role":"user","content":"hi"}],"stream":true,"max_tokens":64}""".toByteArray()
+        try {
+            val client = invoke(router, fixture, body)
+            check(client.status == 200 && client.stream != null) { "client took the only slot" }
+            val masterReply = router.handle("POST", fixture.master, "application/json", body, true, ChatCompletions.Chat)
+            check(masterReply.status == 200) { "master is not refused by client completion connections: ${masterReply.status}" }
+            gate.countDown()
+            drainLikeServer(client.stream!!)
+            drainLikeServer(masterReply.stream!!)
+            val next = invoke(router, fixture, body)
+            check(next.status == 200 && invoke(router, fixture, body).status == 429) { "master stream released no extra permit" }
+            drainLikeServer(next.stream!!)
+            next.stream!!.close()
+            check(invoke(router, fixture, body).status == 200) { "client slot is back after all streams end" }
+        } finally { gate.countDown() }
+    }
+    println("Master completion bypasses the client connection slot without stealing its permit")
+}
+
 fun main(args: Array<String>) {
     when (val mode = args.singleOrNull()) {
         "admission-io" -> admission(false)
         "admission-json" -> admission(true)
         "chat", "messages", "responses" -> formatter(mode)
         "ownership" -> streamOwnership()
-        else -> { admission(false); admission(true); listOf("chat", "messages", "responses").forEach(::formatter); streamOwnership() }
+        "master" -> masterReservation()
+        else -> { admission(false); admission(true); listOf("chat", "messages", "responses").forEach(::formatter); streamOwnership(); masterReservation() }
     }
     println("Completion slot checks passed: same-router recovery, owned setup cancellation and stream end released once")
 }

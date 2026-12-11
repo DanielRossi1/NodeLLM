@@ -2,6 +2,7 @@ package nodellm.gateway
 
 import com.google.gson.JsonObject
 import nodellm.core.Identity
+import nodellm.core.Role
 
 class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (Identity, Set<String>?) -> String = { _, _ -> "" },
                       private val defaults: () -> nodellm.core.SamplingSettings? = { null },
@@ -9,6 +10,7 @@ class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (I
                       private val tokenLimit: (Identity) -> Int = { 2048 }) {
     fun handle(identity: Identity, method: String, path: String, type: String?, body: ByteArray): Reply? {
         if (!path.startsWith("/api/history/") && path != "/api/projects" && !path.startsWith("/api/projects/") && path != "/api/profile" && path != "/api/chats" && !path.startsWith("/api/chats/")) return null
+        if (identity.role == Role.USER && "inference:submit" !in identity.scopes) return Reply.error(403, "SCOPE_REQUIRED", "The key cannot use workspace data.")
         return try {
             if (body.size > 65_536) return Reply.error(413, "BODY_TOO_LARGE", "The conversation exceeds 64 KiB: create a new chat.")
             if (method in setOf("PATCH", "POST", "PUT") && type?.substringBefore(';') != "application/json")

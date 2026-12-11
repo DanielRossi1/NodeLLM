@@ -31,7 +31,7 @@ fun main() {
     val restored=UserWorkspace(root);check(restored.chat(user,id)!!.get("title").asString=="Shared family title")
     restored.updateProfile(user,JsonInput.objectFrom("""{"historyEnabled":false}""".toByteArray()))
     restored.renameFamily(user,childId,2,"Archived metadata")
-    val owner=Identity(user,"fixture",Role.USER,emptySet());val routes=WorkspaceRoutes(restored)
+    val owner=Identity(user,"fixture",Role.USER,setOf("inference:submit","jobs:read","jobs:cancel"));val routes=WorkspaceRoutes(restored)
     fun rename(actor: Identity,body: String)=routes.handle(actor,"POST","/api/chats/$childId/title","application/json",body.toByteArray())!!
     check(rename(owner.copy(userId="v"),"""{"title":"Wrong","expectedTitleVersion":3}""").status==404)
     check(rename(owner,"""{"title":"Conflict","expectedTitleVersion":1}""").status==409)

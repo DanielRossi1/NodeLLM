@@ -61,13 +61,14 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
                     if (chat != null && requestedSkills != null) selected?.let { skills?.remember(identity, chat, it) }
                     val names = ModelToolCatalog.forConversation(((research ?: requested) + automatic(requested, beyond, library?.isNotEmpty() == true, saveSkill)
                         .filter { it in available } + workTools(project, available)).distinct().filter { it != KnowledgeSearchTool.NAME || library != null }, generation.messages)
-                    val personalized = personal.personalize(identity, generation, selected).let { request ->
+                    val indexSelected = if (engine.decision(identity, BuiltinSkills.NAME) == Decision.DENY) emptySet() else selected
+                    val personalized = personal.personalize(identity, generation, indexSelected).let { request ->
                         if (live == null) request else live.let { (id, files) -> val canWrite = ProjectWriteTool.NAME in names
                             request.copy(parameters = ProjectWriteTool.withContext(request.parameters, files, canWrite, ProjectMemory.context(files.map { it.path }, canWrite) { personal.projectText(identity, id, it) })) } }
                         .let { request -> if (research == null) request else request.copy(parameters = DeepResearch.withContext(request.parameters)) }
                         .let { request -> if (KnowledgeSearchTool.NAME !in names) request else request.copy(parameters =
                             KnowledgeSearchTool.withContext(request.parameters, library!!.map { it.name })) }
-                        .let { request -> skills?.preload(identity, request, if (BuiltinSkills.NAME in available) selected else emptySet()) ?: request }
+                        .let { request -> skills?.preload(identity, request, if (BuiltinSkills.NAME in available && engine.toolAllowed(identity, BuiltinSkills.NAME)) selected else emptySet()) ?: request }
                     // Work runs get the full step and call budget so a fix-run-fix cycle fits; chat keeps its defaults.
                     val steps = when { project != null -> ConversationGuards.MAXIMUM_STEPS; research != null -> DeepResearch.STEPS; else -> null }
                     val calls = when { project != null -> ConversationGuards.MAXIMUM_CALLS; research != null -> DeepResearch.CALLS; else -> null }
