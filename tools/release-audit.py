@@ -30,8 +30,9 @@ with zipfile.ZipFile(apk) as current,zipfile.ZipFile(root/'build/legal-packaging
             if kind==1:assert alignment>=16384 and address%16384==file_offset%16384,name
     assets=[file for file in (root/'web').rglob('*') if file.is_file()]
     for file in assets:assert current.read('assets/'+file.relative_to(root/'web').as_posix())==file.read_bytes(),file
-    skills=[file for file in (root/'node-skills').rglob('*') if file.is_file()]
-    for file in skills:assert current.read('assets/'+file.relative_to(root/'node-skills').as_posix())==file.read_bytes(),file
+    skills=[]
+    assert 'assets/skills/index.txt' not in current.namelist()
+    assert not any(name.startswith('assets/skills/') and name.endswith('.md') for name in current.namelist())
     bundled=[name for name in current.namelist() if name.lower().endswith(('.gguf','.ggml','.safetensors','.onnx','.pt','.pth'))]
     assert not bundled,bundled
     for name in current.namelist():

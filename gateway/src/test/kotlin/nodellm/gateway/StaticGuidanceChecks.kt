@@ -21,9 +21,11 @@ fun main() {
     val without = ProjectMemory.context(listOf("README.md"), true) { null }
     check(ProjectMemory.GUIDE in without && "create" in without && "Never store secrets" in without) { "full guide creates the file" }
     check(ProjectMemory.context(listOf("AGENTS.md"), false) { "x" }.let { ProjectMemory.GUIDE_WITH_FILE !in it }) { "no guide when read-only" }
-    val root = java.io.File("node-skills/skills")
-    val index = BuiltinSkills(null) { path -> java.io.File(root, path.removePrefix("skills/")).takeIf { it.isFile }?.readText() }
-        .index(nodellm.core.Identity("u", "c", nodellm.core.Role.MASTER, emptySet()))
+    val index = BuiltinSkills(null) { path -> when (path) {
+        "skills/index.txt" -> "user-guide"
+        "skills/user-guide.md" -> "---\nname: user-guide\ndescription: A user guide.\n---\nbody"
+        else -> null
+    } }.index(nodellm.core.Identity("u", "c", nodellm.core.Role.MASTER, emptySet()))
     check("Skills never grant permissions." in index && "before a task a guide covers" in index) { "skill index keeps the rules" }
     val execution = ToolCallInstructions.execution()
     check("call code.run first" in execution && "State results only from a successful tool result." in execution && "(available:" in execution) { execution }

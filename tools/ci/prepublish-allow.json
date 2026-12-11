@@ -12,9 +12,21 @@
       "reason": "Kotlin this@label qualifier, not an email address."
     },
     {
+      "path": "core/src/main/kotlin/nodellm/core/NodeInstructions.kt",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
       "path": "docs/model-tools-plan.md",
       "rule": "ai-trace",
       "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "docs/node-skills.md",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
       "contains": "AGENTS.md"
     },
     {
@@ -71,6 +83,12 @@
       "path": "gateway/src/test/kotlin/nodellm/gateway/ProjectWriteChecks.kt",
       "rule": "ai-trace",
       "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
+      "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/SkillsChecks.kt",
+      "rule": "ai-trace",
+      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
       "contains": "AGENTS.md"
     },
     {
@@ -134,18 +152,6 @@
       "path": "native/visual-grammar-tests.cpp",
       "rule": "secret-assignment",
       "reason": "C++ loop variable named token that holds a vocabulary id, not a credential."
-    },
-    {
-      "path": "node-skills/skills/project-files.md",
-      "rule": "ai-trace",
-      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
-      "contains": "AGENTS.md"
-    },
-    {
-      "path": "node-skills/skills/project-memory.md",
-      "rule": "ai-trace",
-      "reason": "Work project-memory file name (a product feature), not the excluded repository file.",
-      "contains": "AGENTS.md"
     },
     {
       "path": "tools/admission_checks.mjs",
@@ -310,24 +316,6 @@
       "rule": "ai-trace",
       "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
       "contains": "copilot"
-    },
-    {
-      "path": "node-skills/skills/project-files.md",
-      "rule": "ai-trace",
-      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
-      "contains": "GEMINI.md"
-    },
-    {
-      "path": "node-skills/skills/project-files.md",
-      "rule": "ai-trace",
-      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
-      "contains": ".cursorrules"
-    },
-    {
-      "path": "node-skills/skills/project-files.md",
-      "rule": "ai-trace",
-      "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
-      "contains": "copilot-instructions.md"
     },
     {
       "path": "native/grammar-drafter.cpp",

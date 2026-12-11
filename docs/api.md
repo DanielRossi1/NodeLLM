@@ -495,12 +495,12 @@ This framing adds no reasoning field, tool approval or automatic continuation.
 
 Each identity (the phone master, a client key) lists and changes only its own skills. Every route needs `inference:submit`.
 
-- `GET /api/skills`: visible guides (`name`, `description`, `source` = `packaged`, `shared` or `own`, `customized`, `defaultOn`), `defaultsOff`.
+- `GET /api/skills`: visible user/shared guides (`name`, `description`, `source` = `shared` or `own`, `customized`, `defaultOn`), `defaultsOff`, and `packaged` (empty: no packaged guides are shipped). The former preconfezionate guides live in the app system harness, not in this catalog.
 - `GET /api/skills/{name}`: full text fields `description` and `content`. Names the identity cannot see are 404.
-- `PUT /api/skills/own/{name}` and `DELETE /api/skills/own/{name}`: the identity's own guides, body `{description, content}`. A packaged name is refused.
-- `PUT /api/skills/custom/{name}` and `DELETE /api/skills/custom/{name}`: the identity's copy of a packaged guide (customize and reset). Packaged files are never changed.
+- `PUT /api/skills/own/{name}` and `DELETE /api/skills/own/{name}`: the identity's own guides, body `{description, content}`.
+- `PUT /api/skills/custom/{name}` refuses new copies because no packaged guides are shipped; `DELETE /api/skills/custom/{name}` only removes a legacy copy record if one is present.
 - `GET` and `PUT /api/chats/{id}/skills`: the guides a saved chat selected, body `{"skills": ["name", ...]}`. Other users' chats are 404.
 - `POST /api/conversations/runs` accepts `skills` (list of names). Absent means the default: every visible guide not left off in the profile (`skillsOff`, set with `PATCH /api/profile`). Names are intersected with what the node allows; the model's index lists only those, and `skills.read` refuses any other name with a clear tool error.
 - A `@name` in the latest user message preloads the text of that guide when it is selected and visible.
 
-Skills grant no permissions. The packaged guides are English (checked by `BuiltinSkillsEnglishChecks`).
+Skills grant no permissions. The system harness is English (checked by `BuiltinSkillsEnglishChecks`).

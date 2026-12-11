@@ -34,7 +34,7 @@ fun main() {
     val fallbackReload=ModelMemory.estimate(descriptor,2048,need-1,true,observedWeights=null,credit=fallbackCredit)
     check(fallbackReload.fit=="LIKELY_FITS" && fallbackReload.assessment()["ownCreditBytes"]==fallbackCredit) { fallbackReload.fit }
     check(NodeInstructions.effective(NodeInstructions.LEGACY)==NodeInstructions.DEFAULT)
-    check(NodeInstructions.HARNESS.startsWith("You are NodeLLM") && NodeInstructions.HARNESS.length in 800..1600) { "harness prompt present and bounded" }
+    check(NodeInstructions.HARNESS.startsWith("You are NodeLLM") && NodeInstructions.HARNESS.length in 6000..8500) { "harness prompt present and bounded" }
     check(NodeInstructions.effective("My custom prompt")=="My custom prompt" && NodeInstructions.effective("")=="")
     println("Model fit passed: loaded allocations, smaller viable context, explicit unload scenario, unknown metadata and measured buffers")
 }

@@ -49,8 +49,8 @@ fun main() {
 
     check(SandboxLanguages.find("lua")!!.note.contains("print()") && SandboxLanguages.find("sql")!!.note.contains("in-memory")) { "lua and sql notes" }
     check(SandboxLanguages.find("python")!!.note.contains("math, cmath, json") && SandboxLanguages.find("python")!!.runtime == "MicroPython 1.29.0") { "python module list" }
-    // phone run: a test defined but never called printed nothing. Test files now run their test_ functions automatically; the note and the code guide say so.
-    check(SandboxLanguages.find("python")!!.note.contains("every test_ function") && SandboxLanguages.find("python")!!.note.contains("unittest-style") && java.io.File("node-skills/skills/code.md").readText().contains("every `test_` function")) { "python test clause" }
+    // phone run: a test defined but never called printed nothing. Test files now run their test_ functions automatically; the note and the harness say so.
+    check(SandboxLanguages.find("python")!!.note.contains("every test_ function") && SandboxLanguages.find("python")!!.note.contains("unittest-style") && nodellm.core.NodeInstructions.HARNESS.contains("every `test_` function")) { "python test clause" }
     val schema: ModelTool = CodeRunTool.schema()
     val workSchema: ModelTool = CodeRunTool.schema(inWork = true)
     check(schema.name == "code.run" && schema.accepts(mapOf("language" to "python", "code" to "x")) && !schema.accepts(mapOf("path" to "a.py")) && !schema.accepts(mapOf("bogus" to "x"))) { "chat schema takes code with language only" }

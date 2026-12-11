@@ -71,10 +71,10 @@ class NodeRuntime(val context: Context) {
     val huggingFaceSecret = EncryptedSecret(context, "huggingface", "nodellm-hf-secret")
     val attachments=Attachments(AttachmentStore(java.io.File(context.filesDir,"attachments")),AndroidAttachmentPreparer(context) { modelStorage.vision.unavailable() })
     val workspace = UserWorkspace(java.io.File(context.filesDir, "workspace"),attachments.store)
-    /** Node skills packaged as assets (node-skills/skills); only their index enters prompts. */
+    /** No packaged guides are shipped: their operational rules live in NodeInstructions.HARNESS. Learned user skills still use this registry. */
     val modelSkills = nodellm.gateway.ModelSkills(java.io.File(context.filesDir, "model-skills"))
     val skillOverrides = NodeSkillStores.overrides(context)
-    val builtinSkills = nodellm.gateway.BuiltinSkills(modelSkills, skillOverrides) { name -> runCatching { context.assets.open(name).use { it.readBytes().decodeToString() } }.getOrNull() }
+    val builtinSkills = nodellm.gateway.BuiltinSkills(modelSkills) { null }
     val knowledge = nodellm.gateway.KnowledgeBase(java.io.File(context.filesDir, "knowledge"), attachments.store)
     val mcp = nodellm.gateway.McpServers(java.io.File(context.filesDir, "mcp"), McpSecretCodec(context))
     /** Model browser: an offscreen WebView in the :browser process; one live session for the whole node. */

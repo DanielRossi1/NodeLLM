@@ -16,10 +16,10 @@ object ProjectMemory {
     const val GUIDE = "Project memory: $FILE in the project root holds durable facts for every conversation of this project. When the user " +
         "states a lasting preference, convention, decision, constraint or command, or asks you to remember something, create or update $FILE " +
         "(read it, then project.edit_file; project.write_file if missing) and say so in one line. Short bullets under headings, one fact each. " +
-        "Never store secrets, passwords or keys, one-off details, or what the code shows. Read the project-memory skill before the first update."
+        "Never store secrets, passwords or keys, one-off details, or what the code shows."
     /** Short guide once $FILE exists: the rules are the same, the creation steps are not needed again. */
     const val GUIDE_WITH_FILE = "Project memory: update $FILE (read it, then project.edit_file) for a lasting preference, convention, decision or " +
-        "constraint, and say so in one line. Short bullets under headings; no secrets or one-off details. Read the project-memory skill first."
+        "constraint, and say so in one line. Short bullets under headings; no secrets or one-off details."
 
     /** Context block with the instruction files present in [files]; [read] returns a file's text or null. */
     fun context(files: List<String>, canWrite: Boolean, read: (String) -> String?): String {

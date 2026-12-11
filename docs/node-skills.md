@@ -1,16 +1,21 @@
 # Skill del nodo
 
-Il modello consulta le guide con `skills.read`; nel prompt entra soltanto un
-indice di nomi e descrizioni. Sorgenti in `node-skills/skills/`, ordine in
-`index.txt`; gli asset dell’APK non sono serviti via HTTP.
+Le sette guide preconfezionate (`charts`, `code`, `data-analysis`, `documents`,
+`web`, `project-memory`, `project-files`) non sono più skill del prodotto e non
+sono distribuite come asset. Le loro regole operative sono distillate in
+`NodeInstructions.HARNESS`, il system prompt di sistema impostato dall'app:
+identità e onestà sui tool, ricerca web con citazioni, runtime di codice
+effettivi e limiti, analisi CSV/dati, documenti estratti come testo, blocchi
+chart/diagram validi, file di progetto e memoria `AGENTS.md`.
 
-Le guide incluse sono `charts`, `code`, `data-analysis`, `documents`, `web`,
-`project-memory` e `project-files`. Descrivono soltanto le capacità effettive:
-QuickJS, MicroPython senza librerie esterne, documenti preparati come testo,
-file di progetto e artefatti visuali. Le guide non concedono permessi.
+Restano le skill create dall'utente, dal master o dal modello: nel prompt entra
+soltanto un indice di nomi e descrizioni per le guide visibili; il testo completo
+si legge con `skills.read` quando il turno lo offre. Le skill non concedono
+permessi. Le vecchie copie personalizzate delle guide rimosse non sono più
+elencate come guide preconfezionate; i record locali restano soggetti a
+cancellazione/erase esistenti e non vengono promossi a istruzioni di sistema.
 
-La guida preconfezionata `skill-creator` e la sua licenza associata sono rimosse
-insieme dal pacchetto; il loro materiale originale resta nell’archivio interno,
-non nella distribuzione. `create_skill` resta disponibile secondo la policy
-master: creare una guida non installa runtime e non autorizza strumenti.
-Le guide esterne con licenza non libera non sono incluse.
+La guida preconfezionata `skill-creator` e la sua licenza associata erano già
+state rimosse dalla distribuzione. `skills.create` resta disponibile secondo la
+policy del master: creare una guida non installa runtime e non autorizza
+strumenti. Le guide esterne con licenza non libera non sono incluse.

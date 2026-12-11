@@ -6,8 +6,9 @@ import nodellm.core.SkillRegistryInvalid
 private val SKILL_NAME = Regex("[a-z][a-z0-9-]{0,47}")
 
 /**
- * Skills shipped with the node (`node-skills/skills`), and each user's own copies of them. Only a short index enters the
- * prompt; the model reads a skill's full text with [NAME] when a task matches. [read] loads a packaged file by name.
+ * Optional packaged guides plus learned user skills. No packaged guides are shipped in the product: their rules live
+ * in the system harness. Only a short index enters the prompt; the model reads a skill's full text with [NAME] when a
+ * task matches. [read] loads a packaged file by name when a host supplies one.
  */
 class BuiltinSkills(private val learned: ModelSkills? = null, private val overrides: SkillOverrides? = null,
                     private val read: (String) -> String?) {

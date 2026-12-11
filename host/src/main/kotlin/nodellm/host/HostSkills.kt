@@ -17,7 +17,7 @@ import nodellm.gateway.UserWorkspace
 import java.io.File
 import java.nio.file.Path
 
-/** Skills of the development workspace: packaged guides from node-skills and the same per-user stores the phone uses. */
+/** Skills of the development workspace: no packaged guides are shipped; the phone uses the same per-user stores. */
 internal object HostSkills {
     /** Offers skills.read to the model in this workspace (no other tools: the development server runs no inference). */
     fun broker(routes: SkillRoutes): ToolBroker = ToolBroker(ToolPolicy(mapOf(BuiltinSkills.NAME to Decision.ALLOW)), NoTools, { true }, skills = routes.builtin)
@@ -32,7 +32,7 @@ internal object HostSkills {
         val learned = ModelSkills(directory)
         val overrides = SkillOverrides(OwnedRecords(File(directory, "skill-overrides.json"), "skill copies", SkillOverrides.LIMITS))
         val chats = ChatSkillStore(OwnedRecords(File(directory, "chat-skills.json"), "chat skill selections", ChatSkillStore.LIMITS))
-        val builtin = BuiltinSkills(learned, overrides) { name -> root.resolve("node-skills/$name").toFile().takeIf { it.isFile }?.readText() }
+        val builtin = BuiltinSkills(learned) { null }
         return SkillRoutes(builtin, learned, overrides, chats,
             { identity, chat -> runCatching { workspace.chat(identity.userId, chat) != null }.getOrDefault(false) },
             { identity -> PersonalProfile.skillsOff(workspace.profile(identity.userId)) })

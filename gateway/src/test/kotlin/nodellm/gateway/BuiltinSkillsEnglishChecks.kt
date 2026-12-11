@@ -1,18 +1,16 @@
 package nodellm.gateway
 
+import nodellm.core.NodeInstructions
 import java.io.File
 
-/** Packaged guides ship in English. A common Italian function word in any of them fails the host check. */
+/** The shipped harness replaces the packaged English guides; a common Italian function word in it fails the host check. */
 fun main() {
-    val directory = File("node-skills/skills")
-    val files = directory.listFiles { file -> file.extension == "md" || file.name == "index.txt" }.orEmpty()
-    check(files.size >= 2) { "packaged guides not found in ${directory.path}" }
-    val offending = files.flatMap { file ->
-        val words = (" " + file.readText().lowercase().replace(Regex("[^\\p{L}\\p{N}']+"), " ") + " ")
-        ITALIAN.filter { word -> words.contains(" $word ") }.map { word -> "${file.name}: $word" }
-    }
-    check(offending.isEmpty()) { "Non-English text in packaged guides: $offending" }
-    println("Builtin skill English checks passed: ${files.size} packaged files, no Italian function words")
+    val packaged = File("node-skills/skills")
+    check(packaged.listFiles { file -> file.extension == "md" || file.name == "index.txt" }.isNullOrEmpty()) { "packaged guide assets must not ship" }
+    val words = " " + NodeInstructions.HARNESS.lowercase().replace(Regex("[^\\p{L}\\p{N}']+"), " ") + " "
+    val offending = ITALIAN.filter { word -> words.contains(" $word ") }
+    check(offending.isEmpty()) { "Non-English text in the harness: $offending" }
+    println("Harness English checks passed: no packaged files, no Italian function words in system harness")
 }
 
 private val ITALIAN = listOf("il", "della", "delle", "che", "sono", "una", "gli", "nel", "dei", "non", "con", "questo", "questa", "anche", "come", "alla", "degli", "nella")

@@ -24,7 +24,7 @@ fun main() {
         check(run["state"].asString == "COMPLETED" && run["output"].asString == "Hello!") { run.toString() }
         check(admitted == SkillReadBudget.MAXIMUM && refused >= 1) { "admitted=$admitted refused=$refused" }
     }
-    val index = BuiltinSkills { java.io.File("node-skills").resolve(it).takeIf { file -> file.isFile }?.readText() }.index(Identity("reader", "native", Role.USER, Scopes.user))
+    val index = BuiltinSkills { path -> guides(path) }.index(Identity("reader", "native", Role.USER, Scopes.user))
     check("greetings" in index && "small talk" in index && "name argument" in index) { "the index must forbid guide reads for greetings" }
     println("Skill read budget checks passed: at most ${SkillReadBudget.MAXIMUM} guide reads per run, the answer still completes")
 }
