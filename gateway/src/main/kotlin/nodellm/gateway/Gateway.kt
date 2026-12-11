@@ -82,9 +82,9 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         return when {
             path == "/api/activity" && method == "GET" -> ActivityRoutes.view(identity, activity, workspace, attachments?.store)
             path == "/api/session" && method == "GET" -> Reply.json(200,
-                mapOf("userId" to identity.userId, "role" to identity.role,
-                    "scopes" to identity.scopes.sorted(), "nativeMasterAccess" to native,
-                    "maximumTokens" to if (native) masterOutputLimit() else keys.requestMaximum(identity)))
+                mapOf("userId" to identity.userId, "role" to identity.role, "scopes" to identity.scopes.sorted(), "nativeMasterAccess" to native,
+                    "maximumTokens" to if (native) masterOutputLimit() else keys.requestMaximum(identity), "dailyTokenLimit" to keys.ownLimits(identity)?.second, "dailyUsedTokens" to keys.ownLimits(identity)?.third))
+            path == "/api/me/limits" && method == "PATCH" -> meLimits(keys, identity, body)
             path == "/api/capabilities" && method == "GET" -> Reply.json(200,
                 mapOf("runtimeReady" to engine.models.isNotEmpty(), "models" to engine.models,
                     "imageInput" to (attachments?.imageInputReason() == null && attachments != null), "videoInput" to false,

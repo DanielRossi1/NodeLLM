@@ -56,6 +56,9 @@ assert.ok(root.all().some(node=>node.tag==='th' && node.style.textAlign==='right
 assert.ok(root.all().every(node=>node.tag!=='script'));
 assert.equal(root.all().find(node=>node.className==='markdown-table').tabIndex,0);
 render(root,'| bad | table |\n| -- | --- |\n| literal | row |');assert.ok(root.all().every(node=>node.tag!=='table'));
+const reasoningRoot = new Node('div');
+update(reasoningRoot, {type:'assistant', text:'Done.', reasoning:'because reasons', complete:true, createdAt:Date.now()});
+assert.equal(reasoningRoot.all().find(node=>node.className==='reasoning')?.open, true);
 console.log('Rendering checks passed: safe Markdown/code/copy/links, no HTML execution, reasoning markers/prefill/final fallback, open state preserved');
 
 update(root,{type:'assistant',text:'4503',reasoning:'<function name="unsafe">data only</function>',complete:true});

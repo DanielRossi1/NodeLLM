@@ -20,7 +20,7 @@ export function showsReasoningBlock(message,chunks) {
 export function render(root,message,pieces,wasOpen) {
   const chunks=[message.reasoning,pieces.reasoning].filter(value=>typeof value==='string' && value.trim());
   if(!showsReasoningBlock(message,chunks))return;
-  const details=document.createElement('details');details.className='reasoning';details.open=wasOpen;
+  const details=document.createElement('details');details.className='reasoning';details.open=wasOpen || message.complete!==false;
   const summary=document.createElement('summary');summary.textContent=pieces.interrupted?'Reasoning interrupted':pieces.pending?'Reasoning in progress':'Reasoning';details.append(summary);
   for(const chunk of chunks){const body=document.createElement('div');markdown(body,chunk);details.append(body);}
   if(!chunks.length){const note=document.createElement('p');note.textContent=`${reasoningTokens(message)} reasoning tokens were generated, but no separate reasoning text was returned.`;details.append(note);}

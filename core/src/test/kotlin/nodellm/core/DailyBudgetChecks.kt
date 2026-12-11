@@ -33,5 +33,11 @@ fun main() {
     check(settings().requestCount == before.requestCount && settings().usedTokens == before.usedTokens && settings().daily == before.daily) { settings().toString() }
     val counted = keys.reserve(anna, 30); counted.finish(GenerationOutcome(FinishReason.CANCELLED, 0, 0))
     check(settings().requestCount == before.requestCount + 1) { "an admitted request that is cancelled still counts" }
+    // A client key sets its own limits within the validated bounds; the master has no record to set.
+    keys.updateOwnLimits(anna, 10, 1000L)
+    check(settings().maximumTokens == 10 && settings().dailyTokenLimit == 1000L) { "own limits apply: ${settings()}" }
+    check(keys.ownLimits(anna) == Triple(10, 1000L, 45L)) { "own limits readable with today's usage: ${keys.ownLimits(anna)}" }
+    check(runCatching { keys.updateOwnLimits(anna, 0, 1000L) }.isFailure) { "invalid own limits refused" }
+    check(runCatching { keys.updateOwnLimits(master, 10, 1000L) }.isFailure) { "master has no client limits to set" }
     println("Daily budget checks passed: midnight settlement, same-day settlement, refused requests are not counted")
 }

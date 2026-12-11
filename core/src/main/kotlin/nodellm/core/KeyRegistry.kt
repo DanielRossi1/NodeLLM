@@ -48,8 +48,7 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), coalesceMillis: Long =
         val key = keys[id] ?: throw IllegalArgumentException("Key not found.")
         val replacement = key.copy(settings = change(key.settings)); save(keys + (id to replacement)); keys[id] = replacement; version++
     }
-    private fun image(source: Map<String, RegisteredKey>, at: Long) = KeySnapshot(at, source.values.map {
-        KeyRecord(it.identity, it.digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 255) }, it.settings) })
+    private fun image(source: Map<String, RegisteredKey>, at: Long) = KeySnapshot(at, source.values.map { KeyRecord(it.identity, it.digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 255) }, it.settings) })
     private fun save(candidate: Map<String, RegisteredKey>) = persistence.now(image(candidate, version + 1))
     private fun snapshot() = synchronized(this) { image(keys, version) }
     /** Memory first, disk later: for usage counters only (a forgotten key is ignored). */
@@ -94,17 +93,14 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), coalesceMillis: Long =
     /** Stops authentication at once; the record stays in the history until [forget]. */
     @Synchronized
     fun revoke(actor: Identity, channel: Channel, id: String): Boolean {
-        admin(actor, channel)
-        val key = keys[id] ?: return false
+        admin(actor, channel); val key = keys[id] ?: return false
         if (key.settings.revokedAt == 0L) update(id) { it.copy(revokedAt = clock()) }
         return true
     }
 
     @Synchronized
     fun suspend(actor: Identity, channel: Channel, id: String, suspended: Boolean) {
-        admin(actor, channel)
-        update(id) { check(it.revokedAt == 0L) { "A revoked key cannot be reactivated." }
-            check(suspended || it.disabledReason == null) { KeyRecordRepair.DISABLED_REASON }; it.copy(suspended = suspended) }
+        admin(actor, channel); update(id) { check(it.revokedAt == 0L) { "A revoked key cannot be reactivated." }; check(suspended || it.disabledReason == null) { KeyRecordRepair.DISABLED_REASON }; it.copy(suspended = suspended) }
     }
 
     /** Records, durably, that this inactive key's user data is being erased and the key must then be forgotten. */
@@ -119,15 +115,21 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), coalesceMillis: Long =
         return true
     }
 
-    @Synchronized fun details(actor: Identity, channel: Channel): List<Pair<Identity, ClientSettings>> {
-        admin(actor, channel)
-        return keys.values.map { it.identity to it.settings }
+    @Synchronized fun details(actor: Identity, channel: Channel): List<Pair<Identity, ClientSettings>> { admin(actor, channel); return keys.values.map { it.identity to it.settings } }
+    @Synchronized fun ownLimits(identity: Identity): Triple<Int, Long, Long>? {
+        val settings = keys[identity.clientId]?.takeIf { it.identity == identity }?.settings ?: return null
+        return Triple(settings.maximumTokens, settings.dailyTokenLimit, if (settings.usageDay == clock() / KeyUsage.DAY_MILLIS) settings.usedTokens else 0L)
     }
+    @Synchronized fun updateOwnLimits(identity: Identity, maximumTokens: Int, dailyTokenLimit: Long) {
+        check(identity.role == Role.USER) { "Token limits apply to client keys." }; check(active(identity)) { "Identity expired or revoked" }
+        keys.getValue(identity.clientId).settings.copy(maximumTokens = maximumTokens, dailyTokenLimit = dailyTokenLimit).validate()
+        update(identity.clientId) { it.copy(maximumTokens = maximumTokens, dailyTokenLimit = dailyTokenLimit) }
+    }
+
     /** Changes only the master-editable limits; usage and lifecycle fields are kept. */
     @Synchronized fun configure(actor: Identity, channel: Channel, id: String, settings: ClientSettings) {
         admin(actor, channel); settings.validate()
-        update(id) { check(it.revokedAt == 0L) { "A revoked key cannot be edited." }; it.copy(expiresAt = settings.expiresAt, priority = settings.priority,
-            maximumTokens = settings.maximumTokens, dailyTokenLimit = settings.dailyTokenLimit) }
+        update(id) { check(it.revokedAt == 0L) { "A revoked key cannot be edited." }; it.copy(expiresAt = settings.expiresAt, priority = settings.priority, maximumTokens = settings.maximumTokens, dailyTokenLimit = settings.dailyTokenLimit) }
     }
     @Synchronized fun reserve(identity: Identity, tokens: Int): TokenLease {
         check(active(identity)) { "Identity expired or revoked" }
@@ -138,11 +140,9 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), coalesceMillis: Long =
         if (used + tokens > settings.dailyTokenLimit) throw UsageLimit("Daily output token budget exhausted.", UsageLimitReason.DAILY)
         adjust(identity.clientId) { KeyUsage.reserved(it, day, tokens, clock()) }
         return TokenLease { outcome -> synchronized(this) {
-            if (outcome === TokenLease.REFUSED) adjust(identity.clientId) { KeyUsage.refused(it, day, tokens) }
-            else adjust(identity.clientId) { KeyUsage.settled(it, day, tokens, clock() / KeyUsage.DAY_MILLIS, outcome) }
+            if (outcome === TokenLease.REFUSED) adjust(identity.clientId) { KeyUsage.refused(it, day, tokens) } else adjust(identity.clientId) { KeyUsage.settled(it, day, tokens, clock() / KeyUsage.DAY_MILLIS, outcome) }
         } }
     }
 
-    private fun digest(secret: String): ByteArray =
-        MessageDigest.getInstance("SHA-256").digest(secret.toByteArray(Charsets.UTF_8))
+    private fun digest(secret: String): ByteArray = MessageDigest.getInstance("SHA-256").digest(secret.toByteArray(Charsets.UTF_8))
 }

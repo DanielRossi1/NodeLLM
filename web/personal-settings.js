@@ -24,7 +24,12 @@ export function markup() {
   <div class="settings-sheet" data-preference-panel="personalization" hidden><h2>Skills</h2><p class="muted small">Guides the model may read in your chats, and your own copies of packaged guides.</p><button class="secondary" type="button" data-view="skills">Manage skills</button></div>
   ${promptLibrary.markup()}${activity.markup()}
   <div data-preference-panel="data" hidden><h2>Data controls</h2><div class="settings-row"><div><h3>Save chat history</h3><p>Saved conversations stay on the node and are visible only to you.</p></div><input type="checkbox" id="history-enabled" aria-label="Save chat history"></div><p class="notice">Turning history off applies to new chats. You can delete individual conversations from history.</p>${historyTransfer.markup()}${knowledge.markup()}</div>
-  <div data-preference-panel="account" hidden><h2>Account</h2><p id="preferences-identity">Sign in with your personal key.</p><button class="secondary" id="profile-access" data-client-only>${api.connected()?'Sign out':'Sign in'}</button>${licenses.markup()}</div><p id="preferences-status" role="status"></p></section></div>`;
+  <div data-preference-panel="account" hidden><h2>Account</h2><p id="preferences-identity">Sign in with your personal key.</p><button class="secondary" id="profile-access" data-client-only>${api.connected()?'Sign out':'Sign in'}</button>
+  <div data-client-only><h3>Token limits</h3><p class="small muted">Output tokens are counted when replies complete. These limits apply to your key; change them any time.</p>
+  <label for="me-maximum">Output tokens per request</label><input id="me-maximum" type="number" min="1" max="2048">
+  <label for="me-daily">Daily output token budget (UTC)</label><input id="me-daily" type="number" min="1" max="100000000">
+  <p class="small muted" id="me-used" role="status"></p><button class="secondary" type="button" id="me-limits-save">Save token limits</button></div>
+  ${licenses.markup()}</div><p id="preferences-status" role="status"></p></section></div>`;
 }
 export function bind() {
   let active = true;
@@ -55,6 +60,26 @@ export function bind() {
     catch (error) { history.checked = !history.checked; status(error.message); }
     finally { history.disabled = false; history.dispatchEvent(new Event('history-preference')); }
   };
+  const limitsSave = document.querySelector('#me-limits-save');
+  if (limitsSave) {
+    if (api.connected()) client('/api/session').then(session => {
+      if (!active) return;
+      const maximum = document.querySelector('#me-maximum'), daily = document.querySelector('#me-daily'), used = document.querySelector('#me-used');
+      if (maximum && session.maximumTokens != null) maximum.value = session.maximumTokens;
+      if (daily && session.dailyTokenLimit != null) daily.value = session.dailyTokenLimit;
+      if (used) used.textContent = `Used today (UTC): ${session.dailyUsedTokens ?? 0} of ${session.dailyTokenLimit ?? '—'}.`;
+    }).catch(error => status(error.message));
+    limitsSave.onclick = async () => {
+      limitsSave.disabled = true;
+      try {
+        const saved = await client('/api/me/limits', { method: 'PATCH', body: JSON.stringify({ maximumTokens: Number(document.querySelector('#me-maximum').value), dailyTokenLimit: Number(document.querySelector('#me-daily').value) }) });
+        const used = document.querySelector('#me-used');
+        if (used) used.textContent = `Used today (UTC): ${saved.dailyUsedTokens ?? 0} of ${saved.dailyTokenLimit ?? '—'}.`;
+        status('Token limits saved.');
+      } catch (error) { status(error.message); }
+      finally { limitsSave.disabled = false; }
+    };
+  }
   const activityCleanup = activity.bind(client);
   const historyCleanup = historyTransfer.bind(client);
   const knowledgeCleanup = knowledge.bind(client);

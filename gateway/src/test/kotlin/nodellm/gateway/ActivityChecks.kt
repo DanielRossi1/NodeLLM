@@ -66,6 +66,10 @@ fun main() {
         check(first.getAsJsonArray("buckets").single().asJsonObject.get("source").asString=="api")
         check(JsonParser.parseString(gateway.dispatch("GET","/api/activity","Bearer ${b.secret}",null).body).asJsonObject.getAsJsonArray("buckets").isEmpty)
         check(gateway.dispatch("GET","/api/activity?userId=a","Bearer ${b.secret}",null).status==404)
+        val limits = JsonParser.parseString(gateway.dispatch("PATCH","/api/me/limits","Bearer ${a.secret}","application/json", """{"maximumTokens":32,"dailyTokenLimit":5000}""".toByteArray()).body).asJsonObject
+        check(limits.get("maximumTokens").asInt == 32 && limits.get("dailyTokenLimit").asLong == 5000L) { "own limits saved: $limits" }
+        check(gateway.dispatch("PATCH","/api/me/limits","Bearer ${a.secret}","application/json", """{"maximumTokens":9999,"dailyTokenLimit":5000}""".toByteArray()).status == 400) { "out of range refused" }
+        check(gateway.nativeDispatch(master,"PATCH","/api/me/limits","application/json", """{"maximumTokens":32,"dailyTokenLimit":5000}""".toByteArray()).status == 400) { "master has no client limits" }
     }
     // Activity persistence must not hold the engine lock: submit stays responsive while measured blocks.
     val measuredEntered = java.util.concurrent.CountDownLatch(1); val measuredRelease = java.util.concurrent.CountDownLatch(1)

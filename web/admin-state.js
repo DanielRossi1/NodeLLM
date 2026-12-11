@@ -36,6 +36,12 @@ export function bind(view) {
   };
   for (const id of ['client-maximum', 'client-daily']) field(id).oninput = () => field('token-profile').value = 'custom';
   field('secret-dismiss').onclick = () => { field('client-secret').value = ''; field('issued-secret').hidden = true; connect.clear(); };
+  field('secret-copy').onclick = async () => {
+    const input = field('client-secret');
+    try { await navigator.clipboard.writeText(input.value); }
+    catch { input.focus(); input.select(); document.execCommand('copy'); }
+    field('secret-copy').textContent = 'Copied';
+  };
   document.querySelectorAll('[data-key-filter]').forEach(button => button.onclick = () => { filter = button.dataset.keyFilter; paint(); });
   field('client-form').onsubmit = async event => {
     event.preventDefault(); field('client-save').disabled = true;

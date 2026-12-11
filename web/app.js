@@ -74,8 +74,8 @@ function render(view) {
 document.querySelector('#login-close').onclick = () => dialog.close();
 document.querySelector('#login-form').onsubmit = async event => {
   event.preventDefault(); if(handoffError){document.querySelector('#login-error').textContent=handoffError;return;} const input = document.querySelector('#api-key'), button = event.currentTarget.querySelector('[type=submit]'); button.disabled = true;
-  try { await api.connect(input.value.trim(),{remember:document.querySelector('#remember-access').checked}); draft.clear();drawer.close();work.clear(); input.value = ''; document.querySelector('#login-error').textContent = ''; dialog.close(); render(current); maybePinSidebar(true); syncThemeWithAccount(); if(api.storageWarning())toast(api.storageWarning()==='save'?'Signed in for this session. Browser storage is unavailable.':'Clear this site’s data to remove previously saved access.'); }
-  catch (error) { if(error.code!=='SIGN_IN_SUPERSEDED')document.querySelector('#login-error').textContent = error.message; }
+  try { await api.connect(input.value.replace(/\s+/g,''),{remember:document.querySelector('#remember-access').checked}); draft.clear();drawer.close();work.clear(); input.value = ''; document.querySelector('#login-error').textContent = ''; dialog.close(); render(current); maybePinSidebar(true); syncThemeWithAccount(); if(api.storageWarning())toast(api.storageWarning()==='save'?'Signed in for this session. Browser storage is unavailable.':'Clear this site’s data to remove previously saved access.'); }
+  catch (error) { if(error.code!=='SIGN_IN_SUPERSEDED')document.querySelector('#login-error').textContent = error.message + (error.status===401?' Check that you pasted the full key copied from the app.':''); }
   finally { button.disabled = false; }
 };
 initializeTheme(); render('chat'); back.install(render);

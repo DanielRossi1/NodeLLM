@@ -8,7 +8,7 @@ export const clients = () => `<div class="key-page"><div class="page-heading"><d
 <p id="admin-status" class="muted small" role="status">Loading…</p></div><button class="primary" type="button" id="client-new">Create key</button></div>
 ${connectPanel()}
 <div id="issued-secret" class="panel" hidden><h3>Save this key</h3><p>This secret is shown only once. Copy it to your client before closing.</p>
-<input id="client-secret" readonly aria-label="New key">${keyQrMarkup()}<div class="page-actions"><button class="secondary" type="button" id="secret-dismiss">I have copied the key</button></div></div>
+<input id="client-secret" readonly aria-label="New key">${keyQrMarkup()}<div class="page-actions"><button class="secondary" type="button" id="secret-copy">Copy key</button><button class="secondary" type="button" id="secret-dismiss">I have copied the key</button></div></div>
 <section id="client-editor" class="panel" hidden><h3 id="client-editor-title">New key</h3><form id="client-form">
 <label for="client-user">Client name</label><input id="client-user" required maxlength="64" placeholder="e.g. laptop">
 <div id="client-attach-row" hidden><label class="remember-access"><input id="client-attach" type="checkbox"> Add as another key for the existing user</label><p class="small muted">This name is already used by a key. Check this only for the same person on a second device.</p></div>
