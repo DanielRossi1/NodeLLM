@@ -19,7 +19,8 @@ fun main() {
         "every `test_` function", "data.csv", "never split real CSV on commas", "documents.read",
         "never advance by an assumed character count", "chart type is bar, line or pie", "series at most six",
         "Diagram nodes are at most 40", "AGENTS.md", "never secrets, passwords, keys", "README useful",
-        "CHANGELOG newest-first", "User-created skills"
+        "CHANGELOG newest-first", "sound like a person", "Use emoji very sparingly",
+        "Skills listed in the prompt index", "skills.create"
     )) check(phrase in harness) { "harness lost packaged-guide rule: $phrase" }
     check(listOf("charts", "code", "data-analysis", "documents", "web", "project-memory", "project-files").none { noPackaged.reserved().contains(it) }) { "removed guide names stay unreserved" }
 
