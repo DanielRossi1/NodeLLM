@@ -30,6 +30,19 @@ object ToolsProbeTask {
             }
             dispatch("DELETE", "/api/tools/runs/$id"); error("$tool timed out")
         }
+        val snapshot0 = json(dispatch("GET", "/api/admin/node"))
+        val originalHarness = snapshot0["harnessPrompt"]?.asString ?: nodellm.core.NodeInstructions.HARNESS
+        val originalCompaction = snapshot0["compactionEnabled"]?.asBoolean ?: false
+        try {
+            val savedHarness = dispatch("PUT", "/api/admin/harness-prompt", mapOf("prompt" to "PROBE HARNESS"))
+            check(savedHarness.status == 200 && node.backend.harnessPrompt == "PROBE HARNESS") { "harness save failed: ${savedHarness.body.take(200)}" }
+            val savedCompaction = dispatch("PUT", "/api/admin/compaction", mapOf("enabled" to true))
+            check(savedCompaction.status == 200 && node.backend.compactionEnabled) { "compaction save failed: ${savedCompaction.body.take(200)}" }
+            report["settingsProbe"] = "harness+compaction saved in-app"
+        } finally {
+            dispatch("PUT", "/api/admin/harness-prompt", mapOf("prompt" to originalHarness))
+            dispatch("PUT", "/api/admin/compaction", mapOf("enabled" to originalCompaction))
+        }
         val init = rpc("initialize", mapOf("protocolVersion" to "2025-06-18"))
         report["mcpInitialize"] = init.getAsJsonObject("result").getAsJsonObject("serverInfo").get("name").asString
         report["definitions"] = node.toolBroker.definitions(node.master).associate { it["id"].toString() to "${it["policy"]}/${it["available"]}" }
@@ -58,5 +71,32 @@ object ToolsProbeTask {
         report["mcpChartIsError"] = mcpChart.getAsJsonObject("result").get("isError")?.asBoolean
         check(report["mcpChartIsError"] == false) { "MCP chart failed: $mcpChart" }
         return report
+    }
+
+    /** Forces rolling overflow at a small temporary context (ChatTask restores the preset) with compaction on, then restores the setting. */
+    fun compaction(instrumentation: Instrumentation, arguments: Bundle): Map<String, Any?> {
+        val node = (instrumentation.targetContext.applicationContext as NodeApplication).node
+        val gson = Gson()
+        fun dispatch(method: String, path: String, body: Any? = null) = node.gateway.nativeDispatch(node.master, method, path, "application/json", if (body == null) ByteArray(0) else gson.toJson(body).toByteArray())
+        val snapshot = JsonParser.parseString(dispatch("GET", "/api/admin/node").body).asJsonObject
+        val original = snapshot["compactionEnabled"]?.asBoolean ?: false
+        try {
+            check(dispatch("PUT", "/api/admin/compaction", mapOf("enabled" to true)).status == 200 && node.backend.compactionEnabled)
+            val filler = "The code word is ALPHA-7319. "
+            val turns = listOf(
+                filler.repeat(45) + "Remember the code word.",
+                filler.repeat(45) + "What code word did I give you earlier?",
+                filler.repeat(45) + "Say the code word again."
+            ).joinToString("||")
+            val bundle = Bundle().apply { putString("turns", turns); putString("context", "4096"); putString("tokens", "512") }
+            val report = ChatTask.run(instrumentation, bundle)
+            @Suppress("UNCHECKED_CAST") val done = report["turns"] as List<Map<String, Any?>>
+            val dropped = done.any { turn ->
+                @Suppress("UNCHECKED_CAST") val window = turn["contextWindow"] as? Map<String, Any?> ?: return@any false
+                ((window["removedMessages"] as? Number)?.toDouble() ?: 0.0) > 0 || ((window["transportRemovedMessages"] as? Number)?.toDouble() ?: 0.0) > 0
+            }
+            return mapOf("turnStates" to done.map { it["state"] }, "droppedSomewhere" to dropped,
+                "outputs" to done.map { it["output"]?.toString()?.take(200) })
+        } finally { dispatch("PUT", "/api/admin/compaction", mapOf("enabled" to original)) }
     }
 }
