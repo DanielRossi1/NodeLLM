@@ -22,4 +22,10 @@ class Element {
 globalThis.document={createElement:()=>new Element()};
 const root=new Element();timestamp(root,Date.UTC(2026,9,15,12));
 assert.match(root.children[0].children[0].attributes['aria-label'],/Thursday, October 15, 2026/);
+const appSource=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
+const styles=await readFile(new URL('../web/styles.css',import.meta.url),'utf8');
+assert.match(appSource,/!\['node','admin','models'\]\.includes\(view\)/,'model management is master-only in the web UI');
+assert.match(styles,/body\[data-native="false"\] \.main-nav\{display:none\}/,'clients get no bottom tab bar');
+assert.match(styles,/@media\(min-width:1024px\)\{body\[data-native="false"\]:has\(\.history-drawer\.open\)\{padding-left:/,'wide clients pin the chat sidebar');
+assert.ok(index.includes('id="drawer-profile"')&&index.includes('id="drawer-skills"'),'drawer footer reaches profile and skills');
 console.log('English UI checks passed: declared language, five pages, accessible chat/history actions and dates independent of host locale');

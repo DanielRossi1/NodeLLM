@@ -24,7 +24,8 @@ Captured on a Samsung SM-A528B (CPU inference, Qwen3.5-2B Q4_K_M).
   The context window is set with a slider and planned against the RAM available on the phone; what does
   not fit is streamed from storage.
 - HTTPS server on a stable port (default 8080) with a LAN web UI. Clients authenticate with API keys
-  and never receive master privileges.
+  and never receive master privileges. In a browser, clients get the chat interface only; model and
+  server administration stay in the app on the phone.
 - Global priority queue: the master's requests always run first. Client priorities are set per key and endpoint.
 - OpenAI-style `/v1/chat/completions` (JSON and SSE with usage), `/v1/responses`, and the Messages-style `/v1/messages`.
 - Text attachments (TXT, DOCX, ODT, PDF text extraction) for chat turns.

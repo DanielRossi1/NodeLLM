@@ -25,10 +25,19 @@ const content = document.querySelector('#content'), dialog = document.querySelec
 let current = 'chat', cleanup = () => {}, toastTimer;
 function toast(message) { const element = document.querySelector('#toast'); element.textContent = message; element.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => {element.hidden = true;},5000); }
 const drawer = history.bind(async id => { const loading=chat.open(id);if(loading===false)return false;render('chat');await loading; },async () => { if(chat.busy())throw new Error('Wait for the response or stop it.');if(!chat.discardAllowed())return false;await chat.reset(); render('chat'); },toast);
+const drawerProfile = document.querySelector('#drawer-profile'), drawerSkills = document.querySelector('#drawer-skills');
+if (drawerProfile) drawerProfile.onclick = () => { drawer.close(); render('profile'); };
+if (drawerSkills) drawerSkills.onclick = () => { drawer.close(); render('skills'); };
+function maybePinSidebar(force = false) {
+  if (native.available() || typeof matchMedia !== 'function' || !matchMedia('(min-width:1024px)').matches) return;
+  if (force || !document.querySelector('#history-drawer')?.classList.contains('open')) drawer.open();
+}
+globalThis.matchMedia?.('(min-width:1024px)')?.addEventListener?.('change', event => { if (event.matches) maybePinSidebar(); });
 work.install({busy:chat.busy,reset:chat.reset,discard:chat.discardAllowed,navigate:()=>render('chat'),open:(id,beforeOpen)=>{const loading=chat.open(id,beforeOpen);if(loading===false)return false;render('chat');return loading;},notify:toast});
-function allowed(view) { return view in pages && (native.available() || !['node','admin'].includes(view)); }
+function allowed(view) { return view in pages && (native.available() || !['node','admin','models'].includes(view)); }
 function navigation() {
-  const nav = document.querySelector('#main-nav'); nav.replaceChildren();
+  const nav = document.querySelector('#main-nav'); nav.replaceChildren(); nav.hidden = !native.available();
+  if (!native.available()) return;
   for (const [id,[label]] of Object.entries(pages)) {
     if (!allowed(id) || id === 'skills') continue;
     const button = document.createElement('button'); button.dataset.view = id; button.setAttribute('aria-current',id === current ? 'page' : 'false');
@@ -65,7 +74,7 @@ function render(view) {
 document.querySelector('#login-close').onclick = () => dialog.close();
 document.querySelector('#login-form').onsubmit = async event => {
   event.preventDefault(); if(handoffError){document.querySelector('#login-error').textContent=handoffError;return;} const input = document.querySelector('#api-key'), button = event.currentTarget.querySelector('[type=submit]'); button.disabled = true;
-  try { await api.connect(input.value.trim(),{remember:document.querySelector('#remember-access').checked}); draft.clear();drawer.close();work.clear(); input.value = ''; document.querySelector('#login-error').textContent = ''; dialog.close(); render(current); syncThemeWithAccount(); if(api.storageWarning())toast(api.storageWarning()==='save'?'Signed in for this session. Browser storage is unavailable.':'Clear this site’s data to remove previously saved access.'); }
+  try { await api.connect(input.value.trim(),{remember:document.querySelector('#remember-access').checked}); draft.clear();drawer.close();work.clear(); input.value = ''; document.querySelector('#login-error').textContent = ''; dialog.close(); render(current); maybePinSidebar(true); syncThemeWithAccount(); if(api.storageWarning())toast(api.storageWarning()==='save'?'Signed in for this session. Browser storage is unavailable.':'Clear this site’s data to remove previously saved access.'); }
   catch (error) { if(error.code!=='SIGN_IN_SUPERSEDED')document.querySelector('#login-error').textContent = error.message; }
   finally { button.disabled = false; }
 };
@@ -76,7 +85,7 @@ if (native.available()) {
   dialog.querySelectorAll('[data-client-only]').forEach(element=>element.hidden=true);
   api.connect('').then(() => { render(current); return syncThemeWithAccount(); }).catch(error => toast(error.message));
 } else {
-  const restore=()=>api.restoreSavedAccess().then(session=>{if(session){render(current);syncThemeWithAccount();}}).catch(error=>{
+  const restore=()=>api.restoreSavedAccess().then(session=>{if(session){render(current);maybePinSidebar(true);syncThemeWithAccount();}}).catch(error=>{
     if(error.code!=='SIGN_IN_SUPERSEDED')toast(error.status===401?'Saved access has expired or was revoked. Sign in with a valid key.':'Could not restore access. Reconnect to the node and reload, or sign in.');
   });
   // A key handed over by QR waits for the user: saved access is not restored (no request leaves) until the dialog closes without signing in.

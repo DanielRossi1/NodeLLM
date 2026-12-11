@@ -1,5 +1,6 @@
 import {chatListScope} from './chat-list-scope.js';
 import * as api from './api.js';
+import * as native from './native.js';
 import * as work from './work-ui.js';
 import * as titles from './history-title.js';
 import {select} from './history-search.js';
@@ -16,11 +17,13 @@ export function bind(choose, fresh, notify) {
   const search=document.querySelector('#history-search'),warning=document.querySelector('#history-integrity');
   let unavailable=false;const clearWarning=()=>{unavailable=false;integrity.render(warning,null);};
   const hideMenu = () => { const focused = menu.contains(document.activeElement); menu.hidden = true; if (focused && menuAnchor?.isConnected) menuAnchor.focus(); };
+  const pinned = () => !native.available() && typeof matchMedia === 'function' && matchMedia('(min-width:1024px)').matches;
   const close = () => { rename.cancel();bodySearch.cancel();clearWarning();open = false;chats=[];loaded=false; version++; hideMenu(); drawer.classList.remove('open'); drawer.inert = true; backdrop.hidden = true; toggle.setAttribute('aria-expanded','false'); toggle.focus(); };
-  const show = () => { chats=[];loaded=false;search.value='';document.querySelector('#history-list').replaceChildren(); document.querySelector('#history-status').textContent = 'Loading…'; open = true; drawer.inert = false; drawer.classList.add('open'); backdrop.hidden = false; toggle.setAttribute('aria-expanded','true'); refresh(); document.querySelector('#history-close').focus(); };
+  const show = () => { chats=[];loaded=false;search.value='';document.querySelector('#history-list').replaceChildren(); document.querySelector('#history-status').textContent = 'Loading…'; open = true; drawer.inert = false; drawer.classList.add('open'); backdrop.hidden = pinned(); toggle.setAttribute('aria-expanded','true'); refresh(); if (!pinned()) document.querySelector('#history-close').focus(); };
   const bodySearch=bodies.bind(api.sessionClient,()=>open&&loaded&&!unavailable&&api.connected()&&!work.enabled(),state=>{bodyState=state;renderItems();});
   search.oninput=()=>{hideMenu();if(work.enabled())refresh();else{if(!unavailable)bodySearch.update(search.value,archived);renderItems();}};
   toggle.onclick = () => open ? close() : show(); backdrop.onclick = close;
+  globalThis.matchMedia?.('(min-width:1024px)')?.addEventListener?.('change', () => { if (open) backdrop.hidden = pinned(); });
   document.querySelector('#history-close').onclick = close;
   document.querySelector('#new-chat').onclick = async () => { close(); try{if(work.enabled())work.create();else await fresh();}catch(error){notify(error.message);} };
   document.querySelectorAll('[data-history-filter]').forEach(button => button.onclick = () => {
