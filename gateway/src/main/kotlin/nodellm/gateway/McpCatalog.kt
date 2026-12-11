@@ -8,7 +8,7 @@ import nodellm.core.NodeInstructions
 /** Built-in MCP resources and prompts over the same ALLOW/bound filtering as tools/list. */
 internal object McpCatalog {
     val promptName = "node-assistant"
-    fun resources(identity: Identity, broker: ToolBroker): JsonArray = JsonArray().apply {
+    fun resources(): JsonArray = JsonArray().apply {
         add(resource("node://tools", "NodeLLM tools", "Available built-in tools for this key", "application/json"))
         add(resource("node://capabilities", "NodeLLM capabilities", "Runtime capabilities and MCP surfaces", "application/json"))
     }

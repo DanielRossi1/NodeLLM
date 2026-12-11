@@ -14,6 +14,7 @@ internal object ToolArguments {
             CsvTool.NAME -> CsvTool.validate(arguments)
             UserQuestion.NAME -> UserQuestion.validate(arguments)
             DocumentReadTool.NAME -> DocumentReadTool.validate(arguments)
+            DeepResearch.NAME -> throw ToolUnavailable("Deep research is a conversation mode: enable it in the composer, not a direct tool call")
             else -> throw ToolUnavailable("Executor unavailable")
         }
     }

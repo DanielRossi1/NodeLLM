@@ -100,8 +100,7 @@ nel backend e non è restituita alle UI/API. Il master può rimuoverla sul telef
 
 Parser e gestione provider assente sono testati. Una ricerca reale con chiave,
 quota/provider e rete del telefono richiede configurazione e prova dedicata.
-Immagini, deep research e MCP restano senza esecutore e sono disabilitati
-con motivazione; skills.run resta senza esecutore, mentre le skills testuali sono disponibili nel contesto; non sono presentati come completati da questa revisione.
+Immagini (`web.images` Openverse), deep research come workflow espanso dal server e MCP (client verso server esterni e server integrato stateless su `/mcp` con tools/resources/prompts) hanno esecutori reali; `skills.run` attiva una guida elencata nel run corrente. Restano fuori stdio/OAuth/sampling/elicitation MCP, video/generazione media e terminale/shell senza root.
 
 Fonti: [QuickJS API](https://bellard.org/quickjs/quickjs.html),
 [servizi Android isolati](https://developer.android.com/guide/topics/manifest/service-element),

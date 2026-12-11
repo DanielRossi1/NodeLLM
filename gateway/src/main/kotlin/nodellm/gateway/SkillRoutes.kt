@@ -74,8 +74,10 @@ class SkillRoutes(val builtin: BuiltinSkills, private val learned: ModelSkills, 
     private fun name(value: String): String { require(NAME.matcher(value).matches()) { "Use a short name of lowercase letters, digits and hyphens" }; return value }
     private fun remove(removed: Boolean): Reply = if (removed) Reply.json(200, mapOf("deleted" to true)) else missing()
 
+    /** Legacy copy records fail alone: a damaged copies registry must not hide the learned user skills. */
+    private fun copiesOf(identity: Identity): Set<String> = try { overrides.forOwner(identity.userId).keys } catch (_: SkillRegistryInvalid) { emptySet() }
     private fun listing(identity: Identity): Map<String, Any> {
-        val copies = overrides.forOwner(identity.userId).keys
+        val copies = copiesOf(identity)
         return mapOf("skills" to builtin.visible(identity).map { entry(identity, it, copies) },
             "defaultsOff" to defaultsOff(identity).sorted(), "packaged" to builtin.skills.map { it.name })
     }
@@ -90,7 +92,7 @@ class SkillRoutes(val builtin: BuiltinSkills, private val learned: ModelSkills, 
     /** One skill with its full text, as the Skills page edits it; a name the user cannot see is not found. */
     private fun detail(identity: Identity, name: String): Map<String, Any>? {
         val skill = builtin.visible(identity).find { it.name == name } ?: return null
-        return mapOf("name" to name, "source" to source(skill), "customized" to (name in overrides.forOwner(identity.userId).keys),
+        return mapOf("name" to name, "source" to source(skill), "customized" to (name in copiesOf(identity)),
             "description" to skill.description, "content" to skill.body)
     }
     private fun saveOwn(identity: Identity, name: String, body: ByteArray): Map<String, Any> {

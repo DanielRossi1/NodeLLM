@@ -36,7 +36,7 @@ class McpServerRoutes(private val broker: ToolBroker?) {
                 "ping" -> result(id, JsonObject())
                 "tools/list" -> result(id, JsonObject().apply { add("tools", toolList(identity, tools)) })
                 "tools/call" -> result(id, toolCall(identity, tools, call.params()))
-                "resources/list" -> result(id, JsonObject().apply { add("resources", McpCatalog.resources(identity, tools)) })
+                "resources/list" -> result(id, JsonObject().apply { add("resources", McpCatalog.resources()) })
                 "resources/read" -> result(id, McpCatalog.read(identity, tools, call.params().get("uri")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: throw RpcFailure(-32602, "resources/read needs a uri")))
                 "prompts/list" -> result(id, JsonObject().apply { add("prompts", McpCatalog.prompts()) })
                 "prompts/get" -> result(id, McpCatalog.prompt(call.params().get("name")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: throw RpcFailure(-32602, "prompts/get needs a name")))
@@ -51,18 +51,14 @@ class McpServerRoutes(private val broker: ToolBroker?) {
 
     private fun initialize(params: JsonObject): JsonObject {
         val requested = params.get("protocolVersion")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.length <= 32 }
-        return JsonObject().apply {
-            addProperty("protocolVersion", requested ?: PROTOCOL)
-            add("capabilities", JsonObject().apply { add("tools", JsonObject().apply { addProperty("listChanged", false) }) })
-            add("serverInfo", JsonObject().apply { addProperty("name", "NodeLLM"); addProperty("version", "0.1") })
-        }
+        return JsonObject().apply { addProperty("protocolVersion", requested ?: PROTOCOL); add("capabilities", JsonObject().apply { add("tools", JsonObject().apply { addProperty("listChanged", false) }) }); add("serverInfo", JsonObject().apply { addProperty("name", "NodeLLM"); addProperty("version", "0.1") }) }
     }
 
     private fun toolList(identity: Identity, tools: ToolBroker): JsonArray {
         val array = JsonArray()
         for (definition in tools.definitions(identity)) {
             val id = definition["id"] as String
-            if (definition["available"] != true || definition["policy"] != "ALLOW" || tools.bound(id).isNotEmpty()) continue
+            if (definition["available"] != true || definition["policy"] != "ALLOW" || id == UserQuestion.NAME || tools.bound(id).isNotEmpty()) continue
             val schema = runCatching { ModelToolCatalog.select(tools, identity, listOf(id)).single() }.getOrNull() ?: continue
             array.add(JsonObject().apply {
                 addProperty("name", id); addProperty("description", schema.description); add("inputSchema", inputSchema(schema))
@@ -76,6 +72,7 @@ class McpServerRoutes(private val broker: ToolBroker?) {
             ?: throw RpcFailure(-32602, "tools/call needs a tool name")
         val definition = tools.definitions(identity).singleOrNull { it["id"] == name }
             ?: throw RpcFailure(-32602, "Unknown tool: $name")
+        if (name == UserQuestion.NAME) throw RpcFailure(-32602, "Tool $name is interactive in a NodeLLM chat and is not exposed over MCP")
         if (tools.bound(name).isNotEmpty()) throw RpcFailure(-32602, "Tool $name needs a project or chat binding and is not exposed over MCP")
         if (definition["available"] != true || definition["policy"] != "ALLOW")
             throw RpcFailure(-32602, "Tool $name is not ALLOWed by the master policy for MCP calls")

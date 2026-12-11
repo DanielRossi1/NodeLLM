@@ -6,7 +6,7 @@ import nodellm.core.*
 internal object ToolConsent {
     // Reading a node skill or the requester's own project file has no effect outside the conversation:
     // the master's policy alone decides it. Writes and external actions still follow the profile's approval mode.
-    private val readOnly = setOf(BuiltinSkills.NAME, ProjectWriteTool.READ, UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME)
+    private val readOnly = setOf(BuiltinSkills.NAME, BuiltinSkills.RUN, ProjectWriteTool.READ, UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME)
     /** web.fetch runs unattended only for a URL the conversation already showed; any other URL needs an explicit approval, in every mode. */
     private fun fetchNeedsApproval(run: ToolRun) = (run.tool == "web.fetch" || run.tool == BrowserTool.OPEN) && !FetchProvenance.autoFetchable(run.arguments["url"].orEmpty(), run.trusted)
     private val webReads = setOf("web.search", "web.fetch") + BrowserTool.AUTO_READ
