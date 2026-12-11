@@ -402,6 +402,13 @@ API e configurazione degli esecutori in [tools.md](tools.md). `GET /api/tools`
 restituisce stato reale e policy; `POST /api/tools/runs` ammette codice JavaScript
 o ricerca web configurata. Le approvazioni sono esclusivamente native master.
 
+`POST /mcp` espone gli stessi tool integrati come server MCP stateless
+(JSON-RPC 2.0, un messaggio per POST): metodi `initialize`, `ping`, `tools/list`
+e `tools/call`; le notifiche senza `id` ricevono `202` vuoto. Vale la stessa
+autenticazione a chiave e lo scope `inference:submit`. Sono elencati e chiamabili
+solo i tool con policy ALLOW e senza binding progetto/chat; `tools/call` passa
+dal broker, attende al massimo 30 s e non aggira mai un'approvazione ASK.
+
 ## Modelli e skills del master (revisione UX)
 
 Solo canale nativo, nessun privilegio admin trasferibile tramite chiave:

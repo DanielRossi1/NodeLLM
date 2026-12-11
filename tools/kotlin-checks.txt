@@ -164,6 +164,7 @@ nodellm.gateway.QuestionTranscriptChecksKt
 nodellm.android.ChannelWorkChecksKt
 nodellm.gateway.VisualOutputChecksKt
 nodellm.gateway.VisualToolsChecksKt
+nodellm.gateway.McpServerChecksKt
 nodellm.gateway.RootObjectClosureChecksKt
 nodellm.gateway.VisualJsonInputChecksKt
 nodellm.gateway.NodeWorkChecksKt

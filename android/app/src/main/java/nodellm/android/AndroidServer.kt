@@ -52,7 +52,7 @@ class AndroidServer private constructor(private val node: NodeRuntime, private v
             return early(session, Reply.error(403, "ORIGIN_REJECTED", "Origin is not allowed."))
         // Project history routes take query parameters (path, version); every other route keeps the path alone.
         val path = if (session.uri.startsWith("/api/projects/")) session.uri + (session.queryParameterString?.let { "?$it" } ?: "") else session.uri
-        if (path.startsWith("/api/") || path.startsWith("/v1/")) {
+        if (path.startsWith("/api/") || path.startsWith("/v1/") || path == "/mcp") {
             val credential = Gateway.credential(session.headers["authorization"], session.headers["x-api-key"])
             gateway.rejection(credential)?.let { return early(session, it) }
             val limit = RequestBodyLimits.maximumBytes(session.method.name, path, session.headers["content-type"])

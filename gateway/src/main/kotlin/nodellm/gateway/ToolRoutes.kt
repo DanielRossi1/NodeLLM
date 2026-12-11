@@ -5,6 +5,7 @@ import nodellm.core.*
 class ToolRoutes(private val broker: ToolBroker?) {
     fun handle(identity: Identity, native: Boolean, method: String, path: String, type: String?, body: ByteArray): Reply? {
         if (path == SandboxRoutes.PATH) return SandboxRoutes.reply(method)
+        if (path == McpServerRoutes.PATH) return McpServerRoutes(broker).handle(identity, method, path, type, body)
         if (!path.startsWith("/api/tools") && !path.startsWith("/api/admin/tool-approvals")) return null
         if (path.startsWith("/api/admin/") && !native) return Reply.error(403, "NATIVE_MASTER_REQUIRED", "Approve tools in the app on the phone.")
         val tools = broker ?: return Reply.error(503, "TOOLS_UNAVAILABLE", "Tool executors are unavailable on this runtime.")
