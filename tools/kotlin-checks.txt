@@ -163,6 +163,7 @@ nodellm.gateway.QuestionPresentationChecksKt
 nodellm.gateway.QuestionTranscriptChecksKt
 nodellm.android.ChannelWorkChecksKt
 nodellm.gateway.VisualOutputChecksKt
+nodellm.gateway.VisualToolsChecksKt
 nodellm.gateway.RootObjectClosureChecksKt
 nodellm.gateway.VisualJsonInputChecksKt
 nodellm.gateway.NodeWorkChecksKt

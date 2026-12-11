@@ -86,6 +86,6 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
     private fun saved() = Reply.json(200, mapOf("saved" to true))
 
     companion object {
-        val managedTools = listOf("web.search", "web.fetch", *BrowserTool.NAMES.toTypedArray(), UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME, "web.images", CodeRunTool.NAME, ProjectWriteTool.NAME, ProjectWriteTool.READ, ProjectEditTool.NAME, ProjectDeleteTool.NAME, ProjectMoveTool.NAME, ProjectListTool.NAME, ChatSearchTool.NAME, KnowledgeSearchTool.NAME, ModelSkills.CREATE, BuiltinSkills.NAME, "deep.research", "mcp.tools", "mcp.call", "skills.run")
+        val managedTools = listOf("web.search", "web.fetch", *BrowserTool.NAMES.toTypedArray(), UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME, "web.images", CodeRunTool.NAME, ProjectWriteTool.NAME, ProjectWriteTool.READ, ProjectEditTool.NAME, ProjectDeleteTool.NAME, ProjectMoveTool.NAME, ProjectListTool.NAME, ChatSearchTool.NAME, KnowledgeSearchTool.NAME, ChartTool.NAME, DiagramTool.NAME, ModelSkills.CREATE, BuiltinSkills.NAME, "deep.research", "mcp.tools", "mcp.call", "skills.run")
     }
 }

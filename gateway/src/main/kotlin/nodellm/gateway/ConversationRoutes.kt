@@ -59,7 +59,7 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
                     val effectiveSkills = requestedSkills ?: chat?.let { skills?.saved(identity, it) }
                     val selected: Set<String>? = skills?.selection(identity, effectiveSkills, BuiltinSkills.NAME in available)
                     if (chat != null && requestedSkills != null) selected?.let { skills?.remember(identity, chat, it) }
-                    val names = ModelToolCatalog.forConversation(((research ?: requested) + automatic(requested, beyond, library?.isNotEmpty() == true, saveSkill)
+                    val names = ModelToolCatalog.forConversation(((research ?: requested) + automatic(requested, beyond, library?.isNotEmpty() == true, saveSkill, VisualFormatting.kind(generation.messages.lastOrNull { it.role == "user" }?.content ?: ""))
                         .filter { it in available } + workTools(project, available)).distinct().filter { it != KnowledgeSearchTool.NAME || library != null }, generation.messages)
                     val indexSelected = if (engine.decision(identity, BuiltinSkills.NAME) == Decision.DENY) emptySet() else selected
                     val personalized = personal.personalize(identity, generation, indexSelected).let { request ->
@@ -100,10 +100,11 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
         fun workTools(project: String?, available: Set<String>): List<String> =
             listOf(CodeRunTool.NAME, ProjectListTool.NAME).filter { project != null && it in available }
         /** Policy-checked tools added without a toggle: archive search when the saved chat holds turns beyond the request, saving a skill when [saveSkill]
-         *  holds (the turn asks for one or the master allows it; the master approves each save unless allowed) next to the skill reader, and library search
-         *  when the user has documents. */
-        fun automatic(requested: List<String>, archiveBeyondRequest: Boolean, library: Boolean, saveSkill: Boolean) = listOfNotNull(
+         *  holds (the turn asks for one or the master allows it; the master approves each save unless allowed) next to the skill reader, library search
+         *  when the user has documents, and the matching visual tool only for an explicit chart or diagram request. */
+        fun automatic(requested: List<String>, archiveBeyondRequest: Boolean, library: Boolean, saveSkill: Boolean, visual: String? = null) = listOfNotNull(
             ChatSearchTool.NAME.takeIf { archiveBeyondRequest && requested.isNotEmpty() }, ModelSkills.CREATE.takeIf { BuiltinSkills.NAME in requested && saveSkill },
-            KnowledgeSearchTool.NAME.takeIf { requested.isNotEmpty() && library })
+            KnowledgeSearchTool.NAME.takeIf { requested.isNotEmpty() && library },
+            ChartTool.NAME.takeIf { visual == "chart" }, DiagramTool.NAME.takeIf { visual == "diagram" })
     }
 }

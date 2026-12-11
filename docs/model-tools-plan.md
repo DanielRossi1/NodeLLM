@@ -16,8 +16,8 @@ dentro una run fra una chiamata e l'altra; dai turni conclusi viene tolto quando
 | render_html | blocchi ```html in iframe opaco, avvio esplicito (UI) | PASS | PASS |
 | deep_research | web.search+web.fetch, 16 passi, 12 chiamate; tool chiusi e risposta finale se i risultati si ripetono | PASS | PASS (3 fonti, 10,6 min) |
 | MCP | client Streamable HTTP, server del master, token nel Keystore | PASS (+ HTTP/SSE loopback) | PASS (DeepWiki) |
-| grafici/schemi | ```chart e ```diagram, skill `charts` | PASS renderer | Alcuni casi PASS; Bonsai V11 1/3, qualità residua aperta |
-| memoria Work | `AGENTS.md` e file d'istruzioni nel contesto, skill `project-memory`/`project-files` | PASS | PASS |
+| grafici/schemi | tool `chart.create`/`diagram.create` validati dal broker; fallback blocchi ```chart/```diagram | PASS renderer/host | Alcuni casi PASS; Bonsai V11 1/3, qualità residua aperta |
+| memoria Work | `AGENTS.md` e file d'istruzioni nel contesto; regole in harness di sistema | PASS | PASS |
 | salva/condividi | Save image / Share sotto grafici e schemi, Save file / Share per HTML | PASS | PNG barre V11 write/reopen/receiver PASS; altri formati da estendere |
 
 ## Salvataggio e condivisione (richiesta del 17 ottobre)

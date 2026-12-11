@@ -27,7 +27,7 @@ class NodeRuntime(val context: Context) {
     val toolPolicy = ToolPolicy(masterOnly = setOf(nodellm.gateway.McpFindTool.NAME, nodellm.gateway.McpCallTool.NAME),
         initialRules = mapOf(nodellm.gateway.CodeRunTool.NAME to Decision.ASK, "web.search" to Decision.ALLOW, "web.fetch" to Decision.ALLOW, nodellm.gateway.UserQuestion.NAME to Decision.ALLOW, nodellm.gateway.CsvTool.NAME to Decision.ALLOW, nodellm.gateway.DocumentReadTool.NAME to Decision.ALLOW, nodellm.gateway.ProjectWriteTool.NAME to Decision.ASK, nodellm.gateway.ProjectWriteTool.READ to Decision.ALLOW, nodellm.gateway.ProjectListTool.NAME to Decision.ALLOW, nodellm.gateway.ProjectDeleteTool.NAME to Decision.ASK, nodellm.gateway.ProjectMoveTool.NAME to Decision.ASK, nodellm.gateway.BuiltinSkills.NAME to Decision.ALLOW,
         nodellm.gateway.ProjectEditTool.NAME to Decision.ASK, nodellm.gateway.ChatSearchTool.NAME to Decision.ALLOW, nodellm.gateway.ModelSkills.CREATE to Decision.ASK,
-        nodellm.gateway.KnowledgeSearchTool.NAME to Decision.ALLOW, nodellm.gateway.McpFindTool.NAME to nodellm.gateway.McpFindTool.DEFAULT_DECISION, nodellm.gateway.McpCallTool.NAME to Decision.ASK, nodellm.gateway.DeepResearch.NAME to Decision.ALLOW) +
+        nodellm.gateway.KnowledgeSearchTool.NAME to Decision.ALLOW, nodellm.gateway.ChartTool.NAME to Decision.ALLOW, nodellm.gateway.DiagramTool.NAME to Decision.ALLOW, nodellm.gateway.McpFindTool.NAME to nodellm.gateway.McpFindTool.DEFAULT_DECISION, nodellm.gateway.McpCallTool.NAME to Decision.ASK, nodellm.gateway.DeepResearch.NAME to Decision.ALLOW) +
         nodellm.gateway.BrowserTool.NAMES.associateWith { if (it == "browser.type") Decision.ASK else Decision.ALLOW } + NodePreferences.toolRules(preferences)) { rules ->
         check(NodePreferences.saveToolRules(preferences, rules)) { "Could not save tool policies" }
     }
@@ -80,7 +80,7 @@ class NodeRuntime(val context: Context) {
     /** Model browser: an offscreen WebView in the :browser process; one live session for the whole node. */
     val browserSessions = nodellm.gateway.BrowserSessions({ AndroidBrowserEngine(context) })
     private val nodeTools = listOf(nodellm.gateway.ProjectEditTool(workspace), nodellm.gateway.ProjectListTool(workspace), nodellm.gateway.ProjectDeleteTool(workspace), nodellm.gateway.ProjectMoveTool(workspace), nodellm.gateway.ChatSearchTool(workspace),
-        modelSkills.CreateTool(builtinSkills::reserved), nodellm.gateway.KnowledgeSearchTool(knowledge),
+        modelSkills.CreateTool(builtinSkills::reserved), nodellm.gateway.KnowledgeSearchTool(knowledge), nodellm.gateway.ChartTool, nodellm.gateway.DiagramTool,
         nodellm.gateway.McpFindTool(mcp), nodellm.gateway.McpCallTool(mcp)) + nodellm.gateway.BrowserTool.all(browserSessions)
     val toolBroker = ToolBroker(toolPolicy, AndroidTools(context, searchSecret), active, projects = workspace, skills = builtinSkills, documents = attachments.store, nodeTools = nodeTools)
     // Tool conversations span several long model turns plus an approval wait (measured 2–5 min per turn on the phone).

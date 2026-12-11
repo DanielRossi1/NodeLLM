@@ -26,7 +26,7 @@ object VisualFormatting {
     private const val EXAMPLE_CHART = "{\"type\":\"bar\",\"title\":\"Example\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Value\",\"values\":[2,3]}],\"unit\":\"\"}"
     private const val EXAMPLE_DIAGRAM = "{\"nodes\":[{\"id\":\"a\",\"label\":\"Start\"},{\"id\":\"b\",\"label\":\"End\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\"}]}"
     /** Always in the system prompt: names the two fenced formats and their keys, without the full examples. */
-    const val POINTER = "Charts and diagrams are built-in fenced JSON blocks, never Python, HTML or a promise to draw later: ```chart with type (bar, line or pie), " +
+    const val POINTER = "Charts and diagrams are built-in tools when offered (chart.create, diagram.create), otherwise fenced JSON blocks, never Python, HTML or a promise to draw later: ```chart with type (bar, line or pie), " +
         "title, x, series[{name, values}], unit; ```diagram with nodes[{id, label}] and edges[{from, to}]. Use valid JSON and the user's actual values; " +
         "copy a supplied unit verbatim; use null for missing values and never invent measurements."
 }
