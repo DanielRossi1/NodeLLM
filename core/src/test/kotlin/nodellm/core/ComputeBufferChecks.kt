@@ -32,5 +32,8 @@ fun main() {
     check(ComputeBuffer.streamedMicroBatch(2560, 32, 2048, false) == 928)
     check(ComputeBuffer.streamedMicroBatch(3072, 48, 8192, false) == 512 && ComputeBuffer.streamedMicroBatch(2048, 8, 256, false) == 256)
     check(ComputeBuffer.streamedMicroBatch(2048, 8, 65536, true) == 2048 && ComputeBuffer.streamedMicroBatch(0, 8, 2048, false) == 512)
+    // Crafted metadata must fail closed: overflow saturates instead of wrapping to the floor or dividing by zero.
+    check(ComputeBuffer.bytes(4294967295, 64, 0, 1048576, 512) == Long.MAX_VALUE) { "overflowing scores saturate" }
+    check(ComputeBuffer.streamedMicroBatch(2305843009213693952, 8, 2048, true) == 512) { "overflowing per-token falls back to automatic" }
     println("Compute buffer checks passed: ${points.size} measured points covered, floor, growth, fallback and ring micro-batch")
 }

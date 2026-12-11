@@ -16,6 +16,7 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
                       val disabledTools: Set<String> = emptySet(), val hasToken: Boolean = false)
     private val gson = Gson(); private var memory = emptyList<Server>()
     private val cache = mutableMapOf<String, Pair<Long, List<McpClient.Tool>>>()
+    private var cacheGeneration = 0L
     private val file get() = directory?.let { File(it, "servers.json") }
 
     @Synchronized fun list(): List<Server> = file?.takeIf { it.exists() }?.let {
@@ -28,8 +29,10 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
         require(servers.none { it.name.equals(name, true) }) { "A server with this name exists" }
         val secret = token?.let(McpToken::parse)
         val server = Server(UUID.randomUUID().toString(), name, url.trim(), hasToken = secret != null)
-        if (secret != null) vault.save("mcp-${server.id}", secret)
-        write(servers + server); return server
+        // Registry first, like update: a failed token save rolls the registry back instead of orphaning the secret.
+        write(servers + server)
+        if (secret != null) try { vault.save("mcp-${server.id}", secret) } catch (error: Exception) { write(servers); throw error }
+        return server
     }
     @Synchronized fun update(id: String, enabled: Boolean?, disabledTools: Set<String>?, token: String?): Server {
         val current = list().find { it.id == id } ?: throw NoSuchElementException("MCP server unavailable")
@@ -40,19 +43,21 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
         // Registry first: a failed commit leaves the old token; a failed token save restores the old registry.
         val previous = list(); write(previous.map { if (it.id == id) next else it })
         try { if (token != null) vault.save("mcp-$id", secret ?: "") } catch (error: Exception) { write(previous); throw error }
-        cache.remove(id); return next
+        cache.remove(id); cacheGeneration++; return next
     }
     @Synchronized fun remove(id: String): Boolean {
         val servers = list(); if (servers.none { it.id == id }) return false
-        write(servers.filter { it.id != id }); cache.remove(id); vault.save("mcp-$id", ""); return true // registry first: a failed commit keeps the token
+        write(servers.filter { it.id != id }); cache.remove(id); cacheGeneration++; vault.save("mcp-$id", ""); return true // registry first: a failed commit keeps the token
     }
 
     /** Tools of one server, from cache for ten minutes; [refresh] reconnects. Disabled tools stay listed for the master. */
     fun tools(id: String, refresh: Boolean = false): List<McpClient.Tool> {
-        val server = synchronized(this) { list().find { it.id == id } } ?: throw NoSuchElementException("MCP server unavailable")
+        val snapshot = synchronized(this) { (list().find { it.id == id } ?: throw NoSuchElementException("MCP server unavailable")) to cacheGeneration }
+        val server = snapshot.first
         synchronized(this) { cache[id]?.takeIf { !refresh && clock() - it.first < 600_000 }?.let { return it.second } }
         val tools = client(server.url, if (server.hasToken) vault.read("mcp-$id") else null).use { it.tools() }
-        synchronized(this) { cache[id] = clock() to tools }; return tools
+        // An update/remove during the fetch bumps the generation: its stale result must not resurrect the entry.
+        synchronized(this) { if (snapshot.second == cacheGeneration) cache[id] = clock() to tools }; return tools
     }
     /** Enabled tools of enabled servers, as "server/tool" with their metadata, for the model's search. */
     fun usable(): List<Pair<Server, McpClient.Tool>> = list().filter { it.enabled }.flatMap { server ->

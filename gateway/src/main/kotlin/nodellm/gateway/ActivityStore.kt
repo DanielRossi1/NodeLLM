@@ -44,7 +44,7 @@ class ActivityStore(private val root: File? = null, private val now: () -> Long 
             require(sample.model.length in 1..256 && sample.source in setOf("chat","api"))
             require(listOfNotNull(sample.input,sample.output,sample.durationMs,sample.firstTextMs).all { it >= 0 })
             val value = read(user);val day = now()/86_400_000
-            val rows = value.buckets.filter { it.day in (day-DAYS+1)..day }.toMutableList()
+            val rows = value.buckets.filter { it.day >= day-DAYS+1 }.toMutableList()
             val index = rows.indexOfFirst { it.day == day && it.model == sample.model && it.source == sample.source }
             val old = rows.getOrNull(index) ?: ActivityBucket(day,sample.model,sample.source)
             val next = old.copy(requests=old.requests+1,input=old.input+(sample.input ?: 0),output=old.output+(sample.output ?: 0),

@@ -26,15 +26,17 @@ class ModelStorage(internal val node: NodeRuntime) {
     /** Buffers a release of the loaded engine frees besides its weights: the written (resident) share of the lazily committed KV
      *  ([AutomaticLimits.Loaded.releasableKv]) plus the compute buffer, which is committed in full once the first decode ran (measured on the phone:
      *  a release returned weights + compute + written KV, 1509 MiB for Qwen3.5-2B). */
-    internal fun releasableKv(): Long = node.backend.memorySnapshot.let { snapshot ->
+    internal fun releasableKv(snapshot: Map<String, Any?>): Long {
         fun bytes(key: String) = (snapshot[key] as? Number)?.toLong()
-        AutomaticLimits.Loaded.releasableKv(bytes("kvBufferBytes"), bytes("kvResidentBytes")) + (bytes("computeBufferBytes") ?: 0L).coerceAtLeast(0L)
+        return AutomaticLimits.Loaded.releasableKv(bytes("kvBufferBytes"), bytes("kvResidentBytes")) + (bytes("computeBufferBytes") ?: 0L).coerceAtLeast(0L)
     }
+    internal fun releasableKv(): Long = releasableKv(node.backend.memorySnapshot)
     /** Weights a release frees: the model tensors (the engine's buffer total also counts repacked copies that are not returned); none when streamed. */
-    internal fun releasableWeights(): Long? = node.backend.memorySnapshot.let { snapshot ->
+    internal fun releasableWeights(snapshot: Map<String, Any?>, streamed: Boolean): Long? {
         val buffers = listOf("modelTensorBytes", "weightsBufferBytes").mapNotNull { (snapshot[it] as? Number)?.toLong()?.takeIf { value -> value > 0 } }
-        if (node.backend.loadedStreaming) 0L else buffers.minOrNull()
+        return if (streamed) 0L else buffers.minOrNull()
     }
+    internal fun releasableWeights(): Long? = releasableWeights(node.backend.memorySnapshot, node.backend.loadedStreaming)
     /** [releasableKv] once the cache is in use (written, or a quantized format that is committed at load); 0 before. */
     internal fun initializedKv(): Long = if (node.backend.memorySnapshot["cacheInitialized"] == true || node.backend.loadedKv != KvFormat.F16) releasableKv() else 0L
     /** What releasing the loaded engine returns before a load of [id] (null: a model outside the library, e.g. a search result): the one credit every pre-load estimate uses. */
@@ -42,9 +44,11 @@ class ModelStorage(internal val node: NodeRuntime) {
     /** The resident engine as the planners credit it (its KV, and its weights when [id] replaces it); null when nothing is loaded. */
     internal fun loadedEngine(id: String, active: nodellm.core.LocalModel? = activeRecord()): AutomaticLimits.Loaded? {
         if (node.backend.models.isEmpty()) return null
-        val snapshot = node.backend.memorySnapshot; val kv = releasableKv()
-        val weights = releasableWeights() ?: active?.descriptor?.bytes ?: 0L
-        return AutomaticLimits.Loaded(active?.id == id, kv, snapshot["cacheInitialized"] == true || node.backend.loadedKv != KvFormat.F16, weights)
+        // One snapshot for every share: KV, weights and residency must come from the same capture.
+        val snapshot = node.backend.memorySnapshot; val streamed = node.backend.loadedStreaming; val kvFormat = node.backend.loadedKv
+        val kv = releasableKv(snapshot)
+        val weights = releasableWeights(snapshot, streamed) ?: active?.descriptor?.bytes ?: 0L
+        return AutomaticLimits.Loaded(active?.id == id, kv, snapshot["cacheInitialized"] == true || kvFormat != KvFormat.F16, weights, streamed)
     }
     fun preset(id: String): nodellm.core.ModelPreset {
         val model = registry.get(id); val defaults = fallbackPreset()

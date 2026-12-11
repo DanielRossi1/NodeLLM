@@ -1,7 +1,7 @@
 import * as api from './api.js';
 // Skills for one chat: the guides the model may read here. Null selection means the user's default (the guides left on).
 // Names and descriptions come from the node and are data: always rendered with textContent by the sheet.
-let catalog = [], chosen = null, chatId = null, selectionRevision = 0, catalogRevision = 0, visible = false;
+let catalog = [], chosen = null, chatId = null, selectionRevision = 0, catalogRevision = 0, visible = false, saveChain = Promise.resolve();
 const client = () => api.sessionClient();
 const listeners = new Set();
 /** The sheet re-renders when the selection or the catalog changes. Returns the unsubscribe. */
@@ -48,7 +48,9 @@ export function toggle(name, on) {
 export function setAll(on) { chosen = bulkSelection(catalog, on); changed(); }
 function changed() {
   repaint();
-  if (chatId) client()(`/api/chats/${chatId}/skills`, { method: 'PUT', body: JSON.stringify({ skills: effective() }) }).catch(() => {});
+  if (!chatId) return;
+  const id = chatId, skills = effective();
+  saveChain = saveChain.then(() => client()(`/api/chats/${id}/skills`, { method: 'PUT', body: JSON.stringify({ skills }) })).catch(() => {});
 }
 
 /** Binds the Skills entry in the + menu; the returned cleanup drops any request still in flight. */

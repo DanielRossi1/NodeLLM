@@ -72,6 +72,18 @@ fun main() {
         check("Use SVG." in preloaded && "Run tests first." !in preloaded) { "only the selected mention preloads" }
         check(SkillMentions.apply(builtin, alice, request, setOf("code")).parameters.turnNotes.contains("Run tests first.")) { "selected mention preloads" }
         check(SkillMentions.names("mail a@code and @charts-2, @Bad") == listOf("charts-2")) { "email-like text and invalid names ignored" }
+        check(SkillMentions.apply(builtin, alice, request, emptySet()).parameters.turnNotes.isBlank()) { "empty selection preloads nothing (skills.read not offered path)" }
+        check(routes.saved(alice, chat) == listOf("charts")) { "saved selection readable for runs that omit the field" }
+
+        // Deleted chats free their selection slot: the per-owner cap must not brick later chats.
+        val small = ChatSkillStore(OwnedRecords(null, "sel", OwnedRecords.Limits(total = 10, perOwner = 2, valueBytes = 4096)))
+        val chatA = "123e4567-e89b-12d3-a456-426614174001"; val chatB = "123e4567-e89b-12d3-a456-426614174002"; val chatC = "123e4567-e89b-12d3-a456-426614174003"
+        small.put("alice", chatA, listOf("charts"), 1L); small.put("alice", chatB, listOf("charts"), 2L)
+        check(runCatching { small.put("alice", chatC, listOf("charts"), 3L) }.isFailure) { "per-owner cap reached" }
+        small.removeMissing("alice") { it == chatB }
+        check(small.get("alice", chatA) == null && small.get("alice", chatB) == listOf("charts")) { "missing chats pruned" }
+        small.put("alice", chatC, listOf("charts"), 4L)
+        check(small.get("alice", chatC) == listOf("charts")) { "slot freed for a new chat" }
 
         // Erasing a client removes its copies and chat selections; another user's records stay.
         check(routes.handle(alice, "PUT", "/api/skills/custom/code", json, """{"description":"Code copy.","content":"Copy text."}""".toByteArray())?.status == 200)

@@ -50,6 +50,24 @@ fun main() {
     check(admin.handle("POST", "/api/admin/mcp", """{"name":"bad","url":"ftp://x"}""".toByteArray())!!.status == 400)
     check(admin.handle("DELETE", "/api/admin/mcp/${java.util.UUID.randomUUID()}", byteArrayOf())!!.status == 404)
     check(admin.handle("DELETE", "/api/admin/mcp/${weather.id}", byteArrayOf())!!.status == 200 && secrets.isEmpty() && servers.list().isEmpty())
+    // A discovery racing an update must not resurrect the cleared cache entry (generation guard).
+    val entered = java.util.concurrent.CountDownLatch(1); val release = java.util.concurrent.CountDownLatch(1); var raceListings = 0
+    val blocking = object : McpConnection {
+        override fun tools(): List<McpClient.Tool> { entered.countDown(); release.await(5, java.util.concurrent.TimeUnit.SECONDS); raceListings++; return listOf(McpClient.Tool("t", "d", null)) }
+        override fun call(name: String, arguments: JsonObject): Pair<String, Boolean> = "ok" to false
+    }
+    val raceSecrets = mutableMapOf<String, String>()
+    val raceVault = object : SecretVault { override fun read(slot: String) = raceSecrets[slot]; override fun save(slot: String, secret: String) { if (secret.isBlank()) raceSecrets.remove(slot) else raceSecrets[slot] = secret } }
+    val raceServers = McpServers(null, raceVault, { 0L }) { _, _ -> blocking }
+    val raceServer = raceServers.add("race", "https://mcp.example/mcp", null)
+    val discover = Thread { raceServers.tools(raceServer.id) }.apply { start() }
+    check(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "discovery in flight" }
+    raceServers.update(raceServer.id, null, null, null)
+    release.countDown(); discover.join(5_000); check(!discover.isAlive)
+    val fetched = raceListings
+    raceServers.tools(raceServer.id)
+    check(raceListings == fetched + 1) { "stale discovery did not resurrect the cache" }
+
     // File-backed registry: a failed commit on removal keeps both the server and its token.
     val dir = java.nio.file.Files.createTempDirectory("mcp-registry").toFile()
     try {
@@ -57,6 +75,10 @@ fun main() {
         dir.resolve("servers.partial").resolve("x").mkdirs()
         check(runCatching { stored.remove(kept.id) }.isFailure && secrets["mcp-${kept.id}"] == "kept-token" && stored.list().single().id == kept.id)
         dir.resolve("servers.partial").deleteRecursively(); check(stored.remove(kept.id) && secrets.isEmpty() && McpServers(dir, vault).list().isEmpty())
+        // A failed add commit must not orphan the token in the vault.
+        dir.resolve("servers.partial").resolve("x").mkdirs()
+        check(runCatching { stored.add("orphan", "https://mcp.example/mcp", "orphan-token") }.isFailure && secrets.isEmpty() && stored.list().isEmpty()) { "failed add leaves no vault orphan" }
+        dir.resolve("servers.partial").deleteRecursively()
     } finally { dir.deleteRecursively() }
     check(McpClient.bounded(java.io.ByteArrayInputStream(ByteArray(McpClient.MAX_BYTES))).size == McpClient.MAX_BYTES &&
         runCatching { McpClient.bounded(java.io.ByteArrayInputStream(ByteArray(McpClient.MAX_BYTES + 1))) }.isFailure) { "replies are bounded without API 33 calls" }

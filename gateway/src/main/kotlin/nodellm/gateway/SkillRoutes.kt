@@ -36,7 +36,10 @@ class SkillRoutes(val builtin: BuiltinSkills, private val learned: ModelSkills, 
     fun index(identity: Identity, selected: Set<String>?): String = builtin.index(identity, selected)
     /** Remembers a chat's selection when the owner really owns the chat; a foreign or deleted chat is simply not remembered. */
     fun remember(identity: Identity, chat: String, selected: Set<String>) {
-        if (ownsChat(identity, chat)) chats.put(identity.userId, chat, selected.sorted(), clock())
+        if (ownsChat(identity, chat)) {
+            chats.removeMissing(identity.userId) { ownsChat(identity, it) }
+            chats.put(identity.userId, chat, selected.sorted(), clock())
+        }
     }
     /** The request with the text of every `@name` the latest user message mentions and the turn may use. */
     fun preload(identity: Identity, request: GenerationRequest, selected: Set<String>?): GenerationRequest = SkillMentions.apply(builtin, identity, request, selected)
@@ -51,6 +54,7 @@ class SkillRoutes(val builtin: BuiltinSkills, private val learned: ModelSkills, 
                 val names = JsonFields(body, setOf("skills")).data.get("skills")?.let { SkillSelection.parse(it) } ?: throw IllegalArgumentException("skills must be a list")
                 val allowed = builtin.selectable(identity, names)
                 require(allowed.size == names.size) { "Unknown or unavailable skill in the selection" }
+                chats.removeMissing(identity.userId) { ownsChat(identity, it) }
                 chats.put(identity.userId, chat, names.sorted(), clock())
                 Reply.json(200, mapOf("skills" to names.sorted()))
             }

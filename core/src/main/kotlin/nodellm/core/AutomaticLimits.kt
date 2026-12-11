@@ -27,15 +27,16 @@ object AutomaticLimits {
 
     /** The loaded engine. [ModelSwap] releases it before the new load: its resident KV is credited, and a reload of
      *  the same model is charged its weights once (released, then read again). F16 KV becomes resident on first use.
-     *  [weightsBytes] are the weights it holds in RAM (0 when streamed); another model's load releases them too. */
-    data class Loaded(val sameModel: Boolean, val kvBytes: Long, val cacheResident: Boolean, val weightsBytes: Long = 0L) {
+     *  [weightsBytes] are the weights it holds in RAM (0 when streamed, flagged by [streamed]: a streamed engine's
+     *  weights are not resident and are charged again on reload); another model's load releases them too. */
+    data class Loaded(val sameModel: Boolean, val kvBytes: Long, val cacheResident: Boolean, val weightsBytes: Long = 0L, val streamed: Boolean = false) {
         /** RAM the release frees before a load: the written KV and the weights it holds (a reload releases them too and reads them again,
          *  see [chargedWeights]); this is exactly what the plan made after the release finds as extra free RAM. */
         val releasedBytes: Long get() = (if (cacheResident) kvBytes else 0L) + weightsBytes
 
         /** Weights the next load charges: a model whose weights are held (credited above) is charged them again whether it is the same or another one;
          *  only a same-model record that reports no held weights counts them as already resident. */
-        fun chargedWeights(descriptor: ModelDescriptor): Long = if (sameModel && weightsBytes == 0L) 0L else descriptor.bytes
+        fun chargedWeights(descriptor: ModelDescriptor): Long = if (sameModel && weightsBytes == 0L && !streamed) 0L else descriptor.bytes
 
         companion object {
             /** KV the release really frees: the KV buffers are lazily committed, so only [residentBytes] (the written cells) go back to the OS;

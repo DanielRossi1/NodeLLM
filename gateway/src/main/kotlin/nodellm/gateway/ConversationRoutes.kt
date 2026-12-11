@@ -56,7 +56,8 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
                     // A damaged library index disables its search tool, not the owner's conversations.
                     val library = try { knowledge?.list(identity.userId) } catch (_: KnowledgeIndexInvalid) { null }
                     val saveSkill = SkillSaveRequest.asked(generation.messages, generation.parameters) || engine.skillSaveEnabled(identity)
-                    val selected: Set<String>? = skills?.selection(identity, requestedSkills, BuiltinSkills.NAME in available)
+                    val effectiveSkills = requestedSkills ?: chat?.let { skills?.saved(identity, it) }
+                    val selected: Set<String>? = skills?.selection(identity, effectiveSkills, BuiltinSkills.NAME in available)
                     if (chat != null && requestedSkills != null) selected?.let { skills?.remember(identity, chat, it) }
                     val names = ModelToolCatalog.forConversation(((research ?: requested) + automatic(requested, beyond, library?.isNotEmpty() == true, saveSkill)
                         .filter { it in available } + workTools(project, available)).distinct().filter { it != KnowledgeSearchTool.NAME || library != null }, generation.messages)
@@ -66,7 +67,7 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
                         .let { request -> if (research == null) request else request.copy(parameters = DeepResearch.withContext(request.parameters)) }
                         .let { request -> if (KnowledgeSearchTool.NAME !in names) request else request.copy(parameters =
                             KnowledgeSearchTool.withContext(request.parameters, library!!.map { it.name })) }
-                        .let { request -> skills?.preload(identity, request, selected) ?: request }
+                        .let { request -> skills?.preload(identity, request, if (BuiltinSkills.NAME in available) selected else emptySet()) ?: request }
                     // Work runs get the full step and call budget so a fix-run-fix cycle fits; chat keeps its defaults.
                     val steps = when { project != null -> ConversationGuards.MAXIMUM_STEPS; research != null -> DeepResearch.STEPS; else -> null }
                     val calls = when { project != null -> ConversationGuards.MAXIMUM_CALLS; research != null -> DeepResearch.CALLS; else -> null }

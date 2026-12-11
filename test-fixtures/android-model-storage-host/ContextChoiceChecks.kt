@@ -37,4 +37,18 @@ fun main(args: Array<String>) {
             println("Context choice repository checks passed ($name): preview ${pick.placement}, loaded 8192 as previewed, manual preset saved, out-of-range refused")
         }
     }
+    // Registered headers declaring a context below the engine minimum (or beyond Int range) stay listed instead of breaking library().
+    NodeRuntime(File(root, "tiny").also { check(it.mkdir()) }).use { node ->
+        val files = node.modelStorage.registry.directory.also { check(it.mkdir()) }
+        val tiny = File(files, "model-00000000-0000-4000-8000-000000000003.gguf")
+        ContextGgufFixture.write(tiny, numbers + ("context_length" to 64L), 8192L, listOf(TensorSpan("token_embd.weight", 0, listOf(1024L))))
+        val huge = File(files, "model-00000000-0000-4000-8000-000000000004.gguf")
+        ContextGgufFixture.write(huge, numbers + ("context_length" to 3_000_000_000L), 8192L, listOf(TensorSpan("token_embd.weight", 0, listOf(1024L))))
+        val tinyRecord = node.modelStorage.registry.register(tiny, "Tiny context")
+        val hugeRecord = node.modelStorage.registry.register(huge, "Huge context")
+        @Suppress("UNCHECKED_CAST") val listing = AndroidModelRepository(node).library() as Map<String, Any?>
+        @Suppress("UNCHECKED_CAST") val memory = listing["memory"] as Map<String, Any?>
+        check(memory.containsKey(tinyRecord.id) && memory.containsKey(hugeRecord.id)) { "library() lists degenerate contexts: ${memory.keys}" }
+        println("Context choice repository checks passed (degenerate contexts listed)")
+    }
 }

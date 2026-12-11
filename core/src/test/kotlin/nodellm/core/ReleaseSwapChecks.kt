@@ -11,7 +11,8 @@ fun main() {
     val pair = LibraryFixtures.qwen3vl.let { it.copy(bytes = it.bytes + ProjectorMemory.extraBytes(445_053_216L)) }
     // Active engines: resident Qwen3.5-2B with a small written KV, the same with a large written KV (long chat), and a streamed one holding no weights.
     val actives = listOf(AutomaticLimits.Loaded(false, 290 * mib, true, 1_270 * mib), AutomaticLimits.Loaded(false, 1_400 * mib, true, 1_270 * mib),
-        AutomaticLimits.Loaded(false, 300 * mib, true, 0L), AutomaticLimits.Loaded(true, 300 * mib, true, 1_270 * mib)) // last: reload of the resident Qwen3.5-2B
+        AutomaticLimits.Loaded(false, 300 * mib, true, 0L), AutomaticLimits.Loaded(true, 300 * mib, true, 1_270 * mib),
+        AutomaticLimits.Loaded(true, 300 * mib, true, 0L, streamed = true)) // last two: reloads of the resident / streamed Qwen3.5-2B
     var windows = 0; var refusals = 0
     for (loaded in actives) for (target in LibraryFixtures.all) for (before in listOf(900L, 1300L, 1800L, 2400L, 3000L, 3600L, 4500L).map { it * mib }) {
         if (loaded.sameModel && target !== LibraryFixtures.q35b2) continue   // a reload record describes the model that is loaded
@@ -50,5 +51,8 @@ fun main() {
     // A manual window the free RAM cannot take: the message names that window and a need above the free RAM (the release smoke printed 3277 free against 773 needed).
     val refused = runCatching { LoadPlanner.plan(LibraryFixtures.nanbeige, format, 2000 * mib, total, null, false, 15360, false) }.exceptionOrNull()?.message!!
     check("a context of 15360 tokens needs about" in refused && !refused.contains("smallest context")) { refused }
+    // A streamed same-model reload holds no weights in RAM: they are charged again, unlike a resident record reporting none.
+    check(AutomaticLimits.Loaded(true, 0L, true, 0L, streamed = true).chargedWeights(LibraryFixtures.q35b2) == LibraryFixtures.q35b2.bytes) { "streamed reload charges weights" }
+    check(AutomaticLimits.Loaded(true, 0L, true, 0L).chargedWeights(LibraryFixtures.q35b2) == 0L) { "resident reload with no held weights charges none" }
     println("Release swap checks passed ($windows offered windows and vision plans accepted after release, $refusals refusals consistent)")
 }

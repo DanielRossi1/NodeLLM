@@ -19,8 +19,8 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
               private val attachmentTransfers: RequestRateLimiter = RequestRateLimiter(RequestLimits.ATTACHMENT_PER_KEY_PER_MINUTE, RequestLimits.ATTACHMENT_BURST)) {
     private val personal = WorkspaceRoutes(workspace, skillContext, { engine.models.firstOrNull()?.defaultGeneration }, conversations?.let(::ConversationRunCleanup) ?: RunOwnerCleanup.NONE) { identity -> if (identity.role == Role.MASTER) masterOutputLimit() else keys.requestMaximum(identity) ?: 512 }
     private val admissions = AdmissionRoutes()
-    private val completions = ChatCompletions(engine, completionTimeoutMillis, personalize = personal::personalize)
-    private val tokens = TokenRoutes(engine, personal::personalize)
+    private val completions = ChatCompletions(engine, completionTimeoutMillis, personalize = { identity, request -> personal.personalize(identity, request, skills?.selection(identity, null, true)) })
+    private val tokens = TokenRoutes(engine, { identity, request -> personal.personalize(identity, request, skills?.selection(identity, null, true)) })
     private val promptRoutes = PromptRoutes(prompts); private val toolRoutes = ToolRoutes(tools); private val knowledgeRoutes = KnowledgeRoutes(knowledge)
     private val attachmentRoutes = AttachmentRoutes(attachments); private val conversationRoutes by lazy { ConversationRoutes(conversations, personal, knowledge, ::expand, skills, attachments?.images) }
     companion object {
@@ -140,7 +140,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         val expanded = try { expand(identity, request) } catch (error: IllegalArgumentException) {
             return Reply.error(400, "ATTACHMENT_UNAVAILABLE", error.message ?: "Attachment is unusable.")
         }
-        return try { Reply.json(202, engine.admission(engine.submit(identity, personal.personalize(identity, expanded), timeoutMillis = submission.timeoutMillis))) }
+        return try { Reply.json(202, engine.admission(engine.submit(identity, personal.personalize(identity, expanded, skills?.selection(identity, null, true)), timeoutMillis = submission.timeoutMillis))) }
         catch (error: QueueFull) { Reply.error(429, "QUEUE_FULL", error.message ?: "The queue is full. Try again later.") }
         catch (error: UsageLimit) { return Reply.error(429, "TOKEN_BUDGET_EXCEEDED", error.message ?: "Token budget exhausted.") }
         catch (error: ContextBudgetExceeded) { Reply.error(400, "CONTEXT_LIMIT", error.message ?: "The request exceeds the context limit.") }

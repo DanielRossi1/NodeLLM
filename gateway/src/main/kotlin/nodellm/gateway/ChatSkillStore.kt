@@ -14,6 +14,9 @@ class ChatSkillStore(private val records: OwnedRecords) {
         records.put(owner, chat, names.joinToString(","), now)
     }
 
+    /** Frees selections of chats the owner no longer has, so deleted chats do not consume the per-owner cap. */
+    fun removeMissing(owner: String, owned: (String) -> Boolean) = records.removeWhere(owner, owned)
+
     fun purge(owner: String) = records.purge(owner)
 
     companion object {

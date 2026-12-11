@@ -26,6 +26,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
      *  [selected] is read once by the caller, so a listing does not re-read the library for every model. */
     private fun memoryAssessment(id: String,descriptor: nodellm.core.ModelDescriptor,context: Int,cache: nodellm.core.KvFormat,free: Long,streaming: Boolean = false,
                                  selected: nodellm.core.LocalModel? = node.modelStorage.activeRecord()): Map<String,Any?> {
+        val context = context.coerceIn(128, nodellm.core.RuntimeLimits.MAX_CONTEXT)
         val active=loadedActive(id, selected)
         val resident=if(active) node.modelStorage.initializedKv() else 0L
         val held=if(active) nodellm.core.ModelMemory.heldByLoadedInstance(descriptor,observedWeights(id, selected),node.backend.loadedStreaming,resident) else 0L
@@ -84,7 +85,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val records=node.modelStorage.registry.list()
         // Read once for the whole listing: every model's assessment compares against the same selected record.
         val selected=node.modelStorage.activeRecord()
-        return mapOf("models" to records, "memory" to records.associate { model -> val preset=preset(model.id);val context=if(selected?.id==model.id)node.backend.models.firstOrNull()?.contextSize ?: preset.contextSize else if(preset.automatic)minOf(2048,model.descriptor.contextLength?.toInt() ?: 2048) else preset.contextSize; model.id to memoryAssessment(model.id,model.descriptor,context,preset.kvFormat,memory.availMem,preset.streaming,selected) }, "active" to selected?.id.takeIf { node.backend.models.isNotEmpty() },
+        return mapOf("models" to records, "memory" to records.associate { model -> val preset=preset(model.id);val context=if(selected?.id==model.id)node.backend.models.firstOrNull()?.contextSize ?: preset.contextSize else if(preset.automatic)minOf(2048L,model.descriptor.contextLength ?: 2048L).coerceAtLeast(128L).toInt() else preset.contextSize; model.id to memoryAssessment(model.id,model.descriptor,context,preset.kvFormat,memory.availMem,preset.streaming,selected) }, "active" to selected?.id.takeIf { node.backend.models.isNotEmpty() },
             "loadNotice" to node.modelStorage.loadNotice, "vision" to projectors.view(records),
             "task" to node.modelTask.view(), "notLoadable" to records.mapNotNull { m -> m.descriptor.notLoadable?.let { m.id to it } }.toMap(), "download" to downloads.view(), "ramAvailableBytes" to memory.availMem,
             "storageFreeBytes" to node.modelStorage.registry.directory.usableSpace,

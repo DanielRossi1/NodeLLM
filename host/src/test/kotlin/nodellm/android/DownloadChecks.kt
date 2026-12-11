@@ -21,6 +21,19 @@ private class FixtureConnection(private val data: ByteArray, private val offset:
     }
 }
 
+/** A connection that yields a single byte per attempt before EOF, with a valid resume range each time. */
+private class TrickleConnection(private val data: ByteArray, private val offset: Int) : HttpsURLConnection(URL("https://huggingface.co/fixture")) {
+    override fun connect() = Unit
+    override fun disconnect() = Unit
+    override fun usingProxy() = false
+    override fun getCipherSuite() = "fixture"
+    override fun getLocalCertificates(): Array<java.security.cert.Certificate>? = null
+    override fun getServerCertificates(): Array<java.security.cert.Certificate> = emptyArray()
+    override fun getResponseCode() = if (offset > 0) 206 else 200
+    override fun getHeaderField(name: String) = if (name == "Content-Range") "bytes $offset-${data.size - 1}/${data.size}" else null
+    override fun getInputStream() = java.io.ByteArrayInputStream(data, offset, minOf(1, data.size - offset))
+}
+
 fun main() {
     headerChecks()
     val root = File("build/download-tests").apply { deleteRecursively(); mkdirs() }
@@ -53,6 +66,7 @@ fun main() {
     await { restored.view().state == "COMPLETED" }
     check(offsets.last() == 262_144L && registry.list().single().sha256 == sha)
     check(registry.file(registry.list().single().id).readBytes().contentEquals(data))
+    restored.cancel(); check(restored.view().state == "COMPLETED") { "cancel after completion keeps the completed record" }
     val corrupt = ModelDownload({ModelRegistry(File(root,"corrupt"))},http,{}, { 2_000_000 }, fast)
     corrupt.start(variant.copy(sha256="0".repeat(64))); await { corrupt.view().state == "FAILED" }
     check(!File(root,"corrupt/${corrupt.view().fileName}.partial").exists())
@@ -93,5 +107,20 @@ fun main() {
     File(overlongRegistry.directory,"${overlong.view().fileName}.partial").writeBytes(data+ByteArray(20))
     gate = null; overlong.resume(); await { overlong.view().state == "COMPLETED" }
     check(offsets.last() == 0L && overlongRegistry.list().single().sha256 == sha)
+    // A trickle of one byte per attempt must fail closed quickly instead of looping forever.
+    val trickleData = ByteArray(1000)
+    val trickleOffsets = mutableListOf<Long>()
+    val trickleHttp = object : HubHttp() {
+        override fun open(address: String, range: Long?, end: Long?): HttpsURLConnection {
+            val offset = (range ?: 0).toInt(); synchronized(trickleOffsets) { trickleOffsets.add(offset.toLong()) }
+            return TrickleConnection(trickleData, offset)
+        }
+    }
+    val trickleRegistry = ModelRegistry(File(root, "trickle"))
+    val trickle = ModelDownload({ trickleRegistry }, trickleHttp, {}, { 2_000_000 }, fast)
+    trickle.start(HubVariant("fixture/model", "b".repeat(40), "trickle.gguf", 1000L, "0".repeat(64), "MIT"))
+    await { trickle.view().state == "FAILED" }
+    val tricklePartial = File(trickleRegistry.directory, "${trickle.view().fileName}.partial")
+    check(trickleOffsets.size in 8..12 && tricklePartial.length() in 1..16) { "trickle fails closed quickly: attempts=${trickleOffsets.size} bytes=${tricklePartial.length()} error=${trickle.view().error}" }
     println("Download checks passed: restart/resume Range, pause/cancel, exact SHA and size, model budget, repository traversal, unconfirmed Range restart")
 }

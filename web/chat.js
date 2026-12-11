@@ -33,7 +33,7 @@ export function open(id,beforeOpen=()=>{}) {
 }
 async function restore(id) {
   const captured=await clear(true);if(captured!==version)return;
-  try { const restored=await historyStore.load(id);if(captured!==version || !restored)return;messages=restored;tools.restoreSkills(id);
+  try { const restored=await historyStore.load(id);if(captured!==version || !restored)return;messages=restored;await tools.restoreSkills(id);
   paint();
   const pending = recovery.pending(messages);
   if (pending) {
@@ -75,7 +75,7 @@ export function paint() {
   versions.update(historyStore.versions(),busy(),open);
   if (!timeline && scroll && bottom) scroll.scrollTop = scroll.scrollHeight;
 }
-function draw(element,message,index){element.hidden=message.type==='assistant' && message.outputStarted===false && pendingTools.has(message.runId);const fresh=!animatedMessages.has(message);if(fresh)animatedMessages.add(message);element.className=`message ${message.type}${fresh||element.classList?.contains('enter')?' enter':''}`;messageRenderer.update(element,message,message.approvalCall && activeSession instanceof ConversationSession && activeSession.id===message.runId && !activeSession.cancelRequested ? (id,allow)=>activeSession.approve(id,allow,message.approvalCall) : null);actions.update(element,message,index,busy());continuation.update(element,message,index,busy());}
+function draw(element,message,index){element.hidden=message.type==='assistant' && message.outputStarted===false && pendingTools.has(message.runId);const fresh=!animatedMessages.has(message);if(fresh)animatedMessages.add(message);element.className=`message ${message.type}${fresh||element.classList?.contains('enter')?' enter':''}${element.classList?.contains?.('holding')?' holding':''}`;messageRenderer.update(element,message,message.approvalCall && activeSession instanceof ConversationSession && activeSession.id===message.runId && !activeSession.cancelRequested ? (id,allow)=>activeSession.approve(id,allow,message.approvalCall) : null);actions.update(element,message,index,busy());continuation.update(element,message,index,busy());}
 export function bind(openLogin) {
   const draftCleanup=draft.bind();
   const cleanup = tools.bind();

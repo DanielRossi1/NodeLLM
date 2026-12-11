@@ -14,13 +14,19 @@ class DownloadTransfer(private val http: HubHttp, private val retry: DownloadRet
                        private val stopped: () -> Boolean, private val report: (Long, Int, String?) -> Unit,
                        private val waitingNotice: () -> String = { DownloadNetworkPause.NOTICE_MANUAL_RESUME }) {
     fun fetch(variant: HubVariant, partial: File) {
-        var failures = 0
+        var failures = 0; var tinyStreak = 0
         while (partial.length() < variant.bytes) {
             val before = partial.length()
             try { attempt(variant, partial, failures) } catch (error: Exception) {
                 if (stopped()) throw error
                 val kind = DownloadRetry.classify(error) ?: throw error
-                if (partial.length() > before) failures = 0
+                val progress = partial.length() - before
+                if (progress > 0) {
+                    failures = 0
+                    // A trickle that resets the failure counter on every attempt would loop forever and hold the single download slot.
+                    if (progress < TINY_PROGRESS_BYTES) { tinyStreak++; if (tinyStreak >= MAX_TINY_ATTEMPTS) throw IOException("The download is making too little progress; check the connection and resume") }
+                    else tinyStreak = 0
+                }
                 if (!online()) { report(partial.length(), failures, waitingNotice()); throw DownloadNetworkPause(partial.length()) }
                 failures++
                 val limit = retry.limitFor(kind)
@@ -72,6 +78,8 @@ class DownloadTransfer(private val http: HubHttp, private val retry: DownloadRet
         }
         return range.groupValues[2].toLong() + 1
     }
+
+    private companion object { const val TINY_PROGRESS_BYTES = 65_536L; const val MAX_TINY_ATTEMPTS = 8 }
 
     private fun checkRunning() = check(!stopped()) { "Download paused" }
 

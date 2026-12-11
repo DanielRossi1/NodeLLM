@@ -57,6 +57,11 @@ fun main() {
     val nanbeige = model("nanbeige", "block_count" to 22L, "embedding_length" to 3072L, "attention.head_count" to 48L,
         "attention.head_count_kv" to 8L, "attention.key_length" to 128L, "attention.value_length" to 128L, "num_loops" to 2L)
     check(kv(nanbeige, 4096) == 738_197_504L) { "nanbeige KV spans block_count * num_loops layers" }
+    // Degenerate headers stay unknown instead of collapsing the KV estimate to zero.
+    check(kv(model("nanbeige", "block_count" to 2147483649L, "embedding_length" to 3072L, "attention.head_count" to 48L,
+        "attention.head_count_kv" to 8L, "num_loops" to 2L), 4096) == null) { "looped layer count overflow stays unknown" }
+    check(kv(model("llama", "block_count" to 32L, "embedding_length" to 4096L, "attention.head_count" to 32L,
+        "attention.head_count_kv" to 0L), 4096) == null) { "zero KV heads on a dense model stay unknown" }
 
     val loopedWithTable = ModelDescriptor.fromMetadata(meta("nanbeige", "block_count" to 22L, "embedding_length" to 3072L, "attention.head_count" to 48L,
         "attention.head_count_kv" to 8L, "num_loops" to 2L) + ("tensorInfos" to listOf(TensorSpan("blk.0.attn_q.weight", 0, listOf(64L, 64L)))), 1L)

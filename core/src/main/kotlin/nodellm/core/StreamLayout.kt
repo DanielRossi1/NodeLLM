@@ -13,7 +13,7 @@ data class StreamLayout(val fixedBytes: Long, val largestBlockBytes: Long, val n
                         val repeatsBlocks: Boolean = false) {
     /** Weights RAM of the plan the native loader uses when it fits: the cheaper of the two when this is a mixture. */
     val requiredWeightsBytes: Long get() {
-        val ring = Math.addExact(fixedBytes, RING_SLOTS * largestBlockBytes)
+        val ring = Math.addExact(fixedBytes, Math.multiplyExact(RING_SLOTS, largestBlockBytes))
         return if (mixture) minOf(nonExpertBytes, ring) else ring
     }
 
@@ -37,21 +37,24 @@ data class StreamLayout(val fixedBytes: Long, val largestBlockBytes: Long, val n
          *  A graph that repeats its blocks ([repeatsBlocks], nanbeige) cannot use the ring: the loader maps the whole file, so
          *  every weight byte is charged (native/placement.hpp). */
         fun from(tensors: List<TensorSpan>, repeatsBlocks: Boolean = false): StreamLayout? {
-            var fixed = 0L; var nonExpert = 0L; var raw = 0L
-            val blockTotals = HashMap<Int, Long>()
-            for (tensor in tensors) {
-                val bytes = tensor.bytes ?: return null
-                raw += bytes
-                val packed = align(bytes)
-                val expert = tensor.name.endsWith("_exps.weight")
-                if (!expert) nonExpert += packed
-                val block = BLOCK.find(tensor.name)?.groupValues?.get(1)?.toIntOrNull()
-                if (block == null) fixed += packed else blockTotals[block] = (blockTotals[block] ?: 0L) + packed
-            }
-            if (blockTotals.isEmpty()) return null
-            val mixture = tensors.any { it.name.endsWith("_exps.weight") }
-            if (repeatsBlocks) return StreamLayout(fixed + blockTotals.values.sum(), 0L, nonExpert, false, raw, true)
-            return StreamLayout(fixed, blockTotals.values.maxOf { it }, nonExpert, mixture, raw)
+            // Exact sums: individually valid tensor sizes can still overflow their totals; that is an unknown layout, not a negative charge.
+            try {
+                var fixed = 0L; var nonExpert = 0L; var raw = 0L
+                val blockTotals = HashMap<Int, Long>()
+                for (tensor in tensors) {
+                    val bytes = tensor.bytes ?: return null
+                    raw = Math.addExact(raw, bytes)
+                    val packed = align(bytes)
+                    val expert = tensor.name.endsWith("_exps.weight")
+                    if (!expert) nonExpert = Math.addExact(nonExpert, packed)
+                    val block = BLOCK.find(tensor.name)?.groupValues?.get(1)?.toIntOrNull()
+                    if (block == null) fixed = Math.addExact(fixed, packed) else blockTotals[block] = Math.addExact(blockTotals[block] ?: 0L, packed)
+                }
+                if (blockTotals.isEmpty()) return null
+                val mixture = tensors.any { it.name.endsWith("_exps.weight") }
+                if (repeatsBlocks) return StreamLayout(blockTotals.values.fold(fixed) { acc, v -> Math.addExact(acc, v) }, 0L, nonExpert, false, raw, true)
+                return StreamLayout(fixed, blockTotals.values.maxOf { it }, nonExpert, mixture, raw)
+            } catch (overflow: ArithmeticException) { return null }
         }
 
         private fun align(bytes: Long): Long = Math.multiplyExact(Math.floorDiv(Math.addExact(bytes, ALIGNMENT - 1), ALIGNMENT), ALIGNMENT)

@@ -39,6 +39,11 @@ fun main() {
         val parsed = ModelDescriptor.inspect(file)
         check(parsed.streamLayout == layout) { "parsed layout ${parsed.streamLayout}" }
     } finally { file.delete() }
+    // Individually valid tensor sizes whose sums overflow stay unknown instead of wrapping negative.
+    val huge = listOf(1_000_000_000_000_000_000L, 1_000_000_000_000_000_000L, 1_000_000_000_000_000_000L)
+        .map { TensorSpan("blk.0.a.weight", 0, listOf(it)) }
+    check(StreamLayout.from(huge) == null) { "overflowing tensor sums stay unknown" }
+    check(StreamLayout.from(listOf(TensorSpan("blk.0.a.weight", 0, listOf(2305843009213693950L)))) == null) { "align overflow stays unknown" }
     println("Stream layout checks passed: packed sizes, OLMoE golden layout and verdict, dense ring, GGUF tensor table")
 }
 

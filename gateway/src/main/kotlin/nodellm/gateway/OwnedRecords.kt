@@ -54,6 +54,12 @@ class OwnedRecords(private val file: File?, private val registry: String, privat
         write(kept); return true
     }
 
+    /** Drops one owner's records whose key fails [keepKey] (e.g. selections of chats that no longer exist). */
+    @Synchronized fun removeWhere(owner: String, keepKey: (String) -> Boolean) {
+        val current = salvage(); val kept = current.filter { it.owner != owner || keepKey(it.key) }
+        if (kept.size != current.size) write(kept)
+    }
+
     /** Removes every record of [owner]: the erase of a client's data. */
     @Synchronized fun purge(owner: String) {
         val current = salvage(); val kept = current.filterNot { it.owner == owner }

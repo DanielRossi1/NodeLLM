@@ -34,6 +34,17 @@ fun main() {
         retry.record("u",ActivitySample("m","chat",1,1,1,1))
         check(retry.view("u")["incomplete"]==true && ActivityStore(blocked) { time }.view("u")["incomplete"]==true)
     } finally { blocked.deleteRecursively() }
+    val futureFolder=Files.createTempDirectory("node-activity-future").toFile()
+    var futureTime=3000L*86_400_000
+    val future=ActivityStore(futureFolder) { futureTime }
+    try {
+        future.record("u",ActivitySample("m","chat",1,1,1,1))
+        futureTime=2999L*86_400_000
+        future.record("u",ActivitySample("m","chat",2,2,1,1))
+        futureTime=3000L*86_400_000
+        val days=(future.view("u")["buckets"] as List<*>).map { (it as ActivityBucket).day }
+        check(days.containsAll(listOf(2999L,3000L))) { "clock rollback keeps the future bucket: $days" }
+    } finally { futureFolder.deleteRecursively() }
     val master=Identity("master","native",Role.MASTER,Scopes.user);val keys=KeyRegistry()
     val a=keys.issue(master,Channel.NATIVE,"a",Scopes.user);val b=keys.issue(master,Channel.NATIVE,"b",Scopes.user)
     val recorded=ActivityStore();val backend=object:InferenceBackend {

@@ -23,10 +23,15 @@ object ComputeBuffer {
     /** Compute buffer of a model with the given shape at [context] tokens and [microBatch] tokens per micro-batch. */
     fun bytes(heads: Long, embedding: Long, vocabulary: Long, context: Int, microBatch: Int): Long {
         require(heads > 0 && embedding > 0 && vocabulary >= 0 && context > 0 && microBatch > 0)
-        val padded = (context + CONTEXT_PAD - 1) / CONTEXT_PAD * CONTEXT_PAD
-        val scores = 4L * microBatch * (heads + 1) * padded
-        val base = microBatch * BASE_BYTES_PER_EMBEDDING * embedding + LOGIT_BYTES_PER_TOKEN * vocabulary
-        return maxOf(FLOOR_BYTES, (scores + base) * SAFETY_PERCENT / 100 + FIXED_BYTES)
+        val padded = (context.toLong() + CONTEXT_PAD - 1) / CONTEXT_PAD * CONTEXT_PAD
+        // Exact arithmetic: overflowing metadata must saturate to a fail-closed huge need, never wrap to the floor.
+        val total = try {
+            val scores = Math.multiplyExact(Math.multiplyExact(Math.multiplyExact(4L, microBatch.toLong()), Math.addExact(heads, 1L)), padded)
+            val base = Math.addExact(Math.multiplyExact(Math.multiplyExact(microBatch.toLong(), BASE_BYTES_PER_EMBEDDING), embedding),
+                Math.multiplyExact(LOGIT_BYTES_PER_TOKEN, vocabulary))
+            Math.addExact(Math.multiplyExact(Math.addExact(scores, base), SAFETY_PERCENT) / 100, FIXED_BYTES)
+        } catch (overflow: ArithmeticException) { return Long.MAX_VALUE }
+        return maxOf(FLOOR_BYTES, total)
     }
 
     /** Estimate for [descriptor] under [placement]; the flat legacy margin when the metadata lacks heads or embedding. */
@@ -60,7 +65,11 @@ object ComputeBuffer {
     fun streamedMicroBatch(embedding: Long, heads: Long, context: Int, flash: Boolean): Int {
         val automatic = BatchPlanning.AUTOMATIC_STREAMING
         if (embedding <= 0 || heads <= 0 || context <= 0) return automatic
-        val perToken = 4L * (EMBEDDING_BUFFERS * embedding + FEED_FORWARD_BUFFERS * FEED_FORWARD_RATIO * embedding) + if (flash) 0L else 4L * heads * context
+        val perToken = try {
+            Math.addExact(Math.multiplyExact(4L, Math.addExact(Math.multiplyExact(EMBEDDING_BUFFERS, embedding),
+                Math.multiplyExact(Math.multiplyExact(FEED_FORWARD_BUFFERS, FEED_FORWARD_RATIO), embedding))),
+                if (flash) 0L else Math.multiplyExact(Math.multiplyExact(4L, heads), context.toLong()))
+        } catch (overflow: ArithmeticException) { return automatic }
         val limit = minOf(BatchPlanning.MAX, context).toLong()
         val fitting = ACTIVATION_ALLOWANCE / perToken
         val capped = if (fitting >= limit) limit else fitting

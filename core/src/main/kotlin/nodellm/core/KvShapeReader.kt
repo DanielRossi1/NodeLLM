@@ -45,8 +45,9 @@ internal object KvShapeReader {
 
         fun shape(): KvShape {
             val loops = if (arch == "nanbeige") positive("num_loops") ?: 1L else 1L
-            val layers = ((positive("block_count") ?: error("block_count missing")) * loops).toInt()
-            require(layers in 1..MAX_LAYERS)
+            val layerCount = Math.multiplyExact(positive("block_count") ?: error("block_count missing"), loops)
+            require(layerCount in 1..MAX_LAYERS)
+            val layers = layerCount.toInt()
             val headCount = perLayer("attention.head_count", layers, loops.toInt(), allowZero = false)
             val kvHeads = perLayer("attention.head_count_kv", layers, loops.toInt(), allowZero = true) ?: headCount ?: error("head counts missing")
             // llama.cpp defaults: head dimension = embedding / head_count[0]; SWA widths default to the full widths.
@@ -73,6 +74,8 @@ internal object KvShapeReader {
                 else full = full?.also { require(it == cls) { "non-uniform KV layers" } } ?: cls
             }
             val recurrentCount = recurrent.count { it }.toLong()
+            // Zero KV heads on a non-recurrent class is a degenerate header, not a free cache (MLA does not use heads).
+            require(mla || recurrentCount > 0 || ((full == null || full.kvHeads > 0) && (window == null || window.kvHeads > 0)))
             return KvShape(layers.toLong(), full ?: KvClass(0, keyLength, if (mla) null else valueLength), window, windowLayers,
                 windowSize, mla, if (recurrentCount == 0L) null else HybridLayout.of(data, arch, recurrentCount))
         }

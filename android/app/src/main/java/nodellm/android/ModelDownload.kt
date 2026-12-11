@@ -87,7 +87,7 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
     fun cancel(): ModelDownloadState = synchronized(lock) {
         restore(); stopped = true
         if (worker?.isAlive == true) { record.state = "CANCELLING"; save() }
-        else { record.fileName?.let { File(registry().directory, "$it.partial").delete() }; record = ModelDownloadState(); save() }
+        else if (record.state != "COMPLETED") { record.fileName?.let { File(registry().directory, "$it.partial").delete() }; record = ModelDownloadState(); save() }
         record.copy()
     }
     private fun launch() {
