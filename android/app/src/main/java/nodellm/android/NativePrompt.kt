@@ -40,7 +40,9 @@ internal class NativePrompt(systemPrompt: String, parameters: GenerationParamete
         val guidance = DeliberationGuidance.stable(parameters.tools.any { it.name == "user.ask" })
         val context = if (visualFormat == VisualOutputFormat.NONE) listOf(guidance,ResponseFormatting.CONTEXT,PromptSpans.untrusted(parameters.skillContext))
             else listOf(visualFormat.instruction)
-        system = (listOf(PromptSpans.strip(systemPrompt), NowContext.systemLine(now), ActionGuidance.TEXT, PromptSpans.untrusted(parameters.personalInstructions)) + context)
+        val preset = PromptSpans.strip(systemPrompt)
+        val parts = listOf(NodeInstructions.HARNESS) + (if (preset.isBlank() || preset == NodeInstructions.DEFAULT) emptyList() else listOf(preset))
+        system = (parts + listOf(NowContext.systemLine(now), ActionGuidance.TEXT, PromptSpans.untrusted(parameters.personalInstructions)) + context)
             .filter { it.isNotBlank() }.joinToString("\n\n").toByteArray()
     }
     /** The messages as the prompt renders them (generic tool turns merged, the pending reply appended). */
