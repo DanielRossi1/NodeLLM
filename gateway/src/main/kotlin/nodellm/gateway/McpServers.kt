@@ -63,6 +63,12 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
     fun usable(): List<Pair<Server, McpClient.Tool>> = list().filter { it.enabled }.flatMap { server ->
         runCatching { tools(server.id) }.getOrDefault(emptyList()).filter { it.name !in server.disabledTools }.map { server to it }
     }
+    fun usableResources(): List<Pair<Server, McpClient.Resource>> = list().filter { it.enabled }.flatMap { server ->
+        runCatching { client(server.url, if (server.hasToken) vault.read("mcp-${server.id}") else null).use { it.resources() } }.getOrDefault(emptyList()).map { server to it }
+    }
+    fun usablePrompts(): List<Pair<Server, McpClient.Prompt>> = list().filter { it.enabled }.flatMap { server ->
+        runCatching { client(server.url, if (server.hasToken) vault.read("mcp-${server.id}") else null).use { it.prompts() } }.getOrDefault(emptyList()).map { server to it }
+    }
     fun call(serverName: String, tool: String, arguments: com.google.gson.JsonObject): Pair<String, Boolean> {
         val generation = synchronized(this) { cacheGeneration }
         val server = list().find { it.name == serverName && it.enabled } ?: throw IllegalArgumentException("MCP server unavailable: $serverName")

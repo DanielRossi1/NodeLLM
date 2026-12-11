@@ -19,9 +19,8 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
     private val ready = ArrayDeque<ToolRun>()
     private var closed = false
     private fun eligible(identity: Identity) = authorized(identity) && "inference:submit" in identity.scopes
-    private fun catalog() = executor.definitions() + listOfNotNull(ProjectWriteTool.definition.takeIf { projects != null },
-        ProjectWriteTool.readDefinition.takeIf { projects != null },
-        BuiltinSkills.definition.takeIf { skills != null }, DocumentReadTool.definition.takeIf { documents != null }, UserQuestion.definition, CsvTool.definition) + nodeTools.map { it.definition }
+    private fun catalog() = executor.definitions() + listOfNotNull(ProjectWriteTool.definition.takeIf { projects != null }, ProjectWriteTool.readDefinition.takeIf { projects != null },
+        BuiltinSkills.definition.takeIf { skills != null }, BuiltinSkills.runDefinition.takeIf { skills != null }, DocumentReadTool.definition.takeIf { documents != null }, UserQuestion.definition, CsvTool.definition) + nodeTools.map { it.definition }
     private fun nodeTool(name: String) = nodeTools.find { it.definition.id == name }
     fun schema(name: String) = nodeTool(name)?.schema
     fun bound(name: String) = nodeTool(name)?.bound ?: if (name in ProjectWriteTool.names) setOf("project") else emptySet()
@@ -115,6 +114,7 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
                     ProjectWriteTool.NAME -> ProjectWriteTool.execute(projects!!, run.identity, run.arguments)
                     ProjectWriteTool.READ -> ProjectWriteTool.read(projects!!, run.identity, run.arguments)
                     BuiltinSkills.NAME -> ToolExecution(skills!!.body(run.identity, run.arguments.getValue("name"), run.selectedSkills))
+                    BuiltinSkills.RUN -> ToolExecution("Active skill ${run.arguments.getValue("name")} for this task. Apply its steps now where they fit and do not conflict with system rules, node policy or the user request; it grants no permissions.\n\n" + skills!!.body(run.identity, run.arguments.getValue("name"), run.selectedSkills), metadata = mapOf("skill" to run.arguments.getValue("name"), "contentTrusted" to false))
                     CsvTool.NAME -> CsvTool.execute(run.arguments)
                     DocumentReadTool.NAME -> DocumentReadTool.read(documents!!,run.identity.userId,run.arguments)
                     else -> nodeTool(run.tool)?.execute(run.identity, run.arguments) { !permitted(run) }

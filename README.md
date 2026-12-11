@@ -93,9 +93,9 @@ optional. `bash tools/run-host.sh` starts a development server on loopback witho
 
 ## Not included / limitations
 
-- MCP client: the protocol is partly implemented; the full client with discovery and per-tool permissions is not.
-- Knowledge base / RAG: no embeddings or semantic retrieval; attachments use lexical extraction only.
-- Deep research and image search.
+- MCP: HTTP tools/resources/prompts only, as client and as a built-in stateless server over the same policy broker. No stdio, OAuth, sampling, elicitation or persistent SSE sessions.
+- Knowledge base / RAG: no embeddings or semantic retrieval; attachments use lexical extraction and BM25 with light stemming only.
+- Video input and media generation (images, video, audio): not implemented. Deep research and image search are implemented.
 - Video input.
 - GPU or NPU acceleration. Inference runs on the CPU.
 - Sandbox languages beyond JavaScript, Python, Lua and SQL.

@@ -15,7 +15,9 @@ dentro una run fra una chiamata e l'altra; dai turni conclusi viene tolto quando
 | search_knowledge_base | libreria per utente + `knowledge.search` BM25 con citazioni | PASS | PASS (850 €, giorno 5) |
 | render_html | blocchi ```html in iframe opaco, avvio esplicito (UI) | PASS | PASS |
 | deep_research | web.search+web.fetch, 16 passi, 12 chiamate; tool chiusi e risposta finale se i risultati si ripetono | PASS | PASS (3 fonti, 10,6 min) |
-| MCP | client Streamable HTTP, server del master, token nel Keystore | PASS (+ HTTP/SSE loopback) | PASS (DeepWiki) |
+| MCP | client Streamable HTTP, server del master, token nel Keystore; resources/prompts in lettura | PASS (+ loopback) | PASS (DeepWiki) |
+| image search | `web.images` Openverse senza chiave, URL pubblici validati | PASS host (fake provider) | non verificato |
+| run skill | `skills.run`: attiva una guida elencata per il task corrente, stesso budget di `skills.read` | PASS host | non verificato |
 | grafici/schemi | tool `chart.create`/`diagram.create` validati dal broker; fallback blocchi ```chart/```diagram | PASS renderer/host | Alcuni casi PASS; Bonsai V11 1/3, qualità residua aperta |
 | memoria Work | `AGENTS.md` e file d'istruzioni nel contesto; regole in harness di sistema | PASS | PASS |
 | salva/condividi | Save image / Share sotto grafici e schemi, Save file / Share per HTML | PASS | PNG barre V11 write/reopen/receiver PASS; altri formati da estendere |
@@ -54,7 +56,7 @@ Non equivale a certificazione di ogni formato o applicazione destinataria.
 
 ## Limiti
 
-Knowledge base lessicale (BM25), non semantica. MCP solo HTTP(S), niente stdio né OAuth. La memoria di progetto è testo
+Knowledge base lessicale BM25 con stemming leggero, non semantica/embeddings. MCP solo HTTP(S): niente stdio, OAuth, sampling, elicitation, sessioni SSE persistenti o subscriptions; il server MCP integrato espone tools/resources/prompts stateless e solo tool ALLOW non vincolati. La memoria di progetto è testo
 del progetto: non concede permessi e il modello può sbagliare cosa annotare. Qualità del modello: errori di battitura
 e ragionamenti lunghi con effort alto restano; la ricerca su un telefono caldo (stato termico 3) è lenta.
 Esiti conservati nelle evidenze locali, separati per round, export e prompt cache.

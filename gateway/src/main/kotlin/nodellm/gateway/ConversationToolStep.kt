@@ -111,7 +111,7 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
             return
         }
         val id = admitted["id"] as String
-        if (call.name == UserQuestion.NAME) update { questionsAsked++ } else if (call.name == BuiltinSkills.NAME) update { skillReads++ }
+        if (call.name == UserQuestion.NAME) update { questionsAsked++ } else if (call.name in setOf(BuiltinSkills.NAME, BuiltinSkills.RUN)) update { skillReads++ }
         currentTool = id
         update { activeTool = id; calls++; ConversationNoProgress.ran(this); event("tool_start", mapOf("call" to call, "runId" to id, "bound" to tools.bound(call.name).filter { it in arguments }.associateWith { arguments.getValue(it) },
             "approvalExpiresAt" to (admitted["createdAt"] as Long) + tools.window)) }

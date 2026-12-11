@@ -82,7 +82,16 @@ class KnowledgeBase(private val root: File?, private val attachments: Attachment
         }.sortedByDescending { it.score }.take(limit)
     }
 
-    private fun words(value: String) = ChatSearchTool.fold(value).split(NON_WORD).filter { it.length >= 2 }
+    private fun words(value: String) = ChatSearchTool.fold(value).split(NON_WORD).filter { it.length >= 2 }.map { stem(it) }
+    /** Light suffix normalisation so inflected forms meet: studies/study, running/run, documents/document. Not semantic embeddings. */
+    private fun stem(word: String): String = when {
+        word.length > 4 && word.endsWith("ies") -> word.dropLast(3) + "y"
+        word.length > 5 && word.endsWith("ing") -> word.dropLast(3)
+        word.length > 4 && word.endsWith("ed") -> word.dropLast(2)
+        word.length > 4 && word.endsWith("es") -> word.dropLast(2)
+        word.length > 3 && word.endsWith("s") && !word.endsWith("ss") -> word.dropLast(1)
+        else -> word
+    }
     private fun atomic(target: File, bytes: ByteArray) {
         check(target.parentFile.isDirectory || target.parentFile.mkdirs())
         val partial = File(target.parentFile, "${target.name}.partial")

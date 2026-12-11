@@ -26,6 +26,10 @@ class McpFindTool(private val servers: McpServers) : NodeTool {
             if (output.length + line.length > ToolText.MODEL_CHARACTERS - 100) break
             output.append(line)
         }
+        val resources = servers.usableResources().take(8)
+        if (resources.isNotEmpty()) output.append("\nResources: " + resources.joinToString("; ") { (server, resource) -> "${server.name} ${resource.uri} (${resource.name})" })
+        val prompts = servers.usablePrompts().take(8)
+        if (prompts.isNotEmpty()) output.append("\nPrompts: " + prompts.joinToString("; ") { (server, prompt) -> "${server.name} ${prompt.name}" })
         return ToolExecution(output.toString(), metadata = mapOf("contentTrusted" to false))
     }
     /** "name (type, required): description" for each property, bounded. */

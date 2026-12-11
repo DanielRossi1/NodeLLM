@@ -75,13 +75,17 @@ class BuiltinSkills(private val learned: ModelSkills? = null, private val overri
 
     companion object {
         const val NAME = "skills.read"
+        const val RUN = "skills.run"
         private const val LIMIT = 40_000
         private const val BRIEF_LIMIT = 60
         /** Packaged skills loaded from the index; the index is rendered in every prompt, so the list stays short. */
         const val LISTED = 16
         val definition = ToolDefinition(NAME, "Skills", true, "Reads one of the node's skills; read-only, no side effects")
+        val runDefinition = ToolDefinition(RUN, "Run skill", true, "Activates one listed skill for the current task; read-only, applies no permissions")
         val schema = ModelTool(NAME, "Read the full text of one skill listed in your instructions, only before a task it covers; never for greetings or simple answers.",
-            "name", "Exact skill name from the list, for example charts.")
+            "name", "Exact skill name from the list.")
+        val runSchema = ModelTool(RUN, "Load one listed skill and mark it active for the current task, then apply its steps in this run. Same visibility and selection rules as skills.read; a skill grants no permissions.",
+            "name", "Exact skill name from the list.", listOf("task" to "The current task this skill should guide, at most 2000 characters."), optional = setOf("task"))
 
         internal fun parse(name: String, text: String): Skill? {
             val match = Regex("\\A---\\n(.*?)\\n---\\n", RegexOption.DOT_MATCHES_ALL).find(text.replace("\r\n", "\n")) ?: return null
@@ -95,5 +99,6 @@ class BuiltinSkills(private val learned: ModelSkills? = null, private val overri
         /** The model may write a guide's name with other case, separators, a "skills/" prefix or ".md"; the name itself is still required. */
         internal fun canonical(name: String): String = name.trim().lowercase().removePrefix("skills/").removeSuffix(".md").replace(Regex("[\\s_]+"), "-")
         fun validate(arguments: Map<String, String>) = require(arguments.keys == setOf("name") && arguments.getValue("name").length in 1..48)
+        fun validateRun(arguments: Map<String, String>) = require(arguments.keys.all { it in setOf("name", "task") } && arguments["name"]?.length in 1..48 && (arguments["task"]?.length ?: 0) <= 2000)
     }
 }

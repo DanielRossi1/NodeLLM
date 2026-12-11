@@ -36,6 +36,10 @@ class McpServerRoutes(private val broker: ToolBroker?) {
                 "ping" -> result(id, JsonObject())
                 "tools/list" -> result(id, JsonObject().apply { add("tools", toolList(identity, tools)) })
                 "tools/call" -> result(id, toolCall(identity, tools, call.params()))
+                "resources/list" -> result(id, JsonObject().apply { add("resources", McpCatalog.resources(identity, tools)) })
+                "resources/read" -> result(id, McpCatalog.read(identity, tools, call.params().get("uri")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: throw RpcFailure(-32602, "resources/read needs a uri")))
+                "prompts/list" -> result(id, JsonObject().apply { add("prompts", McpCatalog.prompts()) })
+                "prompts/get" -> result(id, McpCatalog.prompt(call.params().get("name")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: throw RpcFailure(-32602, "prompts/get needs a name")))
                 else -> rpc(id, -32601, "Method not found: $rpcMethod")
             }
         } catch (error: RpcFailure) { rpc(id, error.code, error.message ?: "Invalid params") }

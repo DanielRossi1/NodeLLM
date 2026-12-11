@@ -10,6 +10,7 @@ internal object ToolArguments {
             ProjectWriteTool.NAME -> ProjectWriteTool.validate(arguments)
             ProjectWriteTool.READ -> ProjectWriteTool.validateRead(arguments)
             BuiltinSkills.NAME -> BuiltinSkills.validate(arguments)
+            BuiltinSkills.RUN -> BuiltinSkills.validateRun(arguments)
             CsvTool.NAME -> CsvTool.validate(arguments)
             UserQuestion.NAME -> UserQuestion.validate(arguments)
             DocumentReadTool.NAME -> DocumentReadTool.validate(arguments)
