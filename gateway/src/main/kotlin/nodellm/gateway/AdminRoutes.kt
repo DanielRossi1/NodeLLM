@@ -52,6 +52,15 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
         path == "/api/admin/system-prompt" && method == "PUT" -> {
             control.setSystemPrompt(JsonFields(body, setOf("systemPrompt")).string("systemPrompt", 8000)); saved()
         }
+        path == "/api/admin/harness-prompt" && method == "PUT" -> {
+            val prompt = JsonFields(body, setOf("prompt")).string("prompt", 16000); require(prompt.isNotBlank())
+            control.setHarnessPrompt(prompt); saved()
+        }
+        path == "/api/admin/compaction" && method == "PUT" -> {
+            val data = JsonInput.objectFrom(body)
+            require(data.keySet() == setOf("enabled") && data.get("enabled").isJsonPrimitive && data.getAsJsonPrimitive("enabled").isBoolean)
+            control.setCompaction(data.get("enabled").asBoolean); saved()
+        }
         path == "/api/admin/port" && method == "PUT" -> {
             val port = JsonFields(body, setOf("port")).int("port")
             require(port in 1024..65535)

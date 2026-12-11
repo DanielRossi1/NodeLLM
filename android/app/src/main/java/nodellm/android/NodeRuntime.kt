@@ -130,8 +130,8 @@ class NodeRuntime(val context: Context) {
     val threads get() = preferences.getInt("threads", nodellm.core.ThreadPlanning.decodeThreads(cpuTopology))
 
     init {
-        NodePreferences.migratePort(preferences)
-        backend.systemPrompt = preferences.getString("system-prompt", null) ?: backend.systemPrompt
+        NodePreferences.migratePort(preferences); backend.systemPrompt = preferences.getString("system-prompt", null) ?: backend.systemPrompt
+        backend.harnessPrompt = preferences.getString("harness-prompt", null)?.takeIf { it.isNotBlank() } ?: backend.harnessPrompt; backend.compactionEnabled = preferences.getBoolean("compaction-enabled", false)
     }
 
     fun notifyUi() { uiListener?.invoke() }

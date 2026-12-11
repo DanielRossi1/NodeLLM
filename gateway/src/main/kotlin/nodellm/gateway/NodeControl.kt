@@ -22,6 +22,10 @@ interface NodeControl {
     /** Starts the CPU versus GPU check on the loaded model; progress and the verdict arrive through snapshot(). */
     fun runGpuSelfTest() { throw UnsupportedOperationException("The GPU check is available only on the phone") }
     fun setSystemPrompt(prompt: String)
+    /** Master-editable general harness that leads every system prompt; blank keeps it impossible here (reset uses the factory text). */
+    fun setHarnessPrompt(prompt: String) { throw UnsupportedOperationException("The general harness is editable only on the phone") }
+    /** Optional summary compaction of dropped rolling turns; off by default because it costs an extra generation. */
+    fun setCompaction(enabled: Boolean) { throw UnsupportedOperationException("Compaction is available only on the phone") }
     fun setPort(port: Int)
     /** Write-only provider credential; blank removes it. */
     fun setSearchKey(secret: String)

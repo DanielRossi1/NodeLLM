@@ -11,7 +11,7 @@ import nodellm.gateway.ToolCallInstructions
  */
 internal class NativePrompt(systemPrompt: String, parameters: GenerationParameters, private val fixedSystem: Boolean = false,
                             private val protocol: String? = ToolProtocols.MINICPM_XML, private val now: ZonedDateTime = parameters.nodeClock ?: ZonedDateTime.now(),
-                            turnMessages: List<ChatMessage> = emptyList()) {
+                            turnMessages: List<ChatMessage> = emptyList(), harnessPrompt: String = NodeInstructions.HARNESS) {
     /** Size class of the latest turn; it drives the reasoning switch and the reasoning ceiling. */
     val weight: TurnWeight = TurnComplexity.weigh(turnMessages, parameters)
     /** The reasoning switch of this turn; it is outside the system message, so the stable prefix is the same either way. */
@@ -41,7 +41,8 @@ internal class NativePrompt(systemPrompt: String, parameters: GenerationParamete
         val context = if (visualFormat == VisualOutputFormat.NONE) listOf(guidance,ResponseFormatting.CONTEXT,PromptSpans.untrusted(parameters.skillContext))
             else listOf(visualFormat.instruction)
         val preset = PromptSpans.strip(systemPrompt)
-        val parts = listOf(NodeInstructions.HARNESS) + (if (preset.isBlank() || preset == NodeInstructions.DEFAULT) emptyList() else listOf(preset))
+        val harness = PromptSpans.strip(harnessPrompt)
+        val parts = listOf(harness).filter { it.isNotBlank() } + (if (preset.isBlank() || preset == NodeInstructions.DEFAULT) emptyList() else listOf(preset))
         system = (parts + listOf(NowContext.systemLine(now), ActionGuidance.TEXT, PromptSpans.untrusted(parameters.personalInstructions)) + context)
             .filter { it.isNotBlank() }.joinToString("\n\n").toByteArray()
     }

@@ -22,7 +22,7 @@ export function bind() {
   show();
   const cleanupSkills = skills.bind(), cleanupApprovals = approvals.bind(), cleanupMcp = mcp.bind(client);
   const paintDevice = inferenceDevice.bind((method, path, body, done) => send(method, path, body, done));
-  for (const [form, inputs] of [['port-form', ['node-port']], ['model-limit-form', ['node-model-limit']], ['parallel-form', ['node-parallel']]])
+  for (const [form, inputs] of [['port-form', ['node-port']], ['model-limit-form', ['node-model-limit']], ['parallel-form', ['node-parallel']], ['harness-form', ['node-harness', 'node-compaction']]])
     inputs.forEach(id => field(id).addEventListener('input', () => dirty.add(form)));
 
   async function send(method, path, body, done) {
@@ -42,6 +42,16 @@ export function bind() {
   submit('model-limit-form', '/api/admin/model-limit', () => ({ maximumBytes:Number(field('node-model-limit').value) * 2**20 }), 'Limit saved.');
   submit('parallel-form', '/api/admin/parallel', () => ({ parallelRequests: Number(field('node-parallel').value) }), 'Saved. A loaded model reloads with the new lanes.');
   field('hub-form').onsubmit = async event => { event.preventDefault(); const secret = field('node-hub-key').value.trim(); if (!secret) { status('Paste a token before saving it.'); return; } if (await send('PUT','/api/admin/huggingface-key',{secret},'Token saved.')) field('node-hub-key').value = ''; };
+  field('harness-form').onsubmit = async event => {
+    event.preventDefault(); const button = event.currentTarget.querySelector('[type=submit]'); button.disabled = true;
+    const prompt = field('node-harness').value;
+    if (!prompt.trim()) { status('The general system prompt cannot be blank. Use Reset to factory prompt instead.'); button.disabled = false; return; }
+    if (await send('PUT', '/api/admin/harness-prompt', { prompt }, 'System prompt saved.')) {
+      if (await send('PUT', '/api/admin/compaction', { enabled: field('node-compaction').checked }, 'Settings saved.')) dirty.delete('harness-form');
+    }
+    if (active) button.disabled = false;
+  };
+  field('node-harness-reset').onclick = () => { if (state?.harnessDefault) send('PUT', '/api/admin/harness-prompt', { prompt: state.harnessDefault }, 'Factory system prompt restored.'); };
   field('node-battery').onclick = () => send('POST','/api/admin/node/background',{},'Android asks you to confirm. The state updates when you come back.');
   field('node-hub-remove').onclick = () => { if (window.confirm('Remove the Hugging Face token?')) send('PUT','/api/admin/huggingface-key',{secret:''},'Token removed.'); };
   field('search-form').onsubmit = async event => {
@@ -71,6 +81,7 @@ export function bind() {
     if (!dirty.has('port-form')) field('node-port').value = state.port;
     if (!dirty.has('model-limit-form')) field('node-model-limit').value = state.maximumModelBytes / 2**20;
     if (!dirty.has('parallel-form')) field('node-parallel').value = state.parallelRequests ?? 1;
+    if (!dirty.has('harness-form')) { field('node-harness').value = state.harnessPrompt || ''; field('node-compaction').checked = !!state.compactionEnabled; }
     field('node-parallel-note').textContent = state.parallelReason || (state.parallelLanes > 1
       ? `${state.parallelLanes} client requests are answered together; the phone keeps its own lane and never waits for them to finish.`
       : 'Client requests answered together. 1 answers one request at a time.');

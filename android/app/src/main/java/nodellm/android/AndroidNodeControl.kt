@@ -38,6 +38,8 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
             "threadTuning" to field("threadTuning") { node.tuning.status(active) },
             "logicalCpus" to Runtime.getRuntime().availableProcessors(),
             "systemPrompt" to field("systemPrompt") { node.backend.systemPrompt }, "port" to node.serverPort,
+            "harnessPrompt" to field("harnessPrompt") { node.backend.harnessPrompt }, "harnessDefault" to nodellm.core.NodeInstructions.HARNESS,
+            "compactionEnabled" to field("compactionEnabled") { node.backend.compactionEnabled },
             "listeningPort" to field("listeningPort") { node.server?.listeningPort }, "urls" to field("urls") { node.urls() }, "status" to node.status,
             "fingerprint" to field("fingerprint") { node.server?.certificateFingerprint },
             "searchConfigured" to field("searchConfigured") { node.searchSecret.configured() }, "huggingFaceConfigured" to field("huggingFaceConfigured") { node.huggingFaceSecret.configured() },
@@ -82,6 +84,18 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
         try { node.engine.reconfigure { node.backend.systemPrompt = prompt } }
         catch (_: IllegalStateException) { throw NodeBusy("Wait for running requests to finish before changing the system prompt.") }
         check(node.preferences.edit().putString("system-prompt", prompt).commit()) { "Could not save." }
+    }
+
+    /** Saved preference first; the live backend picks it up for the next generation (the system is re-encoded every turn). */
+    override fun setHarnessPrompt(prompt: String) {
+        node.operations.requireIdle()
+        check(node.preferences.edit().putString("harness-prompt", prompt).commit()) { "Could not save." }
+        node.backend.harnessPrompt = prompt
+    }
+
+    override fun setCompaction(enabled: Boolean) {
+        check(node.preferences.edit().putBoolean("compaction-enabled", enabled).commit()) { "Could not save." }
+        node.backend.compactionEnabled = enabled
     }
 
     override fun setPort(port: Int) {

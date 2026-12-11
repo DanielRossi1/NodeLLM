@@ -11,7 +11,7 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
                                          cancelled: () -> Boolean, onText: (String) -> Unit, lane: Boolean?): GenerationOutcome {
     val loaded = checkNotNull(loadedModel?.takeIf { handle != 0L && it.id == model }) { "Model unavailable" }
     check(parameters.tools.isEmpty() || loaded.tools) { "Tool template is not supported" }
-    val prompt = NativePrompt(systemPrompt,parameters,loaded.fixedSystemPrompt,loaded.toolProtocol, turnMessages = messages)
+    val prompt = NativePrompt(systemPrompt,parameters,loaded.fixedSystemPrompt,loaded.toolProtocol, turnMessages = messages, harnessPrompt = harnessPrompt)
     // A turn with images runs on the single sequence only: lanes, speculation and prefix snapshots never see image embeddings.
     check(!parallel.enabled || messages.none { it.images.isNotEmpty() }) { "Images are not available with parallel requests." }
     val limit = if (lane == false) parallel.slotContext else checkNotNull(loaded.contextSize) { "Model context size is unknown" }
@@ -26,7 +26,21 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
         if (cancelled()) return GenerationOutcome(FinishReason.CANCELLED,0,0)
         throw error
     }
-    val sent = selection?.messages ?: messages
+    var sent = selection?.messages ?: messages
+    if (compactionEnabled && lane == null && !parallel.enabled && selection != null &&
+        (selection.window.removedMessages > 0 || selection.window.transportRemovedMessages > 0)) {
+        val dropped = messages.take(tail.removedMessages) + RollingContext.droppedMessages(tail.messages, selection.messages)
+        val summary = if (dropped.isEmpty() || cancelled()) null else summarizeDropped(model, dropped, parameters, cancelled)
+        if (!summary.isNullOrBlank()) {
+            val compacted = listOf(RollingContext.compactionMessage(summary)) + sent
+            sent = try {
+                RollingContext.fit(compacted, limit, parameters.maximumTokens, cancelled) { input ->
+                    val encodedFit = prompt.encode(input)
+                    promptTokenIds(encodedFit.first, encodedFit.second, prompt.tools, prompt.thinking).size + vision.imageTokens(prompt.images(input))
+                }.messages
+            } catch (_: Exception) { sent }
+        }
+    }
     val encoded = prompt.encode(sent)
     val images = prompt.images(sent)
     check(images.isEmpty() || vision.ready) { "No vision projector is attached to the loaded model." }
@@ -48,6 +62,21 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
     if (selection != null && stats[2] != FinishReason.CANCELLED.ordinal) PromptTokenCheck.mismatch(selection.window.promptTokensAfter, stats[0])?.let { android.util.Log.w("NodeLLM", it) }
     return GenerationStepLog.report(prompt.weight, raw, started, GenerationOutcome(FinishReason.entries[stats[2]],stats[0],stats[1],selection?.window?.copy(transportRemovedMessages=tail.removedMessages,
         transportRemovedTurns=tail.removedTurns), stats[4] == 1, GenerationTimings(stats[5], stats[6], stats[7], stats[3], stats[8], stats[9], stats[10], stats[11], stats[12])))
+}
+
+/** Optional compaction: one short locked generation over the dropped turns only; any failure falls back to plain dropping. */
+private fun NativeBackend.summarizeDropped(model: String, dropped: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean): String? {
+    val transcript = dropped.joinToString("\n") { "${it.role}: ${it.content}" }.take(12_000)
+    if (transcript.isBlank() || cancelled()) return null
+    val summaryParameters = parameters.copy(maximumTokens = 320, temperature = 0.0, thinkingEffort = "low", personalInstructions = "",
+        tools = emptyList(), skillContext = "", rollingContext = false, clientInstructions = "", latestUserReply = "", turnNotes = "",
+        visualOutputFormat = VisualOutputFormat.NONE, structuredGrammar = "", structuredGrammarKind = null, callsBlocked = false)
+    val out = StringBuilder()
+    val outcome = runCatching { generateSummary(model, listOf(ChatMessage("user",
+        "Summarize the following earlier conversation excerpt for continuity. Keep facts, decisions, names, numbers and open tasks; drop repetition. Reply with the summary only:\n\n$transcript")),
+        summaryParameters, cancelled) { out.append(it) } }.getOrNull() ?: return null
+    if (cancelled() || outcome.reason == FinishReason.CANCELLED) return null
+    return out.toString().trim().take(2000).takeIf { it.isNotBlank() }
 }
 
 /**

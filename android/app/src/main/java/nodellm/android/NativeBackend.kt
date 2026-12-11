@@ -12,11 +12,11 @@ class NativeBackend : InferenceBackend {
     @Volatile internal var hints: AdpfHints? = null
     @Volatile private var model: ModelCapabilities? = null
     @Volatile var systemPrompt: String = DEFAULT_SYSTEM_PROMPT
+    /** Master-editable general harness (Settings); the factory text remains the reset default. Optional summary compaction is off by default. */
+    @Volatile var harnessPrompt: String = NodeInstructions.HARNESS; @Volatile var compactionEnabled: Boolean = false
     @Volatile var loadedThreads: Int = 0; internal set; @Volatile var loadedThreadsBatch: Int = 0; internal set
     @Volatile var loadedKvCache: KvCacheMode = KvCacheMode.F16; private set; @Volatile var loadedValueCache: KvCacheMode = KvCacheMode.F16; private set; @Volatile var loadedStreaming: Boolean = false; private set; @Volatile var loadedWeightsInRam: Boolean = false; private set
-    @Volatile var loadedBatch: BatchSettings = BatchSettings(0, 0); private set
-    /** Where the layers of the loaded model run (GPU: native/gpu-backend.hpp); CPU while nothing is loaded. */
-    @Volatile var loadedDevice: InferenceDevice = InferenceDevice.CPU; private set
+    @Volatile var loadedBatch: BatchSettings = BatchSettings(0, 0); private set; @Volatile var loadedDevice: InferenceDevice = InferenceDevice.CPU; private set
     /** K and V precisions of the loaded context. */
     val loadedKv: KvFormat get() = KvFormat(loadedKvCache, loadedValueCache)
     /** Master diagnostic of the last load (see NativeLoadSummary); empty before the first load. */
@@ -60,6 +60,9 @@ class NativeBackend : InferenceBackend {
     internal fun generateWarmUp(model: String, messages: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean) =
         if (parallel.enabled) GenerationOutcome(FinishReason.CANCELLED, 0, 0) // lanes keep no prefix snapshots
         else try { generateLocked(model, messages, parameters, cancelled) {} } finally { prefetch.refresh() }
+    /** Compaction summary only: locked like a warm-up, but its text goes to [onText] and no signature is recorded. */
+    internal fun generateSummary(model: String, messages: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome =
+        if (parallel.enabled) GenerationOutcome(FinishReason.CANCELLED, 0, 0) else try { generateLocked(model, messages, parameters, cancelled, onText) } finally { prefetch.refresh() }
     @Synchronized private fun generateLocked(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
                           cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome = runGeneration(model, messages, parameters, cancelled, onText, null)
     /** Parallel lanes run without the backend lock: the native step group serializes the context (docs/continuous-batching.md). */
@@ -103,7 +106,7 @@ class NativeBackend : InferenceBackend {
     override fun promptTokens(model: String, messages: List<ChatMessage>, parameters: GenerationParameters): IntArray = waiters.counted(this) {
         check(handle != 0L && this.model?.id == model) { "Model unavailable" }
         check(parameters.tools.isEmpty() || this.model?.tools == true) { "Tool template is not supported" }
-        val prompt = NativePrompt(systemPrompt, parameters, this.model?.fixedSystemPrompt == true, this.model?.toolProtocol, turnMessages = messages)
+        val prompt = NativePrompt(systemPrompt, parameters, this.model?.fixedSystemPrompt == true, this.model?.toolProtocol, turnMessages = messages, harnessPrompt = harnessPrompt)
         val encoded = prompt.encode(messages)
         nativePromptTokens(handle, encoded.first, encoded.second, prompt.tools, prompt.thinking)
     }
