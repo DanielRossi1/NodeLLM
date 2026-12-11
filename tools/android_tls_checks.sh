@@ -22,7 +22,7 @@ if len(matches)!=1:raise SystemExit('Snapshot fingerprint expression changed: re
 Path(sys.argv[1]).write_text('import nodellm.android.*\nimport nodellm.core.SnapshotFields\nfun <T> field(name: String, block: () -> T): T? = SnapshotFields.read(mutableListOf(), name, null, block)\nfun snapshotFingerprint(node: NodeRuntime): String? = '+matches[0]+'\n')
 PY
 mapfile -t tls_sources < <(find test-fixtures/android-tls-host -maxdepth 1 -name '*.kt' | sort)
-tls_sources+=(android/app/src/main/java/nodellm/android/TlsIdentity.kt android/app/src/main/java/nodellm/android/AndroidServer.kt)
+tls_sources+=(android/app/src/main/java/nodellm/android/TlsIdentity.kt android/app/src/main/java/nodellm/android/AndroidServer.kt gateway/src/main/kotlin/nodellm/gateway/ServerCaches.kt)
 tls_sources+=(android/app/src/main/java/nodellm/android/ConnectionPool.kt gateway/src/main/kotlin/nodellm/gateway/Reply.kt core/src/main/kotlin/nodellm/core/SnapshotFields.kt gateway/src/main/kotlin/nodellm/gateway/RequestBodyLimits.kt android/app/src/main/java/nodellm/android/ConnectionLimits.kt android/app/src/main/java/nodellm/android/ConnectionAdmission.kt android/app/src/main/java/nodellm/android/ConnectionHandler.kt android/app/src/main/java/nodellm/android/RequestDeadline.kt android/app/src/main/java/nodellm/android/ConnectionFailure.kt)
 tls_sources+=(test-fixtures/android-response-host/GatewayStubs.kt test-fixtures/android-response-host/AndroidLogStub.kt "$output_dir/SnapshotUnderTest.kt")
 java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \

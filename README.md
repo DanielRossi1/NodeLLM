@@ -21,6 +21,8 @@ Captured on a Samsung SM-A528B (CPU inference, Qwen3.5-2B Q4_K_M).
 - Local chat on the phone with streaming answers, Markdown, copyable code and collapsible reasoning.
 - Model library: import a GGUF file, or search and download GGUF files from Hugging Face inside the app
   (resumable, SHA-256 verified), with per-model presets and an estimated RAM check before download.
+  The context window is set with a slider and planned against the RAM available on the phone; what does
+  not fit is streamed from storage.
 - HTTPS server on a stable port (default 8080) with a LAN web UI. Clients authenticate with API keys
   and never receive master privileges.
 - Global priority queue: the master's requests always run first. Client priorities are set per key and endpoint.
@@ -29,7 +31,8 @@ Captured on a Samsung SM-A528B (CPU inference, Qwen3.5-2B Q4_K_M).
 - Image input for vision models with a verified projector: attach a picture or take a photo in chat.
 - Sandboxed code tools for JavaScript (QuickJS), Python (MicroPython), Lua and SQL (SQLite),
   with fixed time, memory and output limits and no file, network or process access.
-- Text skills, enabled by the master and always available to the model under the node policy.
+- Text skills you can browse and edit in the app. Each chat selects which skills the model can use,
+  under the policy set by the master.
 - Optional Brave Search key for web search.
 
 ## Requirements
@@ -92,7 +95,7 @@ optional. `bash tools/run-host.sh` starts a development server on loopback witho
 - MCP client: the protocol is partly implemented; the full client with discovery and per-tool permissions is not.
 - Knowledge base / RAG: no embeddings or semantic retrieval; attachments use lexical extraction only.
 - Deep research and image search.
-- Vision and video input. Images are not processed by the model.
+- Video input.
 - GPU or NPU acceleration. Inference runs on the CPU.
 - Sandbox languages beyond JavaScript, Python, Lua and SQL.
 - Tool calls in OpenAI format on `/v1/chat/completions`.

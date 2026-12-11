@@ -29,8 +29,19 @@ object AutomaticLimits {
      *  the same model is charged its weights once (released, then read again). F16 KV becomes resident on first use.
      *  [weightsBytes] are the weights it holds in RAM (0 when streamed); another model's load releases them too. */
     data class Loaded(val sameModel: Boolean, val kvBytes: Long, val cacheResident: Boolean, val weightsBytes: Long = 0L) {
-        /** RAM the release frees before a load: KV buffers, plus the weights when a different model replaces it. */
-        val releasedBytes: Long get() = (if (cacheResident) kvBytes else 0L) + (if (sameModel) 0L else weightsBytes)
+        /** RAM the release frees before a load: the written KV and the weights it holds (a reload releases them too and reads them again,
+         *  see [chargedWeights]); this is exactly what the plan made after the release finds as extra free RAM. */
+        val releasedBytes: Long get() = (if (cacheResident) kvBytes else 0L) + weightsBytes
+
+        /** Weights the next load charges: a model whose weights are held (credited above) is charged them again whether it is the same or another one;
+         *  only a same-model record that reports no held weights counts them as already resident. */
+        fun chargedWeights(descriptor: ModelDescriptor): Long = if (sameModel && weightsBytes == 0L) 0L else descriptor.bytes
+
+        companion object {
+            /** KV the release really frees: the KV buffers are lazily committed, so only [residentBytes] (the written cells) go back to the OS;
+             *  crediting the whole [bufferBytes] of a 32K window promised ~1.4 GiB that a release never returned. Unknown residency keeps the buffer. */
+            fun releasableKv(bufferBytes: Long?, residentBytes: Long?): Long = (bufferBytes ?: 0L).let { buffer -> residentBytes?.coerceIn(0L, buffer) ?: buffer }
+        }
     }
 
     /** [fits] is false when even the minimum context does not fit, null when the KV layout is unknown. */
@@ -52,10 +63,10 @@ object AutomaticLimits {
         val ceiling = ceiling(descriptor)
         val credit = loaded?.releasedBytes ?: 0L
         // Resident loads plan against the resident budget (ResidentBudget); streamed loads keep the measured free RAM.
-        val free = (if (streamed) availableBytes else ResidentBudget.bytes(availableBytes, totalBytes)) + credit
+        val free = if (streamed) availableBytes + credit else ResidentBudget.bytes(availableBytes, totalBytes, credit)
         // One rule (MemoryNeed): resident weights, or the streamed plan (mapped or ring) the loader would take; unknown when the layout is.
         val budgets = MemoryVerdict.Budgets(free, free)
-        val weights = if (loaded?.sameModel == true) 0L else descriptor.bytes
+        val weights = loaded?.chargedWeights(descriptor) ?: descriptor.bytes
         fun fits(context: Int): Boolean? =
             (if (streamed) MemoryNeed.streamed(descriptor, context, format, free) else MemoryNeed.resident(descriptor, context, format, weights))
                 ?.let { MemoryVerdict.fits(it, budgets) }

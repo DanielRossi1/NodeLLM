@@ -13,12 +13,14 @@ class AndroidServer private constructor(private val node: NodeRuntime, private v
     constructor(node: NodeRuntime, gateway: Gateway = node.gateway, port: Int = node.serverPort) : this(node, gateway, port, null)
     constructor(node: NodeRuntime, certificateFingerprint: String) : this(node, node.gateway, node.serverPort, certificateFingerprint)
     init { setAsyncRunner(ConnectionPool()) }
-    /** Each request is isolated: an exception or a stack overflow becomes a generic 500 and the worker survives. */
+    /** Each request is isolated: any exception or error except a VM failure becomes a generic 500 and the worker survives. */
     override fun serve(session: IHTTPSession): Response {
         val response = try { answer(session) }
-        catch (_: Exception) { internalError() }
-        catch (_: StackOverflowError) { internalError() }
-        catch (error: VirtualMachineError) { throw error } // Logged once by ConnectionPool before the worker ends.
+        catch (error: Throwable) {
+            // Only a real VM failure (OutOfMemoryError, InternalError) may end the worker; ConnectionPool logs it once.
+            if (error is VirtualMachineError && error !is StackOverflowError) throw error
+            internalError()
+        }
         if (ActiveConnection.finishRequest()) response.closeConnection(true)
         return response
     }
@@ -37,9 +39,13 @@ class AndroidServer private constructor(private val node: NodeRuntime, private v
         }
     }
 
+    /** Interface enumeration is slow on Android and the set changes rarely: reuse it for a few seconds. */
+    private val nodeAddresses = TtlValue(5_000) { node.addresses() + "127.0.0.1" + "localhost" }
+    private val staticAssets = AssetCache()
+
     private fun answer(session: IHTTPSession): Response {
         val host = session.headers["host"]
-        val allowed = (node.addresses() + "127.0.0.1" + "localhost").map { "$it:$listeningPort" }
+        val allowed = nodeAddresses.get().map { "$it:$listeningPort" }
         if (host !in allowed) return early(session, Reply.error(403, "HOST_REJECTED", "Host is not allowed."))
         val origin = session.headers["origin"]
         if (origin != null && origin != "https://$host")
@@ -58,7 +64,7 @@ class AndroidServer private constructor(private val node: NodeRuntime, private v
         }
         if (session.method != Method.GET) return early(session, missing)
         val file = WebAssets.files[path] ?: return early(session, missing)
-        val bytes = node.context.assets.open(file).use { it.readBytes() }
+        val bytes = staticAssets.read(file) { node.context.assets.open(file).use { it.readBytes() } }
         val response = newFixedLengthResponse(Response.Status.OK, WebAssets.type(file), bytes.inputStream(), bytes.size.toLong())
         WebAssets.headersFor(path).forEach { (key, value) -> response.addHeader(key, value) }
         return unread(session, response)

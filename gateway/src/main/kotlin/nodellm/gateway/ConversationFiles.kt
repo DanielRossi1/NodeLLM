@@ -1,19 +1,12 @@
 package nodellm.gateway
 
 import java.io.File
-import java.io.FileOutputStream
+import nodellm.core.AtomicWrite
 
 /** All renames stay in one directory. Hooks inject host I/O failures without changing storage policy. */
 internal class ConversationFiles(private val fault: (String, String) -> Unit = { _, _ -> }) {
     fun write(file: File, bytes: ByteArray) {
-        val temporary = File(file.parentFile, "${file.name}.partial")
-        fault(file.name, "write")
-        FileOutputStream(temporary).use {
-            it.write(bytes); fault(file.name, "sync"); it.fd.sync()
-        }
-        fault(file.name, "rename")
-        check(temporary.renameTo(file)) { "Could not commit conversation journal: ${file.name}" }
-        fault(file.name, "committed")
+        AtomicWrite.write(file, bytes, "Could not commit conversation journal: ${file.name}") { fault(file.name, it) }
     }
     fun remove(file: File) {
         if (!file.exists()) return

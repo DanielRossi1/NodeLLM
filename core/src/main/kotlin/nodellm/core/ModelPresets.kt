@@ -53,8 +53,7 @@ class ModelPresets(private val directory: File) {
         val bytes = gson.toJson(preset).toByteArray(); require(bytes.size <= 65_536)
         check(directory.isDirectory || directory.mkdirs())
         val partial = File(directory,"$id.partial")
-        java.io.FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
-        check(partial.renameTo(file)) { "Could not save the preset" }
+        AtomicWrite.write(file, bytes, "Could not save the preset", partial)
     }
     @Synchronized fun remove(id: String) { val file = file(id); check(!file.exists() || file.delete()) }
 }

@@ -3,7 +3,6 @@ package nodellm.core
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.io.File
-import java.io.FileOutputStream
 
 /**
  * The master's explicit association of one language model with one projector. It stores the projector's SHA-256 and
@@ -45,10 +44,8 @@ class ProjectorLinks(private val directory: File) {
 
     private fun save(links: List<ProjectorLink>) {
         check(directory.isDirectory || directory.mkdirs())
-        val partial = File(directory, "projectors.partial")
         val bytes = gson.toJson(links).toByteArray(); require(bytes.size <= MAXIMUM_BYTES) { "Projector links exceed their storage limit" }
-        FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
-        check(partial.renameTo(file)) { "Could not save the projector association" }
+        AtomicWrite.write(file, bytes, "Could not save the projector association", File(directory, "projectors.partial"))
     }
     companion object { const val MAXIMUM_LINKS = 100; const val MAXIMUM_BYTES = 65_536L }
 }

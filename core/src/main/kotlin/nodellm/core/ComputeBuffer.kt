@@ -33,8 +33,14 @@ object ComputeBuffer {
     fun bytes(descriptor: ModelDescriptor, context: Int, placement: WeightPlacement, flash: Boolean = false): Long {
         val heads = descriptor.attentionHeads; val embedding = descriptor.embeddingLength
         if (heads == null || embedding == null) return RuntimeLimits.RUNTIME_MARGIN_BYTES
-        val batch = microBatch(placement, embedding, heads, context, flash)
-        return bytes(heads, embedding, descriptor.vocabularySize ?: 0L, context, batch)
+        return bytes(heads, embedding, descriptor.vocabularySize ?: 0L, context, microBatch(descriptor, placement, context, flash))
+    }
+
+    /** Micro-batch of [placement] for [descriptor]: what the loader uses, so the KV estimate (sliding-window cells depend on it) and the compute buffer agree. */
+    fun microBatch(descriptor: ModelDescriptor, placement: WeightPlacement, context: Int, flash: Boolean = false): Int {
+        descriptor.microBatchOverride?.let { return it }
+        val heads = descriptor.attentionHeads; val embedding = descriptor.embeddingLength
+        return if (heads == null || embedding == null) RuntimeLimits.MICRO_BATCH else microBatch(placement, embedding, heads, context, flash)
     }
 
     /** n_ubatch the loader uses: preset automatic for a resident or mapped load, the activation-bounded choice for the block ring. */

@@ -36,7 +36,7 @@ class BuiltinSkills(private val learned: ModelSkills? = null, private val overri
     private fun fromLearned(read: (ModelSkills) -> List<ModelSkills.Entry>): List<Skill> = try {
         learned?.let(read)?.map { Skill(it.name, it.description, it.body, it.owner) } ?: emptyList()
     } catch (_: SkillRegistryInvalid) { emptyList() }
-    fun reserved(): Set<String> = skills.map { it.name }.toSet()
+    fun reserved(): Set<String> = (skills.map { it.name } + indexNames).toSet()
 
     /** The visible skills the turn may use: all of them when [selected] is null, otherwise only the selected names. */
     fun available(identity: Identity, selected: Set<String>? = null): List<Skill> = visible(identity).filter { selected == null || it.name in selected }
@@ -56,15 +56,21 @@ class BuiltinSkills(private val learned: ModelSkills? = null, private val overri
         if (sentence.length <= BRIEF_LIMIT) sentence else sentence.take(BRIEF_LIMIT).substringBeforeLast(' ') }
 
     /** Node-wide lookup for Administration. Model reads use the identity-scoped overload. */
-    fun body(name: String): String = found(name, all()).body
+    fun body(name: String): String = (find(name, all()) ?: onDemand(canonical(name), null) ?: throw UnknownSkill(name, all().map { it.name })).body
     /** A model read: the guide must be visible to [identity] and, when [selected] is given, selected for this chat. */
     fun body(identity: Identity, name: String, selected: Set<String>? = null): String {
-        val skill = found(name, visible(identity))
+        val visible = visible(identity)
+        val skill = find(name, visible) ?: onDemand(canonical(name), identity) ?: throw UnknownSkill(name, visible.map { it.name })
         if (selected != null && skill.name !in selected) throw SkillNotSelected(skill.name)
         return skill.body
     }
-    private fun found(name: String, available: List<Skill>): Skill =
-        available.find { it.name == name } ?: available.find { it.name == canonical(name) } ?: throw UnknownSkill(name, available.map { it.name })
+    private fun find(name: String, available: List<Skill>): Skill? = available.find { it.name == name } ?: available.find { it.name == canonical(name) }
+    /** A packaged guide the index announces but [LISTED] left out: loaded when asked for, with the user's own copy taking precedence. */
+    private fun onDemand(name: String, identity: Identity?): Skill? {
+        if (name !in indexNames) return null
+        val copy = identity?.let { id -> try { overrides?.forOwner(id.userId)?.get(name) } catch (_: SkillRegistryInvalid) { null } }
+        return copy ?: read("skills/$name.md")?.let { parse(name, it) }
+    }
 
     companion object {
         const val NAME = "skills.read"

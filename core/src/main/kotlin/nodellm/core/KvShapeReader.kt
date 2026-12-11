@@ -30,11 +30,13 @@ internal object KvShapeReader {
         private fun raw(suffix: String): Any? = data["$arch.$suffix"]
         private fun number(value: Any?): Long? = (value as? Number)?.toLong()
         private fun positive(suffix: String): Long? = number(raw(suffix))?.also { require(it > 0) }
-        /** One value per layer: a scalar applies to all layers, an array must have exactly one entry per layer. */
-        private fun perLayer(suffix: String, layers: Int, allowZero: Boolean): List<Long>? {
+        /** One value per layer: a scalar applies to all layers, an array has one entry per layer, or per physical block when the
+         *  blocks are looped ([loops] passes): llama.cpp copies the block values into every loop (nanbeige.cpp), so they are replicated here. */
+        private fun perLayer(suffix: String, layers: Int, loops: Int, allowZero: Boolean): List<Long>? {
             val values = when (val value = raw(suffix)) {
                 null -> return null
-                is List<*> -> value.map { requireNotNull(number(it)) }.also { require(it.size == layers) }
+                is List<*> -> value.map { requireNotNull(number(it)) }.let { list ->
+                    if (list.size == layers) list else { require(loops > 1 && list.size * loops == layers); List(loops) { list }.flatten() } }
                 else -> List(layers) { requireNotNull(number(value)) }
             }
             require(values.all { if (allowZero) it >= 0 else it > 0 }) { "invalid $suffix" }
@@ -45,8 +47,8 @@ internal object KvShapeReader {
             val loops = if (arch == "nanbeige") positive("num_loops") ?: 1L else 1L
             val layers = ((positive("block_count") ?: error("block_count missing")) * loops).toInt()
             require(layers in 1..MAX_LAYERS)
-            val headCount = perLayer("attention.head_count", layers, allowZero = false)
-            val kvHeads = perLayer("attention.head_count_kv", layers, allowZero = true) ?: headCount ?: error("head counts missing")
+            val headCount = perLayer("attention.head_count", layers, loops.toInt(), allowZero = false)
+            val kvHeads = perLayer("attention.head_count_kv", layers, loops.toInt(), allowZero = true) ?: headCount ?: error("head counts missing")
             // llama.cpp defaults: head dimension = embedding / head_count[0]; SWA widths default to the full widths.
             val embedding = positive("embedding_length")
             val defaultDimension = embedding?.let { e -> headCount?.first()?.let { h -> require(e % h == 0L); e / h } }

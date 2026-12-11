@@ -3,12 +3,12 @@ const interactive='button,a,summary,input,textarea,select,[contenteditable="true
 export function bind(list,open) {
   let timer=null,contact=null,suppressUntil=0;
   const row=target=>target?.closest?.('.message[data-actions="true"]');
-  const cancel=()=>{clearTimeout(timer);timer=null;contact=null;};
+  const cancel=()=>{clearTimeout(timer);timer=null;contact?.anchor?.classList?.remove('holding');contact=null;};
   const down=event=>{
     cancel();
     if(!['touch','pen'].includes(event.pointerType) || event.isPrimary===false || event.target.closest(interactive))return;
     const anchor=row(event.target);if(!anchor)return;
-    contact={id:event.pointerId,x:event.clientX,y:event.clientY,anchor};
+    contact={id:event.pointerId,x:event.clientX,y:event.clientY,anchor};anchor.classList?.add('holding');
     timer=setTimeout(()=>{
       const held=contact;cancel();if(!held?.anchor.isConnected)return;
       if(open(held.anchor,held.x,held.y))suppressUntil=performance.now()+1200;

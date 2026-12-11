@@ -13,20 +13,20 @@ import nodellm.core.LoadPlanner
  * ([ProjectorPair.withPair]); when that plan does not fit resident, the model is planned and loaded text-only and the reason is kept.
  */
 internal fun ModelStorage.plannedLoad(id: String): () -> Unit {
-    val model = registry.get(id); val preset = preset(id)
+    val model = registry.get(id); val preset = preset(id); val described = model.descriptor.forPreset(preset)
     require((model.descriptor.contextLength ?: Long.MAX_VALUE) >= 128) { "This model declares a context length below 128 tokens and cannot be loaded." }
     // A saved KV format the model no longer supports falls back for this load only; the saved value stays.
-    val format = KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam(), totalRam())
+    val format = KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam() + releaseCredit(id), totalRam())
     format.reason?.let { android.util.Log.w("NodeLLM", "$it; loading ${format.format.label} for this load only") }
     val pair = ProjectorPair.forModel(model, projectors, registry)
-    val withPair = ProjectorPair.withPair(model.descriptor, pair)
+    val withPair = ProjectorPair.withPair(described, pair)
     fun plan(descriptor: nodellm.core.ModelDescriptor, loaded: AutomaticLimits.Loaded?) = ContextChoice.withReservedOutput(LoadPlanner.plan(descriptor, format.format, availableRam(), totalRam(), loaded,
         preset.automatic, preset.contextSize, preset.streaming), node.fixedPrompt(preset, id, count = false).tokens)
-    val before = runCatching { plan(withPair ?: model.descriptor, loadedEngine(id)) }.getOrElse { if (withPair == null) throw it else plan(model.descriptor, loadedEngine(id)) }
-    android.util.Log.i("NodeLLM", "load ${model.displayName}: planned ${before.context} tokens, streamed=${before.streamed} before release")
+    val before = runCatching { plan(withPair ?: described, loadedEngine(id)) }.getOrElse { if (withPair == null) throw it else plan(described, loadedEngine(id)) }
+    android.util.Log.i("NodeLLM", "load ${model.displayName}: planned ${before.context} tokens, streamed=${before.streamed} before release, ${availableRam() shr 20} MiB free plus ${(releaseCredit(id)) shr 20} MiB credited")
     val threads = threadsOf(id, preset)
     return { loadNotice = null
-        val textOnly = plan(model.descriptor, null)
+        val textOnly = plan(described, null)
         // The projector is reserved when the window is chosen: the largest resident window with the pair, never the streamed plan that would drop it.
         val joint = withPair?.takeIf { !preset.streaming }?.let { runCatching { LoadPlanner.residentPlan(it, format.format, availableRam(), totalRam(), null, preset.automatic, preset.contextSize)
             ?.let { found -> ContextChoice.withReservedOutput(found, node.fixedPrompt(preset, id, count = false).tokens) } }.getOrNull() }

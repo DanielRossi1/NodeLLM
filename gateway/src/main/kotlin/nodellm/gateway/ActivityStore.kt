@@ -1,8 +1,8 @@
 package nodellm.gateway
 
+import nodellm.core.AtomicWrite
 import com.google.gson.Gson
 import java.io.File
-import java.io.FileOutputStream
 import java.security.MessageDigest
 
 /** Only measured usage aggregates: no prompts, outputs, client keys or per-request identifiers. */
@@ -36,10 +36,8 @@ class ActivityStore(private val root: File? = null, private val now: () -> Long 
     private fun write(user: String, value: ActivityRecord) {
         val file = file(user) ?: run { memory[user] = value; return }
         check(file.parentFile.isDirectory || file.parentFile.mkdirs())
-        val partial = File(file.parentFile,file.name + ".partial")
         val bytes = gson.toJson(value).toByteArray();check(bytes.size <= 4 shl 20)
-        FileOutputStream(partial).use { it.write(bytes);it.fd.sync() }
-        check(partial.renameTo(file)) { "Cannot commit activity storage" }
+        AtomicWrite.write(file, bytes, "Cannot commit activity storage")
     }
     @Synchronized fun record(user: String, sample: ActivitySample) {
         try {

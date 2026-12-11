@@ -1,5 +1,6 @@
 package nodellm.gateway
 
+import nodellm.core.AtomicWrite
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import nodellm.core.SkillRegistryInvalid
@@ -7,7 +8,7 @@ import java.io.File
 
 /**
  * Owner-keyed text records in one strict JSON file (atomic writes, fail-closed reads). Used for per-user skill
- * customizations and per-chat skill selections. A damaged file is preserved and reported; it never rewrites itself.
+ * customizations and per-chat skill selections. A damaged file is preserved and reported by reads; writes and purges keep the valid records and rewrite it clean.
  */
 class OwnedRecords(private val file: File?, private val registry: String, private val limits: Limits) {
     data class Limits(val total: Int, val perOwner: Int, val valueBytes: Int)
@@ -21,10 +22,18 @@ class OwnedRecords(private val file: File?, private val registry: String, privat
         val source = file ?: return memory
         if (!source.exists()) return emptyList()
         if (!source.isFile || source.length() > MAX_BYTES) throw SkillRegistryInvalid(registry)
-        return SkillRegistryInvalid.entries(source.readBytes(), registry, limits.total, KEYS) { value ->
-            Record(SkillRegistryInvalid.string(value, "owner", 256), SkillRegistryInvalid.string(value, "key", 256),
-                SkillRegistryInvalid.string(value, "value", limits.valueBytes), SkillRegistryInvalid.long(value, "updatedAt"))
-        }.also { records -> if (records.map { it.owner to it.key }.toSet().size != records.size) throw SkillRegistryInvalid(registry) }
+        return SkillRegistryInvalid.entries(source.readBytes(), registry, limits.total, KEYS, entry = ::record)
+            .also { records -> if (records.map { it.owner to it.key }.toSet().size != records.size) throw SkillRegistryInvalid(registry) }
+    }
+    private fun record(value: JsonObject) = Record(SkillRegistryInvalid.string(value, "owner", 256), SkillRegistryInvalid.string(value, "key", 256),
+        SkillRegistryInvalid.string(value, "value", limits.valueBytes), SkillRegistryInvalid.long(value, "updatedAt"))
+    /** For writes: valid records are kept, invalid or duplicate ones dropped (logged without content); the file is rewritten clean. */
+    private fun salvage(): List<Record> {
+        val source = file ?: return memory
+        val salvaged = SkillRegistryInvalid.salvage(source, MAX_BYTES.toLong(), registry, limits.total, KEYS,
+            admit = { kept: List<Record>, it -> kept.none { k -> k.owner == it.owner && k.key == it.key } }, entry = ::record)
+        if (salvaged.dropped > 0) write(salvaged.kept)
+        return salvaged.kept
     }
     fun forOwner(owner: String): List<Record> = all().filter { it.owner == owner }
     fun get(owner: String, key: String): Record? = all().find { it.owner == owner && it.key == key }
@@ -32,7 +41,7 @@ class OwnedRecords(private val file: File?, private val registry: String, privat
     /** Adds or replaces one owner's record; refuses values or counts beyond [limits] before anything is written. */
     @Synchronized fun put(owner: String, key: String, value: String, now: Long): Record {
         require(value.toByteArray().size <= limits.valueBytes) { "The saved text is too long" }
-        val current = all()
+        val current = salvage()
         val record = Record(owner, key, value, now)
         val replacing = current.any { it.owner == owner && it.key == key }
         require(replacing || current.count { it.owner == owner } < limits.perOwner) { "The limit of ${limits.perOwner} saved items was reached; remove one first" }
@@ -40,14 +49,14 @@ class OwnedRecords(private val file: File?, private val registry: String, privat
         write(current.filterNot { it.owner == owner && it.key == key } + record); return record
     }
     @Synchronized fun remove(owner: String, key: String): Boolean {
-        val current = all(); val kept = current.filterNot { it.owner == owner && it.key == key }
+        val current = salvage(); val kept = current.filterNot { it.owner == owner && it.key == key }
         if (kept.size == current.size) return false
         write(kept); return true
     }
 
     /** Removes every record of [owner]: the erase of a client's data. */
     @Synchronized fun purge(owner: String) {
-        val current = all(); val kept = current.filterNot { it.owner == owner }
+        val current = salvage(); val kept = current.filterNot { it.owner == owner }
         if (kept.size != current.size) write(kept)
     }
 
@@ -58,9 +67,7 @@ class OwnedRecords(private val file: File?, private val registry: String, privat
             addProperty("owner", r.owner); addProperty("key", r.key); addProperty("value", r.value); addProperty("updatedAt", r.updatedAt) } })
             .toByteArray()
         require(bytes.size <= MAX_BYTES) { "Saved skills storage is full; remove an item first" }
-        val partial = File(target.parentFile, "${target.name}.partial")
-        java.io.FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
-        check(partial.renameTo(target)) { "Could not save" }
+        AtomicWrite.write(target, bytes, "Could not save")
     }
 
     private companion object {

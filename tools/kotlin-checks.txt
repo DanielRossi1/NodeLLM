@@ -375,3 +375,7 @@ nodellm.core.DailyBudgetChecksKt
 nodellm.gateway.AdmissionCountChecksKt
 nodellm.gateway.HuntStorageChecksKt
 nodellm.gateway.UserPurgeResumeChecksKt
+nodellm.core.ReleaseSwapChecksKt
+nodellm.core.AtomicWriteChecksKt
+nodellm.core.LoadCreditChecksKt
+nodellm.gateway.SkillSalvageChecksKt

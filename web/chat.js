@@ -14,7 +14,7 @@ import * as draft from './chat-draft.js';
 import * as recovery from './chat-recovery.js';
 import {follow as followResponse} from './chat-follow.js';
 import * as continuation from './chat-continue.js';import {withSaveLimit} from './save-limit.js';
-let messages = [], activeSession = null, submitting = false, opening = false, version = 0,timeline=null,pendingTools=new Set();
+let messages = [], activeSession = null, submitting = false, opening = false, version = 0,timeline=null,pendingTools=new Set(),animatedMessages=new WeakSet();
 export const busy=()=>!!activeSession || submitting || opening;
 const record=(type,text,fields={})=>({type,text,createdAt:Date.now(),...fields});
 export async function reset() { await clear(false); }
@@ -75,7 +75,7 @@ export function paint() {
   versions.update(historyStore.versions(),busy(),open);
   if (!timeline && scroll && bottom) scroll.scrollTop = scroll.scrollHeight;
 }
-function draw(element,message,index){element.hidden=message.type==='assistant' && message.outputStarted===false && pendingTools.has(message.runId);element.className=`message ${message.type}`;messageRenderer.update(element,message,message.approvalCall && activeSession instanceof ConversationSession && activeSession.id===message.runId && !activeSession.cancelRequested ? (id,allow)=>activeSession.approve(id,allow,message.approvalCall) : null);actions.update(element,message,index,busy());continuation.update(element,message,index,busy());}
+function draw(element,message,index){element.hidden=message.type==='assistant' && message.outputStarted===false && pendingTools.has(message.runId);const fresh=!animatedMessages.has(message);if(fresh)animatedMessages.add(message);element.className=`message ${message.type}${fresh||element.classList?.contains('enter')?' enter':''}`;messageRenderer.update(element,message,message.approvalCall && activeSession instanceof ConversationSession && activeSession.id===message.runId && !activeSession.cancelRequested ? (id,allow)=>activeSession.approve(id,allow,message.approvalCall) : null);actions.update(element,message,index,busy());continuation.update(element,message,index,busy());}
 export function bind(openLogin) {
   const draftCleanup=draft.bind();
   const cleanup = tools.bind();

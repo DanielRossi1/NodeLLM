@@ -40,13 +40,13 @@ object LoadPlanner {
         val limits = AutomaticLimits.compute(descriptor, cache, available, loaded, streamed = streamingRequested, totalBytes = total)
         if (limits.fits == null) return unknownLayoutPlan(descriptor, available, total, loaded, limits, streamingRequested)
         if (streamingRequested) {
-            if (limits.fits != true) throw refusal(descriptor, cache, available, streamed = true, released)
+            if (limits.fits != true) throw refusal(descriptor, cache, available, released, AutomaticLimits.MINIMUM_CONTEXT)
             return Plan(limits.contextSize, true, limits.maximumTokens, null)
         }
         val streamed = AutomaticLimits.compute(descriptor, cache, available, loaded, streamed = true).takeIf { it.fits == true }
         val residentFits = limits.fits == true
         if (residentFits && (streamed == null || streamed.contextSize <= limits.contextSize || limits.contextSize >= RESIDENT_ENOUGH)) return Plan(limits.contextSize, false, limits.maximumTokens, null)
-        if (streamed == null) throw refusal(descriptor, cache, available, streamed = true, released)
+        if (streamed == null) throw refusal(descriptor, cache, available, released, AutomaticLimits.MINIMUM_CONTEXT)
         return Plan(streamed.contextSize, true, streamed.maximumTokens, STREAMED_NOTICE)
     }
 
@@ -68,7 +68,7 @@ object LoadPlanner {
     private fun unknownLayoutPlan(descriptor: ModelDescriptor, available: Long, total: Long, loaded: AutomaticLimits.Loaded?,
                                   limits: AutomaticLimits.Limits, streamingRequested: Boolean): Plan {
         val credit = loaded?.releasedBytes ?: 0L
-        val weights = if (loaded?.sameModel == true) 0L else descriptor.bytes
+        val weights = loaded?.chargedWeights(descriptor) ?: descriptor.bytes
         if (!streamingRequested && residentWithinBounds(weights, available, total, credit, ComputeBuffer.bytes(descriptor, AutomaticLimits.MINIMUM_CONTEXT, WeightPlacement.RESIDENT))) return Plan(limits.contextSize, false, limits.maximumTokens, null)
         throw IllegalStateException("Cannot check the RAM for ${descriptor.name ?: "this model"}: its KV cache layout " +
             "(architecture ${descriptor.architecture ?: "unknown"}) is not supported by the memory estimate, and the weights, " +
@@ -84,26 +84,28 @@ object LoadPlanner {
             if (resident.fit == "UNKNOWN" && residentWithinBounds(descriptor.bytes, available, total, credit, ComputeBuffer.bytes(descriptor, requested, WeightPlacement.RESIDENT))) return Plan(requested, false, null, null)
         }
         val streamed = ModelMemory.estimate(descriptor, requested, available, true, cache, streamed = true, credit = credit)
-        if (streamed.fit != "FITS_WITH_STREAMING") throw refusal(descriptor, cache, available, streamed = true, credit)
+        if (streamed.fit != "FITS_WITH_STREAMING") throw refusal(descriptor, cache, available, credit, requested)
         return Plan(requested, true, null, if (streamingRequested) null else STREAMED_NOTICE)
     }
 
     /** Weights plus the runtime margin within the resident budget, plus what the loaded instance releases. */
     private fun residentWithinBounds(weights: Long, available: Long, total: Long, credit: Long, compute: Long): Boolean {
-        val budget = runCatching { Math.addExact(ResidentBudget.bytes(available, total), credit) }.getOrDefault(Long.MAX_VALUE)
+        val budget = ResidentBudget.bytes(available, total, credit)
         return runCatching { Math.addExact(weights, compute) <= budget }.getOrDefault(false)
     }
 
-    /** Names the smallest case: even streamed weights leave the KV cache and the margin without enough free RAM. */
-    private fun refusal(descriptor: ModelDescriptor, cache: KvFormat, available: Long, streamed: Boolean, released: Long): IllegalStateException {
-        val minimum = AutomaticLimits.MINIMUM_CONTEXT
-        val need = (if (streamed) MemoryNeed.streamed(descriptor, minimum, cache, available + released) else MemoryNeed.resident(descriptor, minimum, cache, 0L))?.requiredBytes
-        val needText = need?.let { "about ${it shr 20} MiB" } ?: "an amount the model metadata does not give"
-        val layoutHint = if (streamed && descriptor.streamLayout == null) " The GGUF tensor table gives no streamable layout " +
+    /**
+     * Names the window that was refused and the free RAM the streamed plan would need for it, from the same rule that refused it
+     * ([MemoryNeed.freeNeeded]); the figure is printed only when it exceeds the free RAM, so the message never contradicts itself.
+     */
+    private fun refusal(descriptor: ModelDescriptor, cache: KvFormat, available: Long, released: Long, context: Int): IllegalStateException {
+        val free = Math.addExact(available, released)
+        val need = MemoryNeed.freeNeeded(descriptor, context, cache)?.takeIf { it > free }
+        val needText = need?.let { "about ${(it + (1L shl 20) - 1) shr 20} MiB free" } ?: "more free RAM than the model metadata allows to size"
+        val layoutHint = if (descriptor.streamLayout == null) " The GGUF tensor table gives no streamable layout " +
             "(an unsupported tensor type or no transformer blocks), so the streamed weights cannot be sized." else ""
-        val mode = if (streamed) "even with streamed weights" else "with resident weights"
         val freed = if (released > 0) " plus about ${released shr 20} MiB released by unloading the current model" else ""
-        return IllegalStateException("Not enough free RAM to load ${descriptor.name} $mode: ${available shr 20} MiB free$freed, " +
-            "and the smallest context needs $needText.$layoutHint Close other apps or choose a smaller model.")
+        return IllegalStateException("Not enough free RAM to load ${descriptor.name} even with streamed weights: ${available shr 20} MiB free$freed, " +
+            "and a context of $context tokens needs $needText.$layoutHint Close other apps, choose a smaller context or a smaller model.")
     }
 }

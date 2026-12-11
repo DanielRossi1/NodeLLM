@@ -1,5 +1,6 @@
 package nodellm.gateway
 
+import nodellm.core.AtomicWrite
 import com.google.gson.Gson
 import java.io.File
 import java.security.MessageDigest
@@ -74,8 +75,7 @@ class KnowledgeBase(private val root: File?, private val attachments: Attachment
     private fun atomic(target: File, bytes: ByteArray) {
         check(target.parentFile.isDirectory || target.parentFile.mkdirs())
         val partial = File(target.parentFile, "${target.name}.partial")
-        java.io.FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
-        check(partial.renameTo(target)) { "Could not save the document library" }
+        AtomicWrite.write(target, bytes, "Could not save the document library", partial)
     }
     companion object {
         const val MAX_DOCUMENTS = 50; const val MAX_CHARACTERS = 5_000_000; internal const val MAX_INDEX_BYTES = 65_536L

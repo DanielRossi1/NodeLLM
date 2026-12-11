@@ -26,6 +26,29 @@ fun main() {
         check(update != null && update.text.isEmpty() && update.state == JobState.COMPLETED) { "an offset past the output did not close: $update" }
     }
 
+    // Hunt item 9: blank clears (never "configured" with an empty vault); invalid tokens fail up front with the reason.
+    check(McpToken.parse("  ") == null && McpToken.parse(" abcdefgh ") == "abcdefgh")
+    check(listOf("short", "x".repeat(513), "has space inside").all { runCatching { McpToken.parse(it) }.exceptionOrNull()?.message?.contains("MCP token") == true }) { "invalid tokens need a specific error" }
+    val slots = mutableMapOf<String, String>()
+    val vault = object : SecretVault {
+        override fun read(slot: String) = slots[slot]
+        override fun save(slot: String, secret: String) { if (secret.isBlank()) slots.remove(slot) else slots[slot] = secret }
+    }
+    val registry = McpServers(null, vault); val added = registry.add("blank", "https://mcp.example/mcp", "   ")
+    check(!added.hasToken && slots.isEmpty()) { "a blank token must not count as configured" }
+    check(registry.update(added.id, null, null, "token-12345").hasToken && !registry.update(added.id, null, null, "").hasToken && slots.isEmpty())
+    check(runCatching { registry.update(added.id, null, null, "abc") }.isFailure && !registry.list().single().hasToken) { "a short token must leave the registry unchanged" }
+
+    // Hunt item 8: addresses are recomputed only after the TTL; static bytes are loaded once and stay bounded.
+    var tick = 0L; var computed = 0
+    val addresses = TtlValue(1000, { tick }) { computed++; listOf("a") }
+    addresses.get(); addresses.get(); tick = 999; addresses.get(); check(computed == 1) { "recomputed inside the TTL" }
+    tick = 1000; addresses.get(); check(computed == 2) { "not refreshed after the TTL" }
+    val assets = AssetCache(maximumBytes = 100, maximumEntryBytes = 60); var loads = 0
+    check(assets.read("a") { loads++; ByteArray(40) }.size == 40 && assets.read("a") { loads++; ByteArray(1) }.size == 40 && loads == 1)
+    assets.read("b") { ByteArray(40) }; assets.read("c") { ByteArray(40) }; check(assets.get("a") == null && assets.get("c") != null) { "least recently used entry must be evicted" }
+    check(assets.read("big") { ByteArray(61) }.size == 61 && assets.get("big") == null) { "oversized entries stay uncached" }
+
     var now = 0L
     val receipts = AdmissionReceipts(clock = { now }, ttl = 3_600_000, pendingTtl = 600_000)
     val owner = Identity("u", "c", Role.USER, setOf("inference:submit"))

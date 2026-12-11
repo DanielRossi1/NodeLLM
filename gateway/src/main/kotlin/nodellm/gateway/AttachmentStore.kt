@@ -1,5 +1,6 @@
 package nodellm.gateway
 
+import nodellm.core.AtomicWrite
 import com.google.gson.Gson
 import java.io.File
 import java.io.RandomAccessFile
@@ -43,7 +44,7 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
     @Synchronized fun commitImage(user: String, id: String) {
         val meta = get(user, id) ?: throw NoSuchElementException("Attachment was deleted during preparation")
         check(meta.state == "PREPARING") { "Preparation is not active" }
-        check(preparedImagePartial(user, id).renameTo(preparedImage(user, id))) { "Could not save the prepared image." }
+        AtomicWrite.commit(preparedImagePartial(user, id), preparedImage(user, id), "Could not save the prepared image.")
     }
 
     @Synchronized fun get(user: String, id: String): AttachmentMeta? = runCatching { folder(user, id) }.getOrNull()
@@ -119,8 +120,6 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
     private fun atomic(target: File, bytes: ByteArray) {
         val parent = target.parentFile!!
         check(parent.isDirectory || parent.mkdirs()) { "Could not create attachment storage." }
-        val partial = parent.resolve(target.name + ".partial")
-        java.io.FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
-        check(partial.renameTo(target)) { "Could not save the attachment." }
+        AtomicWrite.write(target, bytes, "Could not save the attachment.")
     }
 }

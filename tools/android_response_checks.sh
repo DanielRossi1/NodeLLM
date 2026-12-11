@@ -11,7 +11,7 @@ if [[ -z "$nanohttpd" ]]; then
   exit 1
 fi
 mapfile -t response_sources < <(find test-fixtures/android-response-host -name '*.kt' | sort)
-response_sources+=(android/app/src/main/java/nodellm/android/AndroidServer.kt)
+response_sources+=(android/app/src/main/java/nodellm/android/AndroidServer.kt gateway/src/main/kotlin/nodellm/gateway/ServerCaches.kt)
 response_sources+=(android/app/src/main/java/nodellm/android/ConnectionPool.kt gateway/src/main/kotlin/nodellm/gateway/Reply.kt core/src/main/kotlin/nodellm/core/SnapshotFields.kt gateway/src/main/kotlin/nodellm/gateway/RequestBodyLimits.kt android/app/src/main/java/nodellm/android/ConnectionLimits.kt android/app/src/main/java/nodellm/android/ConnectionAdmission.kt android/app/src/main/java/nodellm/android/ConnectionHandler.kt android/app/src/main/java/nodellm/android/RequestDeadline.kt android/app/src/main/java/nodellm/android/ConnectionFailure.kt)
 java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
   -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$stdlib:$gson:$nanohttpd" \

@@ -1,5 +1,6 @@
 package nodellm.gateway
 
+import nodellm.core.AtomicWrite
 import com.google.gson.JsonObject
 import java.io.File
 import java.security.MessageDigest
@@ -65,9 +66,7 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
         val dir = directory(user)
         if (dir == null) { memory[user to name] = value.deepCopy(); return }
         check(dir.isDirectory || dir.mkdirs()) { "Cannot create user storage" }
-        val partial = dir.resolve("$name.partial")
-        java.io.FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
-        check(partial.renameTo(dir.resolve("$name.json"))) { "Cannot commit user storage" }
+        AtomicWrite.write(dir.resolve("$name.json"), bytes, "Cannot commit user storage", dir.resolve("$name.partial"))
     }
     fun profile(user: String): JsonObject = owned(user) { PersonalProfile.defaults(read(user, "profile") ?: JsonObject().apply {
         addProperty("displayName", user); addProperty("instructions", "")

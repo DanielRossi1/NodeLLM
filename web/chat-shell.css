@@ -39,3 +39,27 @@ body.keyboard-open .main-nav{display:none}@media(max-width:650px){.chat-main{pad
 .attachment-thumb img{width:100%;height:100%;object-fit:cover;display:block}
 .attachment-thumb.large{width:min(220px,100%);height:auto;min-height:60px;max-height:220px;border:1px solid var(--line)}.attachment-thumb.large img{height:auto;max-height:220px;object-fit:contain}
 .attachment-thumb.missing{width:auto;height:auto;padding:8px 10px;color:var(--muted);font-size:12px}
+/* WhatsApp-style bubbles, press feedback and popup motion (app palette tokens only). */
+.message{transition:transform .15s ease,filter .15s ease}
+.message.holding{transform:scale(.985);filter:brightness(.94)}
+.message.enter{animation:message-in .18s ease-out}
+@keyframes message-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.message.user{align-self:flex-end;max-width:85%;background:var(--accent-soft);border:1px solid color-mix(in srgb,var(--accent) 16%,transparent);border-radius:20px 20px 6px 20px;padding:10px 14px 3px;box-shadow:var(--shadow)}
+.message.assistant{align-self:flex-start;max-width:88%;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:20px 20px 20px 6px;padding:10px 14px 3px;box-shadow:var(--shadow)}
+.message.error{align-self:flex-start;max-width:88%;min-width:0;background:color-mix(in srgb,var(--error) 8%,var(--panel));border:1px solid color-mix(in srgb,var(--error) 22%,transparent);border-radius:20px 20px 20px 6px;padding:10px 14px 3px;color:var(--text);box-shadow:var(--shadow)}
+.message.tool{align-self:flex-start;max-width:88%}
+.message-time{margin-top:2px;text-align:right}
+.message-time>summary{min-height:0;padding:1px 2px;font-size:11px;line-height:1.3;color:var(--muted)}
+.message-time>span{font-size:11px;padding-bottom:2px}
+.message.user .message-attachments{justify-content:flex-end}
+.message-menu{border-radius:18px;padding:6px}
+.message-menu button{border-radius:12px;padding:10px 12px;text-align:left}
+.message-menu button:hover{background:var(--soft)}
+.message-menu button:active{background:var(--accent-soft)}
+.message-menu[open]{animation:menu-pop .16s cubic-bezier(.2,.9,.3,1.15)}
+.context-menu{border-radius:16px;animation:menu-pop .14s ease-out}
+@keyframes menu-pop{from{opacity:0;transform:scale(.92)}to{opacity:1;transform:scale(1)}}
+dialog[open]{animation:dialog-in .18s ease-out}
+@keyframes dialog-in{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
+.toast{border:1px solid var(--line);box-shadow:var(--menu-shadow);animation:toast-in .18s ease-out}
+@keyframes toast-in{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}

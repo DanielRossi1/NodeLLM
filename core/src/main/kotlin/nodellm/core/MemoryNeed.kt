@@ -16,10 +16,14 @@ object MemoryNeed {
     private fun sum(vararg parts: Long): Long = parts.fold(0L) { total, part -> Math.addExact(total, part) }
 
     /** KV the loader reserves for a streamed load: a dense model's cache is lazily committed, so only the working window counts; mixtures reserve it all. */
-    fun reservedKv(descriptor: ModelDescriptor, context: Int, format: KvFormat): Long? {
+    fun reservedKv(descriptor: ModelDescriptor, context: Int, format: KvFormat, placement: WeightPlacement): Long? {
         val dense = descriptor.streamLayout?.mixture == false
-        return descriptor.kvBytes(if (dense) minOf(context, StreamingReserve.WORKING_WINDOW) else context, format)
+        return kv(descriptor, if (dense) minOf(context, StreamingReserve.WORKING_WINDOW) else context, format, placement)
     }
+
+    /** KV of [context] tokens at the micro-batch the loader uses for [placement] (BatchPlanning: 256 resident, 512 mapped, the ring's own choice). */
+    private fun kv(descriptor: ModelDescriptor, context: Int, format: KvFormat, placement: WeightPlacement): Long? =
+        descriptor.kvBytes(context, format, ComputeBuffer.microBatch(descriptor, placement, context, flash(format)))
 
     /** MemAvailable moves by about 100 MiB between the preview and the load (and between Kotlin's reading and the loader's). Every streamed need
      *  and the reserve sent to the loader include this much, so a window the slider offers is not flipped to a refusal or to the ring by that jitter. */
@@ -28,14 +32,14 @@ object MemoryNeed {
     fun flash(format: KvFormat): Boolean = format.flashRequired
 
     fun resident(descriptor: ModelDescriptor, context: Int, format: KvFormat, weights: Long): Need? =
-        descriptor.kvBytes(context, format)?.let { kv ->
+        kv(descriptor, context, format, WeightPlacement.RESIDENT)?.let { kv ->
             val compute = ComputeBuffer.bytes(descriptor, context, WeightPlacement.RESIDENT, flash(format))
             Need(WeightPlacement.RESIDENT, runCatching { sum(weights, kv, compute) }.getOrDefault(Long.MAX_VALUE), weights, kv, compute)
         }
 
     /** The reserve the loader subtracts from MemAvailable for the placement it will take: reserved KV, the compute buffer and [STREAM_SLACK_BYTES]. */
     fun reserve(descriptor: ModelDescriptor, context: Int, format: KvFormat, placement: WeightPlacement): Long? =
-        reservedKv(descriptor, context, format)?.let { kv -> sum(kv, ComputeBuffer.bytes(descriptor, context, placement, flash(format)), STREAM_SLACK_BYTES) }
+        reservedKv(descriptor, context, format, placement)?.let { kv -> sum(kv, ComputeBuffer.bytes(descriptor, context, placement, flash(format)), STREAM_SLACK_BYTES) }
 
     /**
      * Streamed load of [descriptor] against [freeBytes] (measured free RAM plus credit): the placement the loader will pick and what
@@ -47,7 +51,7 @@ object MemoryNeed {
     /** The page-cache mapping, when the loader's own test ([PageCachePlan]) takes it for this window; its test only gets stricter as the context grows. */
     fun mapped(descriptor: ModelDescriptor, context: Int, format: KvFormat, freeBytes: Long): Need? {
         val layout = descriptor.streamLayout ?: return null
-        val kvFull = descriptor.kvBytes(context, format) ?: return null
+        val kvFull = kv(descriptor, context, format, WeightPlacement.MAPPED) ?: return null
         val reserve = reserve(descriptor, context, format, WeightPlacement.MAPPED) ?: return null
         if (PageCachePlan.forLayout(layout, PageCachePlan.room(freeBytes, reserve), layout.repeatsBlocks)?.pageCache != true) return null
         val compute = ComputeBuffer.bytes(descriptor, context, WeightPlacement.MAPPED, flash(format))
@@ -60,11 +64,21 @@ object MemoryNeed {
     /** Expert mapping (mixtures) or the block ring, whatever the free RAM: the plan the loader falls back to when it does not map the file. */
     fun unmapped(descriptor: ModelDescriptor, context: Int, format: KvFormat): Need? {
         val layout = descriptor.streamLayout ?: return null
-        val kvFull = descriptor.kvBytes(context, format) ?: return null
-        val weights = StreamLayout.charge(layout) ?: return null
         val placement = if (layout.mixture) WeightPlacement.MAPPED else WeightPlacement.RING   // expert mapping keeps micro-batch 512
+        val kvFull = kv(descriptor, context, format, placement) ?: return null
+        val weights = StreamLayout.charge(layout) ?: return null
         val compute = ComputeBuffer.bytes(descriptor, context, placement, flash(format))
         return Need(placement, sum(weights, kvFull, compute, STREAM_SLACK_BYTES), weights, kvFull, compute)
+    }
+
+    /** Least free RAM (in bytes, credit included) at which the streamed plan of [context] is accepted by [MemoryVerdict]; null when no amount helps. */
+    fun freeNeeded(descriptor: ModelDescriptor, context: Int, format: KvFormat): Long? {
+        fun accepted(free: Long) = streamed(descriptor, context, format, free)?.let { MemoryVerdict.fits(it, MemoryVerdict.Budgets(free, free)) } == true
+        var high = 1L shl 40
+        if (!accepted(high)) return null
+        var low = 0L
+        while (low < high) { val mid = (low + high) ushr 1; if (accepted(mid)) high = mid else low = mid + 1 }
+        return low
     }
 
     /** True when the load keeps the anonymous KV and compute buffers within [freeBytes]: the weights may then be evicted, but the process is never killed for them. */

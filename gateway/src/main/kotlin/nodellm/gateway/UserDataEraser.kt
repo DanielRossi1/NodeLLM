@@ -13,8 +13,8 @@ class UserDataEraser(private val workspace: UserWorkspace, private val attachmen
     fun erase(userId: String) {
         // Reserved identities are the phone master's; no client route may reach their data.
         require(userId.isNotBlank() && userId.lowercase() !in KeyStatus.reservedNames) { "Master data cannot be deleted from here." }
-        // Skills first: a damaged skill registry refuses the purge before any other data is touched, so it never stops midway.
-        skills?.let { store -> store.list().filter { it.owner == userId }.forEach { store.remove(it.name, userId) } }
+        // Skills first. A damaged registry is salvaged (valid records kept) instead of refusing, so the erase always completes.
+        skills?.purge(userId)
         copies?.purge(userId); chatSkills?.purge(userId)
         conversations?.purge(userId)
         workspace.purge(userId)

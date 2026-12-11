@@ -22,7 +22,7 @@ fun main() {
     val other = AutomaticLimits.Loaded(sameModel = false, kvBytes = 64 * mib, cacheResident = true, weightsBytes = 1_000 * mib)
     check(other.releasedBytes == 1_064 * mib) { "other: ${other.releasedBytes}" }
     val reload = AutomaticLimits.Loaded(sameModel = true, kvBytes = 64 * mib, cacheResident = true, weightsBytes = 1_000 * mib)
-    check(reload.releasedBytes == 64 * mib) { "reload charges its weights again: ${reload.releasedBytes}" }
+    check(reload.releasedBytes == 1_064 * mib && reload.chargedWeights(target) == target.bytes) { "reload releases its weights and is charged them again: ${reload.releasedBytes}" }
     check(AutomaticLimits.Loaded(sameModel = false, kvBytes = 64 * mib, cacheResident = false, weightsBytes = 1_000 * mib).releasedBytes == 1_000 * mib) { "KV not resident" }
 
     // Without a loaded model the boundary is the threshold: allowed at it, refused one byte below.
@@ -32,8 +32,9 @@ fun main() {
     check(manual(threshold - released, other).isSuccess) { "switch allowed when released RAM covers the need" }
     val refused = manual(threshold - released - 1, other).exceptionOrNull()
     check(refused is IllegalStateException && refused.message!!.contains("released by unloading the current model")) { "switch refusal: $refused" }
-    // Reloading the same model: only its KV is credited, because its weights are charged again.
-    check(manual(threshold - reload.kvBytes, reload).isSuccess && manual(threshold - reload.kvBytes - 1, reload).isFailure) { "reload boundary" }
+    // Reloading the same model: its weights and KV are released and the weights are charged again: the boundary is the no-credit one minus what it frees.
+    val freed = reload.releasedBytes
+    check(manual(threshold - freed, reload).isSuccess && manual(threshold - freed - 1, reload).isFailure) { "reload boundary" }
     // Automatic presets plan the same boundary; their context choice is the minimum here.
     val automaticSwitch = automatic(threshold - released, other).getOrThrow()
     check(!automaticSwitch.streamed && automaticSwitch.context == AutomaticLimits.MINIMUM_CONTEXT) { "automatic switch: $automaticSwitch" }

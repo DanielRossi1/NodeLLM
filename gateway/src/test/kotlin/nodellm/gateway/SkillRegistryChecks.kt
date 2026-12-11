@@ -27,9 +27,11 @@ fun main() {
         for (bytes in damaged + listOf(ByteArray(ModelSkills.MAX_BYTES + 1) { 0x20 })) {
             learnedFile.writeBytes(bytes); val before = sha(bytes)
             check(runCatching { learned.list() }.exceptionOrNull() is SkillRegistryInvalid) { "learned rejected: ${String(bytes).take(40)}" }
-            check(runCatching { learned.remove("budget-notes", null) }.exceptionOrNull() is SkillRegistryInvalid)
             check(packaged.index(Identity("reader","native",Role.USER,Scopes.user)).contains("- charts:") && !packaged.index(Identity("reader","native",Role.USER,Scopes.user)).contains("budget-notes")) { "packaged skills stay listed" }
-            check(sha(learnedFile.readBytes()) == before) { "a damaged learned registry is never rewritten" }; checks += 4
+            check(sha(learnedFile.readBytes()) == before) { "a read never rewrites a damaged learned registry" }
+            // A write tolerates the damage: valid records stay, invalid ones go, and the file is clean afterwards.
+            check(runCatching { learned.remove("budget-notes", null) }.exceptionOrNull() !is SkillRegistryInvalid)
+            check(runCatching { learned.list() }.isSuccess) { "remove rewrites the learned registry clean" }; checks += 5
         }
         learnedFile.writeBytes(healthyLearned)
         val overBudget = com.google.gson.Gson().toJson(listOf(
@@ -40,8 +42,10 @@ fun main() {
         for (bytes in damagedMaster) {
             masterFile.writeBytes(bytes); val before = sha(bytes)
             check(runCatching { master.list() }.exceptionOrNull() is SkillRegistryInvalid) { "master rejected: ${String(bytes).take(40)}" }
-            check(runCatching { master.remove(saved.id) }.exceptionOrNull() is SkillRegistryInvalid && master.context() == "")
-            check(sha(masterFile.readBytes()) == before) { "a damaged master registry is never rewritten" }; checks += 3
+            check(master.context() == "")
+            check(sha(masterFile.readBytes()) == before) { "a read never rewrites a damaged master registry" }
+            check(runCatching { master.remove(saved.id) }.exceptionOrNull() !is SkillRegistryInvalid)
+            check(runCatching { master.list() }.isSuccess) { "remove rewrites the master registry clean" }; checks += 5
         }
         // Every generation keeps working with both registries damaged.
         learnedFile.writeBytes("[{".toByteArray()); masterFile.writeBytes("null".toByteArray())

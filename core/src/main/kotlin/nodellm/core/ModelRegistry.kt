@@ -49,10 +49,8 @@ class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Bo
     /** Caller holds [lock]. The write is atomic (partial file, fsync, rename); the cache is dropped so the next read is the stored one. */
     private fun save(records: List<LocalModel>) {
         check(directory.isDirectory || directory.mkdirs())
-        val partial = File(directory, "library.partial")
         val bytes = gson.toJson(records).toByteArray(); require(bytes.size <= 262144) { "Registry exceeds its storage limit" }
-        java.io.FileOutputStream(partial).use { output -> output.write(bytes); output.fd.sync() }
-        check(partial.renameTo(registry)) { "Could not save the model library" }
+        AtomicWrite.write(registry, bytes, "Could not save the model library", File(directory, "library.partial"))
         cache = null
     }
     /** A rename journals deletion: before manifest commit restore, after commit remove only this tombstone. */

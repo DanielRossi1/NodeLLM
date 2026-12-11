@@ -58,10 +58,8 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
     /** [durable] false skips the fsync: the rename stays atomic, and a progress tick lost in a crash is recomputed from the partial file length. */
     private fun save(durable: Boolean = true) {
         val directory = registry().directory; check(directory.isDirectory || directory.mkdirs()) { "Could not create the model folder" }
-        val partial = File(directory, "download.partial")
         val bytes = gson.toJson(record).toByteArray(); require(bytes.size <= 16_384) { "Download metadata exceed the limit" }
-        java.io.FileOutputStream(partial).use { it.write(bytes); if (durable) it.fd.sync() }
-        check(partial.renameTo(journal)) { "Could not save download progress" }
+        nodellm.core.AtomicWrite.write(journal, bytes, "Could not save download progress", File(directory, "download.partial"), durable)
     }
     /** Called by the transfer for each progress tick, attempt start and retry notice; a notice also refreshes the UI. */
     private fun reportProgress(received: Long, failures: Int, notice: String?) {

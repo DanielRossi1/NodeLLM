@@ -21,20 +21,18 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
     /** The model whose instance is really loaded: a selected file alone holds no memory. [selected] is the selected record. */
     private fun loadedActive(id: String, selected: nodellm.core.LocalModel? = node.modelStorage.activeRecord()): Boolean = node.backend.models.isNotEmpty() && selected?.id == id
     /** Weights the engine reports for the loaded instance; the llama model size stays known when no context buffers exist. */
-    private fun observedWeights(id:String, selected: nodellm.core.LocalModel? = node.modelStorage.activeRecord()):Long? = if(loadedActive(id, selected)) with(node.backend.memorySnapshot) {
-        ((this["weightsBufferBytes"] as? Number) ?: (this["modelTensorBytes"] as? Number))?.toLong()?.takeIf { it > 0 } } else null
+    private fun observedWeights(id:String, selected: nodellm.core.LocalModel? = node.modelStorage.activeRecord()):Long? = if(loadedActive(id, selected)) node.modelStorage.releasableWeights()?.takeIf { it > 0 } else null
     /** Verdict for [id]. The loaded model is judged as if reloaded: its held weights and KV buffers are credited back to free RAM.
      *  [selected] is read once by the caller, so a listing does not re-read the library for every model. */
     private fun memoryAssessment(id: String,descriptor: nodellm.core.ModelDescriptor,context: Int,cache: nodellm.core.KvFormat,free: Long,streaming: Boolean = false,
                                  selected: nodellm.core.LocalModel? = node.modelStorage.activeRecord()): Map<String,Any?> {
         val active=loadedActive(id, selected)
-        val snapshot=node.backend.memorySnapshot
-        val resident=if(active && (snapshot["cacheInitialized"]==true || node.backend.loadedKv!=nodellm.core.KvFormat.F16)) (snapshot["kvBufferBytes"] as? Number)?.toLong() ?: 0L else 0L
+        val resident=if(active) node.modelStorage.initializedKv() else 0L
         val held=if(active) nodellm.core.ModelMemory.heldByLoadedInstance(descriptor,observedWeights(id, selected),node.backend.loadedStreaming,resident) else 0L
         val loaded=active && node.backend.models.firstOrNull()?.contextSize==context && node.backend.loadedKv==cache
         // Another model: the loaded one is unloaded before this load (ModelSwap), so its weights and KV count as released.
         val released=if(active) 0L else node.modelStorage.loadedEngine(id, selected)?.releasedBytes ?: 0L
-        val memory=nodellm.core.ModelMemory.estimate(descriptor,context,free,true,cache,observedWeights(id, selected),streamed=streaming,credit=if(active) held else released,
+        val memory=nodellm.core.ModelMemory.estimate(descriptor.forPreset(preset(id)),context,free,true,cache,observedWeights(id, selected),streamed=streaming,credit=if(active) held else released,
             totalBytes=totalRam(), note=if(released>0) nodellm.core.ModelMemory.SWITCH_NOTE else null)
         val view=nodellm.core.ModelFit.assess(memory,loaded)
         val full = if (released <= 0) view else view+mapOf("switchFrom" to selected?.displayName,"switchReleasedBytes" to released)
@@ -55,7 +53,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val descriptor = nodellm.core.ModelDescriptor.inspect(node.modelStorage.registry.file(id))
         require(descriptor.contextLength == null || context <= descriptor.contextLength) { "Context exceeds the limit declared by the model" }
         val memory = android.app.ActivityManager.MemoryInfo().also { node.context.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
-        val rows = nodellm.core.KvFormatFilter.evaluate(descriptor, context, memory.availMem, memory.totalMem, observedWeights(id))
+        val rows = nodellm.core.KvFormatFilter.evaluate(descriptor, context, memory.availMem + node.modelStorage.releaseCredit(id), memory.totalMem, observedWeights(id))
         val stored = preset(id).kvCache
         return mapOf("context" to context, "stored" to stored.name, "storedSupported" to rows.any { it.format == stored && it.supported },
             "recommended" to rows.firstOrNull { it.recommended }?.format?.name, "ramAvailableBytes" to memory.availMem,
@@ -64,9 +62,9 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
     override fun estimate(repository: String, revision: String, path: String, context: Int): Any {
         val variant = hub.resolve(repository,revision,path)
         val descriptor = HubModelHeader(http).inspect(variant)
-        val snapshot=node.backend.memorySnapshot
-        val resident=if(snapshot["cacheInitialized"]==true || node.backend.loadedKv!=nodellm.core.KvFormat.F16)(snapshot["kvBufferBytes"] as? Number)?.toLong() ?: 0L else 0L
-        return projectors.companion(descriptor, availableRam()) + mapOf("descriptor" to descriptor,"notLoadable" to descriptor.notLoadable,"memory" to nodellm.core.ModelFit.assess(nodellm.core.ModelMemory.estimate(descriptor,context,availableRam(),false,totalBytes=totalRam()),residentKvBytes=resident))
+        val released=node.modelStorage.releaseCredit(null)   // the loaded engine is unloaded before a downloaded model loads
+        return projectors.companion(descriptor, availableRam()) + mapOf("descriptor" to descriptor,"notLoadable" to descriptor.notLoadable,"memory" to nodellm.core.ModelFit.assess(nodellm.core.ModelMemory.estimate(descriptor,context,availableRam(),false,totalBytes=totalRam(),credit=released,
+            note=if(released>0) nodellm.core.ModelMemory.SWITCH_NOTE else null)))
     }
     override fun preset(id: String) = node.modelStorage.preset(id)
     override fun performanceCores(): Int = nodellm.core.ThreadPlanning.performanceCores(node.cpuTopology)
@@ -76,7 +74,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val descriptor = nodellm.core.ModelDescriptor.inspect(node.modelStorage.registry.file(id))
         KvFormatRules.unsupportedReason(descriptor, preset.kvFormat)?.let { throw IllegalArgumentException("Unsupported KV cache format for this model: $it") }
         val loaded=node.modelStorage.activeId()==id && node.backend.models.firstOrNull()?.contextSize==preset.contextSize && node.backend.loadedKv==preset.kvFormat
-        val estimate=nodellm.core.ModelMemory.estimate(descriptor,preset.contextSize,availableRam(),true,preset.kvFormat,observedWeights(id),streamed=preset.streaming,totalBytes=totalRam())
+        val estimate=nodellm.core.ModelMemory.estimate(descriptor.forPreset(preset),preset.contextSize,availableRam(),true,preset.kvFormat,observedWeights(id),streamed=preset.streaming,credit=node.modelStorage.releaseCredit(id),totalBytes=totalRam())
         require(preset.automatic || nodellm.core.ModelFit.canConfigure(estimate,loaded)) {
             "This context exceeds the current free-RAM estimate. Use Automatic, choose a smaller context, or unload the current model before configuring its replacement." }
         try { node.modelStorage.savePreset(id,preset) } catch (error: IllegalStateException) { if (!node.engine.idle()) throw NodeBusy("Wait for requests to finish before changing the preset") else throw error }
@@ -121,10 +119,10 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
     }
     override fun contextChoice(id: String): Any {
         val model = node.modelStorage.registry.get(id); val preset = preset(id); val fixed = node.fixedPrompt(preset, id); val isLoaded = node.modelStorage.activeRecord()?.id == id
-        val format = nodellm.core.KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam(), totalRam()).format
+        val format = nodellm.core.KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam() + node.modelStorage.releaseCredit(id), totalRam()).format
         fun table(descriptor: nodellm.core.ModelDescriptor) = nodellm.core.ContextChoice.table(descriptor, format, availableRam(), totalRam(), node.modelStorage.loadedEngine(id),
             fixed.tokens, preset.contextSize.takeUnless { preset.automatic }, preset.streaming)
-        val choice = table(model.descriptor)
+        val choice = table(model.descriptor.forPreset(preset))
         return mapOf("vision" to projectors.slider(model, ::table), "minimum" to choice.minimum, "maximum" to choice.maximum, "default" to choice.default, "minimumReason" to choice.minimumReason,
             "maximumReason" to choice.maximumReason, "fixedPromptTokens" to choice.fixedPromptTokens, "fixedPromptEstimated" to !fixed.exact, "loaded" to isLoaded, "loadedContext" to (if (isLoaded) node.backend.models.firstOrNull()?.contextSize else null), "canLoad" to choice.canLoad,
             "kvFormat" to format.label, "savedManual" to !preset.automatic, "availableBytes" to availableRam(), "rows" to choice.rows)

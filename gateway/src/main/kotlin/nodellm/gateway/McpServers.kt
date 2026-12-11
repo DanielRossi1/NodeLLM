@@ -1,5 +1,6 @@
 package nodellm.gateway
 
+import nodellm.core.AtomicWrite
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import java.io.File
@@ -25,17 +26,20 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
         require(name.matches(Regex("[A-Za-z0-9][A-Za-z0-9 _-]{0,39}"))) { "Name: 1–40 letters, digits, spaces, - or _" }
         McpEndpoint.validated(url); val servers = list(); require(servers.size < 8) { "At most 8 MCP servers" }
         require(servers.none { it.name.equals(name, true) }) { "A server with this name exists" }
-        val server = Server(UUID.randomUUID().toString(), name, url.trim(), hasToken = !token.isNullOrBlank())
-        if (!token.isNullOrBlank()) vault.save("mcp-${server.id}", token.trim())
+        val secret = token?.let(McpToken::parse)
+        val server = Server(UUID.randomUUID().toString(), name, url.trim(), hasToken = secret != null)
+        if (secret != null) vault.save("mcp-${server.id}", secret)
         write(servers + server); return server
     }
     @Synchronized fun update(id: String, enabled: Boolean?, disabledTools: Set<String>?, token: String?): Server {
         val current = list().find { it.id == id } ?: throw NoSuchElementException("MCP server unavailable")
+        // null leaves the token alone; blank clears it (hasToken=false); anything else must pass validation before any write.
+        val secret = token?.let(McpToken::parse)
         val next = current.copy(enabled = enabled ?: current.enabled, disabledTools = disabledTools ?: current.disabledTools,
-            hasToken = token?.isNotBlank() ?: current.hasToken)
+            hasToken = if (token == null) current.hasToken else secret != null)
         // Registry first: a failed commit leaves the old token; a failed token save restores the old registry.
         val previous = list(); write(previous.map { if (it.id == id) next else it })
-        try { token?.let { vault.save("mcp-$id", it.trim()) } } catch (error: Exception) { write(previous); throw error }
+        try { if (token != null) vault.save("mcp-$id", secret ?: "") } catch (error: Exception) { write(previous); throw error }
         cache.remove(id); return next
     }
     @Synchronized fun remove(id: String): Boolean {
@@ -62,8 +66,6 @@ class McpServers(private val directory: File?, private val vault: SecretVault, p
     private fun write(servers: List<Server>) {
         val target = file ?: run { memory = servers; return }
         check(target.parentFile.isDirectory || target.parentFile.mkdirs())
-        val partial = File(target.parentFile, "servers.partial")
-        java.io.FileOutputStream(partial).use { it.write(gson.toJson(servers).toByteArray()); it.fd.sync() }
-        check(partial.renameTo(target)) { "Could not save MCP servers" }
+        AtomicWrite.write(target, gson.toJson(servers).toByteArray(), "Could not save MCP servers", File(target.parentFile, "servers.partial"))
     }
 }

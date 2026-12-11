@@ -92,7 +92,7 @@ object ContextChoice {
         val kept = if (mapped) 0L else descriptor.streamLayout?.let { runCatching { it.requiredWeightsBytes }.getOrNull() }?.coerceIn(0L, descriptor.bytes) ?: 0L
         val weights = if (resident != null) descriptor.bytes else kept
         val placement = when { plan.isFailure -> Placement.IMPOSSIBLE; resident != null -> Placement.RAM; mapped -> Placement.MAPPED; else -> Placement.STREAMED }
-        val budget = (if (placement == Placement.RAM) ResidentBudget.bytes(available, total) else available) + credit
+        val budget = if (placement == Placement.RAM) ResidentBudget.bytes(available, total, credit) else available + credit
         return Row(context, placement, weights, descriptor.bytes - weights, kv, margin, budget, output, plan.exceptionOrNull()?.let { impossible(it, context, kv, kept, margin, budget) })
     }
 

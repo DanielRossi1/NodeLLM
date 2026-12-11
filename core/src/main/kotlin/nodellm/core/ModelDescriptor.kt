@@ -20,12 +20,16 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
                            /** Projector (clip) files: output width of the projection and the projector type, both from the header. */
                            val projectionDim: Long? = null, val projectorType: String? = null,
                            /** Largest attention head count and tokenizer size: the inputs of the compute-buffer estimate ([ComputeBuffer]). */
-                           val attentionHeads: Long? = null, val vocabularySize: Long? = null) {
+                           val attentionHeads: Long? = null, val vocabularySize: Long? = null,
+                           /** Micro-batch the master chose in the preset for this load (null: automatic); never stored, set by [forPreset]. */
+                           @Transient val microBatchOverride: Int? = null) {
     /** A vision projector (mmproj) is read from the header's architecture, never from the file name. */
     val isProjector: Boolean get() = architecture == "clip"
     /** Why this GGUF cannot run as a chat model by itself, read from its header (never its file name), or null. */
     val notLoadable: String? get() = if (isProjector) "This file is a vision projector (mmproj), not a language model. " +
         "Associate it with a compatible model in the library to give that model image input." else null
+    /** This descriptor as the load of [preset] will run it: an explicit micro-batch of the preset enters the KV and compute-buffer estimates. */
+    fun forPreset(preset: ModelPreset): ModelDescriptor = copy(microBatchOverride = preset.microBatchSize.takeIf { it > 0 })
     /** KV cache bytes for [context] tokens, or null when the layout is unknown for this architecture or metadata. */
     fun kvBytes(context: Int, cache: KvCacheMode = KvCacheMode.F16): Long? = kvBytes(context, KvFormat.symmetric(cache))
     /** Same for an asymmetric K/V [format]; [microBatch] and [recurrentSnapshots] are the loaded engine's values when known. */

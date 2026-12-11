@@ -5,7 +5,7 @@ import java.io.File
 import java.nio.file.Files
 
 /** BUG-G2 skills: shared (24) and private (8 per user, 64 in all) budgets are separate; registries without requestedBy load;
- *  a damaged skill registry stops the purge before any data is deleted. */
+ *  a damaged skill registry never blocks the purge. */
 fun main() {
     val packaged = setOf("code")
     fun entry(name: String, owner: String?) = ModelSkills.Entry(name, "Guide $name for tests.", "Step one for $name.", 1, owner ?: "master", owner)
@@ -29,14 +29,15 @@ fun main() {
     check(loaded.first { it.name == "old-private" }.let { it.owner == "alice" && it.requestedBy == "alice" })
     check(runCatching { ModelSkills(legacy).list() }.isSuccess) { "a missing requestedBy is accepted, not classified as damage" }
 
-    // The purge removes the user's skills first, so a damaged registry refuses it before anything else is deleted.
+    // The purge removes the user's skills first, and a damaged registry is salvaged, so it cannot block the erase.
     val damaged = File(root, "damaged").apply { mkdirs() }
     File(damaged, "model-skills.json").writeText("[{not json")
     val workspace = UserWorkspace(Files.createTempDirectory("skill-budget-ws").toFile())
     workspace.saveChat("alice", null, com.google.gson.JsonParser.parseString("""{"title":"Keep","messages":[]}""").asJsonObject)
     val eraser = UserDataEraser(workspace, null, knowledge = null, prompts = PromptStore(Files.createTempDirectory("sb-prompts").toFile()),
         activity = ActivityStore(Files.createTempDirectory("sb-activity").toFile(), now = { 1L }), conversations = null, skills = ModelSkills(damaged))
-    check(runCatching { eraser.erase("alice") }.exceptionOrNull() is SkillRegistryInvalid) { "a damaged registry refuses the purge" }
-    check(workspace.list("alice").size == 1) { "nothing is deleted when the purge is refused" }
-    println("Skill budget checks passed: shared 24 and private 8 per user / 64 total are separate, legacy requestedBy loads, a damaged registry stops the purge before any deletion")
+    check(runCatching { eraser.erase("alice") }.isSuccess) { "a damaged registry no longer blocks the purge" }
+    check(workspace.list("alice").isEmpty()) { "the user's data is erased despite the damaged registry" }
+    check(ModelSkills(damaged).list().isEmpty()) { "the damaged registry was rewritten clean" }
+    println("Skill budget checks passed: shared 24 and private 8 per user / 64 total are separate, legacy requestedBy loads, a damaged registry does not block the purge")
 }

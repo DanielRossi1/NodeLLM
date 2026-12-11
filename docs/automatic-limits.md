@@ -554,3 +554,29 @@ Un grafo ciclico è sempre mappato dal caricatore: i pesi sono page cache evicta
 dello slider preferisce l'ultima finestra mappata al ring a blocchi.
 Le velocità end-to-end (prefill di circa 760 token incluso) sono 0,1-0,2 tok/s per i modelli mappati o ring e 0,5-0,7 tok/s per i residenti grandi:
 non sono velocità di decodifica pura. Non è stato misurato il confronto di decodifica del ring prima e dopo il margine di 1 GiB.
+
+### Anteprima con un altro modello residente: un solo credito per anteprima e Load (10 dicembre, sera)
+
+Difetto della release 1.2.0 (prova sul telefono, Qwen3.5-2B residente a 32768, slider di Nanbeige4.3-3B fino a 15K): il Load pianificava 15360, rilasciava il
+modello e rifiutava con «3277 MiB free, and the smallest context needs about 773 MiB». Cause, misurate sul telefono (`SliderLoadTask`, argomento `first`):
+
+1. **Credito troppo alto.** Il credito del motore da rilasciare usava `kvBufferBytes` (KV allocata, 32768 token) e `weightsBufferBytes` (2,36 GiB: somma dei buffer,
+   copie riordinate incluse) mentre il rilascio restituisce pesi del modello (`modelTensorBytes`) + buffer di calcolo + KV *scritta* (`kvResidentBytes`; la KV è
+   committata pigramente). Credito 2438 MiB contro 1509 MiB realmente liberati (1932 -> 3441 MiB di MemAvailable). Ora `ModelStorage.releasableWeights/releasableKv`
+   (min dei due totali dei pesi, KV scritta + calcolo): 1532 MiB contro 1515 MiB liberati.
+2. **Tetto del budget residente applicato prima del credito.** L'anteprima calcolava `min(50% RAM, libera + 1 GiB) + credito`, il Load dopo il rilascio
+   `min(50% RAM, libera + credito + 1 GiB)`: ora `ResidentBudget.bytes(available, total, credit)` somma il credito prima del tetto in tutti i percorsi.
+3. **Ricarica dello stesso modello.** Credito = pesi + KV e pesi addebitati di nuovo (`Loaded.chargedWeights`), come dopo il rilascio.
+4. **Messaggio.** `LoadPlanner.refusal` nomina la finestra rifiutata e la RAM libera necessaria (`MemoryNeed.freeNeeded`, ricerca sulla stessa regola di
+   `MemoryVerdict`, arrotondata per eccesso); la cifra compare solo se supera la RAM libera, quindi non si contraddice più.
+5. Un solo helper `ModelStorage.releaseCredit(id)` per library/memory, stima Hugging Face, `savePreset`, KvFormatFilter (anteprima e pianificazione prima del rilascio);
+   il micro-batch esplicito del preset entra in KV e buffer di calcolo (`ModelDescriptor.forPreset`, `MemoryNeed` usa il micro-batch del collocamento);
+   `KvShapeReader` replica per ciclo gli array per blocco dei grafi ciclici.
+
+`ReleaseSwapChecks` (anteprima con modello attivo -> rilascio esatto -> piano; 3770 finestre, residente, mappato denso, ciclico, ring, miscela, coppia visione) e
+`LoadCreditChecks` sono nell'elenco di `tools/kotlin-checks.txt`. Non fatti: termine del two-pass head (richiede la presenza dell'head legata nel descrittore) e
+lettura unica di MemAvailable passata al caricatore nativo (richiede una modifica JNI).
+
+Prova sul telefono col percorso dell'interfaccia (`POST /api/admin/models/<id>/load` con la finestra massima della riga dello slider, Qwen3.5-2B residente prima,
+`build/x10/ram-fix2/REPORT2.txt`): Nanbeige 11264, Qwen3.5-4B 18432, Qwen3-VL-2B 6144 con proiettore (slider 20480), MiniCPM5-15B 19456, Qwen3-4B Q8 7168,
+MiniCPM5-2B 36864, OLMoE 4096, Bonsai-2B 94208, Qwen3.5-2B Q6 94208: tutti caricano.

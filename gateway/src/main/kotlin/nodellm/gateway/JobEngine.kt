@@ -121,7 +121,7 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
         } finally {
             synchronized(lock) {
                 expire()
-                if (!authorized(data.identity)) { data.output.clear(); data.error = "Credential revoked." }
+                if (!authorized(data.identity)) { data.output.clear(); data.error = REVOKED_MESSAGE }
                 runCatching { data.lease.finish(data.outcome) }.onFailure { data.error = "Token usage could not be saved."; success = false }
                 data.measurement.finish(data.outcome)?.let { runCatching { measured(data.identity,it) } }
                 scheduler.finish(job.id, success); prune(); lock.notifyAll()

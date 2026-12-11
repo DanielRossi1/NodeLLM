@@ -1,5 +1,6 @@
 package nodellm.gateway
 
+import nodellm.core.AtomicWrite
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
@@ -27,8 +28,7 @@ class PromptStore(private val root: File? = null) {
         val target = file(user) ?: run { memory[user] = items.deepCopy(); return }
         check(target.parentFile.isDirectory || target.parentFile.mkdirs()) { "Could not create the prompt library." }
         val partial = target.resolveSibling(target.name + ".partial")
-        java.io.FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
-        check(partial.renameTo(target)) { "Could not save the prompt library." }
+        AtomicWrite.write(target, bytes, "Could not save the prompt library.", partial)
     }
 
     @Synchronized fun list(user: String): List<JsonObject> = read(user).map { it.asJsonObject }.sortedByDescending { it["updatedAt"].asLong }

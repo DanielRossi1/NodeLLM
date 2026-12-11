@@ -1,5 +1,6 @@
 package nodellm.gateway
 
+import nodellm.core.AtomicWrite
 import nodellm.core.Identity
 import nodellm.core.ModelTool
 import nodellm.core.Role
@@ -23,15 +24,25 @@ class ModelSkills(private val directory: File?) {
         val source = file ?: return memory
         if (!source.exists()) return emptyList()
         if (!source.isFile || source.length() > MAX_BYTES) throw SkillRegistryInvalid(REGISTRY)
-        return SkillRegistryInvalid.entries(source.readBytes(), REGISTRY, TOTAL_LIMIT, KEYS, OPTIONAL) { value ->
-            val owner = value.get("owner")?.takeUnless { it.isJsonNull }?.let { SkillRegistryInvalid.string(value, "owner", 256) }
-            // Registries from before requestedBy was recorded load with the owner (or the master for shared skills) as the writer.
-            val requestedBy = value.get("requestedBy")?.takeUnless { it.isJsonNull }?.let { SkillRegistryInvalid.string(value, "requestedBy", 256) }
-                ?: owner ?: LEGACY_WRITER
-            Entry(SkillRegistryInvalid.string(value, "name", 48), SkillRegistryInvalid.string(value, "description", 300),
-                SkillRegistryInvalid.string(value, "body", 16_384), SkillRegistryInvalid.long(value, "createdAt"), requestedBy, owner)
-                .also { validate(it.name, it.description, it.body) }
-        }.also { entries -> if (entries.map { it.owner to it.name }.toSet().size != entries.size) throw SkillRegistryInvalid(REGISTRY) }
+        return SkillRegistryInvalid.entries(source.readBytes(), REGISTRY, TOTAL_LIMIT, KEYS, OPTIONAL, ::entry)
+            .also { entries -> if (entries.map { it.owner to it.name }.toSet().size != entries.size) throw SkillRegistryInvalid(REGISTRY) }
+    }
+    private fun entry(value: com.google.gson.JsonObject): Entry {
+        val owner = value.get("owner")?.takeUnless { it.isJsonNull }?.let { SkillRegistryInvalid.string(value, "owner", 256) }
+        // Registries from before requestedBy was recorded load with the owner (or the master for shared skills) as the writer.
+        val requestedBy = value.get("requestedBy")?.takeUnless { it.isJsonNull }?.let { SkillRegistryInvalid.string(value, "requestedBy", 256) }
+            ?: owner ?: LEGACY_WRITER
+        return Entry(SkillRegistryInvalid.string(value, "name", 48), SkillRegistryInvalid.string(value, "description", 300),
+            SkillRegistryInvalid.string(value, "body", 16_384), SkillRegistryInvalid.long(value, "createdAt"), requestedBy, owner)
+            .also { validate(it.name, it.description, it.body) }
+    }
+    /** For writes: valid entries are kept, invalid or duplicate ones dropped (logged without content); the file is rewritten clean. */
+    private fun salvage(): List<Entry> {
+        val source = file ?: return memory
+        val salvaged = SkillRegistryInvalid.salvage(source, MAX_BYTES.toLong(), REGISTRY, TOTAL_LIMIT, KEYS, OPTIONAL,
+            admit = { kept: List<Entry>, it -> kept.none { k -> k.owner == it.owner && k.name == it.name } }, entry = ::entry)
+        if (salvaged.dropped > 0) write(salvaged.kept)
+        return salvaged.kept
     }
 
     /** What [identity] may see: shared skills plus its own. A private skill named like a shared one stays hidden. */
@@ -46,7 +57,7 @@ class ModelSkills(private val directory: File?) {
      *  when the name belongs to a packaged skill, a shared skill or another client's skill: nothing is overwritten or shadowed. */
     @Synchronized fun save(entry: Entry, reserved: Set<String>): Boolean {
         validate(entry.name, entry.description, entry.body); require(entry.name !in reserved) { "A packaged skill already uses the name ${entry.name}; choose another name" }
-        val current = list()
+        val current = salvage()
         val sameSlot = { saved: Entry -> saved.name == entry.name && saved.owner == entry.owner }
         val replaced = current.any(sameSlot)
         // Budgets are separate: client skills never use up the master's shared slots, and no client can take all the private room.
@@ -63,9 +74,14 @@ class ModelSkills(private val directory: File?) {
     }
     /** Removes only the entry named [name] that belongs to [owner] (null: the shared one). Other owners' entries are never touched. */
     @Synchronized fun remove(name: String, owner: String?): Boolean {
-        val current = list(); val kept = current.filterNot { it.name == name && it.owner == owner }
+        val current = salvage(); val kept = current.filterNot { it.name == name && it.owner == owner }
         if (kept.size == current.size) return false
         write(kept); return true
+    }
+    /** Removes every skill of [owner] (the erase of a client's data); tolerates a damaged registry and cleans it. */
+    @Synchronized fun purge(owner: String) {
+        val current = salvage(); val kept = current.filterNot { it.owner == owner }
+        if (kept.size != current.size) write(kept)
     }
     private fun write(entries: List<Entry>) {
         val target = file ?: run { memory = entries; return }
@@ -73,8 +89,7 @@ class ModelSkills(private val directory: File?) {
         val partial = File(target.parentFile, "model-skills.partial")
         // The serialized size is checked before the commit, so a valid save can never make the registry unreadable.
         val bytes = gson.toJson(entries).toByteArray(); require(bytes.size <= MAX_BYTES) { "Skill storage is full (512 KiB); delete a skill in Administration first" }
-        java.io.FileOutputStream(partial).use { it.write(bytes); it.fd.sync() }
-        check(partial.renameTo(target)) { "Could not save the skill" }
+        AtomicWrite.write(target, bytes, "Could not save the skill", partial)
     }
 
     /** create_skill: the master approves each new or replaced skill; a master skill then appears in every chat, a client's only in its own. */

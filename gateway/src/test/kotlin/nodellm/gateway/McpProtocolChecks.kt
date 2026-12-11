@@ -45,11 +45,11 @@ fun main() {
             override fun read(slot: String) = secrets[slot]
             override fun save(slot: String, secret: String) { check(!failVault) { "Keystore unavailable" }; if (secret.isBlank()) secrets.remove(slot) else secrets[slot] = secret }
         }
-        val servers = McpServers(dir.resolve("mcp"), vault); val server = servers.add("srv", "https://mcp.example/mcp", "old")
+        val servers = McpServers(dir.resolve("mcp"), vault); val server = servers.add("srv", "https://mcp.example/mcp", "old-token-1")
         dir.resolve("mcp/servers.partial/x").mkdirs()
-        check(runCatching { servers.update(server.id, null, null, "") }.isFailure && secrets["mcp-${server.id}"] == "old" && servers.list().single().hasToken)
+        check(runCatching { servers.update(server.id, null, null, "") }.isFailure && secrets["mcp-${server.id}"] == "old-token-1" && servers.list().single().hasToken)
         dir.resolve("mcp/servers.partial").deleteRecursively(); failVault = true
-        check(runCatching { servers.update(server.id, false, null, "new") }.isFailure && servers.list().single().enabled && secrets["mcp-${server.id}"] == "old")
+        check(runCatching { servers.update(server.id, false, null, "new-token-1") }.isFailure && servers.list().single().enabled && secrets["mcp-${server.id}"] == "old-token-1")
         failVault = false; check(!servers.update(server.id, null, null, "").hasToken && secrets.isEmpty())
     } finally { dir.deleteRecursively() }
     println("MCP protocol checks passed: bounded paging, SSE reply before EOF, bounded skill registry, transactional token updates")

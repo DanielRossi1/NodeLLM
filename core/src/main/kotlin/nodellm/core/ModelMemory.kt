@@ -26,7 +26,8 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
     /** RAM a verdict may use: the measured free RAM when streamed or mapped, else the resident budget. */
     val ramBudgetBytes: Long get() = if (streamed || placement != WeightPlacement.RESIDENT) ramAvailableBytes else ResidentBudget.bytes(ramAvailableBytes, totalRamBytes)
     /** RAM budget plus what the loaded instance of this model holds; the bound every verdict uses. */
-    val budgetBytes: Long get() = runCatching { Math.addExact(ramBudgetBytes, ownCreditBytes) }.getOrDefault(Long.MAX_VALUE)
+    val budgetBytes: Long get() = if (streamed || placement != WeightPlacement.RESIDENT) runCatching { Math.addExact(ramAvailableBytes, ownCreditBytes) }.getOrDefault(Long.MAX_VALUE)
+        else ResidentBudget.bytes(ramAvailableBytes, totalRamBytes, ownCreditBytes)
     val estimatedRequiredBytes: Long? get() = estimatedBaseBytes?.let { runCatching { Math.addExact(it,runtimeReserveBytes) }.getOrNull() }
     /** Verdicts: FITS_WITH_STREAMING means the model fits only when its weights stay in the file mapping or are streamed (slow, but usable). */
     val fit: String get() = verdict ?: when {
@@ -61,7 +62,7 @@ data class ModelMemory(val weightsBytes: Long, val kvBytes: Long?, val estimated
                      observedWeights: Long? = null, streamed: Boolean = false, credit: Long = 0L, totalBytes: Long? = null,
                      note: String? = null): ModelMemory {
             require(requestedContext in 128..RuntimeLimits.MAX_CONTEXT && available >= 0 && credit >= 0)
-            val budgets = MemoryVerdict.Budgets(runCatching { Math.addExact(ResidentBudget.bytes(available, totalBytes), credit) }.getOrDefault(Long.MAX_VALUE),
+            val budgets = MemoryVerdict.Budgets(ResidentBudget.bytes(available, totalBytes, credit),
                 runCatching { Math.addExact(available, credit) }.getOrDefault(Long.MAX_VALUE))
             val context = descriptor.contextLength?.let { minOf(it,requestedContext.toLong()).toInt() } ?: requestedContext
             // Runtime tensor buffers can be smaller than the file (tokenizer/metadata are not tensors).

@@ -99,7 +99,10 @@ class SkillRoutes(val builtin: BuiltinSkills, private val learned: ModelSkills, 
     private fun customize(identity: Identity, name: String, body: ByteArray): Map<String, Any> {
         require(name in builtin.reserved()) { "Only packaged skills can be customized" }
         val fields = JsonFields(body, setOf("description", "content"))
-        val skill = overrides.save(identity.userId, name, fields.string("description", 300), fields.string("content", 16_384), clock())
+        val description = fields.string("description", 300); val content = fields.string("content", 16_384)
+        // Same rules as a learned skill: a multi-line description would corrupt the generated frontmatter of the copy.
+        ModelSkills.validate(name, description, content)
+        val skill = overrides.save(identity.userId, name, description, content, clock())
         return mapOf("name" to name, "customized" to true, "description" to skill.description)
     }
     private fun missing() = Reply.error(404, "NOT_FOUND", "Skill unavailable.")

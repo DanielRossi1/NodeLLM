@@ -2,6 +2,9 @@ package nodellm.gateway
 
 import nodellm.core.*
 
+/** Error text recorded on a job whose credential was revoked. */
+const val REVOKED_MESSAGE = "Credential revoked."
+
 /** Bounded wait for one job's new output; the engine owns the lock and the job records. */
 fun JobEngine.awaitUpdate(identity: Identity, id: String, offset: Int, waitMillis: Long): JobUpdate? = synchronized(lock) {
     require(offset >= 0 && waitMillis in 0..1000)
@@ -10,6 +13,8 @@ fun JobEngine.awaitUpdate(identity: Identity, id: String, offset: Int, waitMilli
         if (!authorized(identity)) return null
         val job = scheduler.owned(identity, id) ?: return null
         val data = work[id] ?: return null
+        // A job revoked while a follower waited is unavailable to it, exactly like a revoked identity (callers map null to 403).
+        if (data.error == REVOKED_MESSAGE) return null
         // Output cleared on revocation: the waiter gets the update with no text instead of an exception, so the caller sees the revoked job.
         if (offset > data.output.length) return JobUpdate(job.state, "", data.output.length, data.error, data.outcome)
         val remaining = (deadline - System.nanoTime()) / 1_000_000
