@@ -2,6 +2,8 @@ package nodellm.android
 
 import nodellm.core.*
 
+private const val SUMMARY_TIMEOUT_NANOS = 120_000_000_000L
+
 /**
  * One generation: prompt, rolling window and the native call. [lane] null runs the single-sequence path (the caller
  * holds the backend lock); true or false runs the master or a client lane of the parallel context, concurrently with
@@ -72,9 +74,11 @@ private fun NativeBackend.summarizeDropped(model: String, dropped: List<ChatMess
         tools = emptyList(), skillContext = "", rollingContext = false, clientInstructions = "", latestUserReply = "", turnNotes = "",
         visualOutputFormat = VisualOutputFormat.NONE, structuredGrammar = "", structuredGrammarKind = null, callsBlocked = false)
     val out = StringBuilder()
+    val summaryDeadline = System.nanoTime() + SUMMARY_TIMEOUT_NANOS
+    val boundedCancelled = { cancelled() || System.nanoTime() > summaryDeadline }
     val outcome = runCatching { generateSummary(model, listOf(ChatMessage("user",
         "Summarize the following earlier conversation excerpt for continuity. Keep facts, decisions, names, numbers and open tasks; drop repetition. Reply with the summary only:\n\n$transcript")),
-        summaryParameters, cancelled) { out.append(it) } }.getOrNull() ?: return null
+        summaryParameters, boundedCancelled) { out.append(it) } }.getOrNull() ?: return null
     if (cancelled() || outcome.reason == FinishReason.CANCELLED) return null
     return out.toString().trim().take(2000).takeIf { it.isNotBlank() }
 }

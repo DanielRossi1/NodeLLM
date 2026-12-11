@@ -45,8 +45,9 @@ object ChatTask {
                 run + ("wallMs" to SystemClock.elapsedRealtime() - started) + ("turn" to index + 1) + ("probeBefore" to faults) + ("probeAfter" to ChatProbe.snapshot())
             }
         } finally {
-            val restoreDeadline = SystemClock.elapsedRealtime() + 180_000
+            val restoreDeadline = SystemClock.elapsedRealtime() + 600_000
             while (node.operations.snapshot()["busy"] == true && SystemClock.elapsedRealtime() < restoreDeadline) Thread.sleep(500)
+            report["restoreBusy"] = node.operations.snapshot().toString()
             if (hadPreset) storage.savePreset(id, saved) else node.modelPresets.remove(id)
             report["presetRestored"] = storage.preset(id) == saved
             if (arguments.getString("automatic") == "true" || arguments.getString("context") != null) runCatching { storage.load(id) }.onFailure { report["restoreError"] = it.toString() }
