@@ -16,9 +16,9 @@ dentro una run fra una chiamata e l'altra; dai turni conclusi viene tolto quando
 | render_html | blocchi ```html in iframe opaco, avvio esplicito (UI) | PASS | PASS |
 | deep_research | web.search+web.fetch, 16 passi, 12 chiamate; tool chiusi e risposta finale se i risultati si ripetono | PASS | PASS (3 fonti, 10,6 min) |
 | MCP | client Streamable HTTP, server del master, token nel Keystore; resources/prompts in lettura | PASS (+ loopback) | PASS (DeepWiki) |
-| image search | `web.images` Openverse senza chiave, URL pubblici validati | PASS host (fake provider) | non verificato |
-| run skill | `skills.run`: attiva una guida elencata per il task corrente, stesso budget di `skills.read` | PASS host | non verificato |
-| grafici/schemi | tool `chart.create`/`diagram.create` validati dal broker; fallback blocchi ```chart/```diagram | PASS renderer/host | Alcuni casi PASS; Bonsai V11 1/3, qualità residua aperta |
+| image search | `web.images` Openverse senza chiave, URL pubblici validati | PASS host (fake provider) | PASS probe in-app (rete reale, approvazione master) |
+| run skill | `skills.run`: attiva una guida elencata per il task corrente, stesso budget di `skills.read` | PASS host | PASS probe in-app |
+| grafici/schemi | tool `chart.create`/`diagram.create` validati dal broker; fallback blocchi ```chart/```diagram | PASS renderer/host | PASS in-app: ChatTask ha chiamato `chart.create`; qualità residua aperta su altri casi |
 | memoria Work | `AGENTS.md` e file d'istruzioni nel contesto; regole in harness di sistema | PASS | PASS |
 | salva/condividi | Save image / Share sotto grafici e schemi, Save file / Share per HTML | PASS | PNG barre V11 write/reopen/receiver PASS; altri formati da estendere |
 

@@ -1,0 +1,62 @@
+package nodellm.android
+
+import android.app.Instrumentation
+import android.os.Bundle
+import com.google.gson.Gson
+import com.google.gson.JsonParser
+import nodellm.gateway.ModelSkills
+
+/** In-app probe for built-in tools and the MCP facade through the real Gateway and broker; creates and removes one owned test skill. */
+object ToolsProbeTask {
+    fun run(instrumentation: Instrumentation, arguments: Bundle): Map<String, Any?> {
+        val node = (instrumentation.targetContext.applicationContext as NodeApplication).node
+        val gson = Gson(); val report = linkedMapOf<String, Any?>()
+        fun dispatch(method: String, path: String, body: Any? = null) = node.gateway.nativeDispatch(node.master, method, path, "application/json", if (body == null) ByteArray(0) else gson.toJson(body).toByteArray())
+        fun json(reply: nodellm.gateway.Reply) = JsonParser.parseString(reply.body).asJsonObject
+        fun rpc(method: String, params: Map<String, Any?> = emptyMap()): com.google.gson.JsonObject {
+            val reply = dispatch("POST", "/mcp", mapOf("jsonrpc" to "2.0", "id" to 1, "method" to method, "params" to params))
+            check(reply.status == 200) { "MCP $method HTTP ${reply.status}: ${reply.body.take(300)}" }
+            return json(reply)
+        }
+        fun toolRun(tool: String, args: Map<String, String>): Map<String, Any?> {
+            val admitted = dispatch("POST", "/api/tools/runs", mapOf("tool" to tool, "arguments" to args))
+            check(admitted.status == 202) { "$tool admission HTTP ${admitted.status}: ${admitted.body.take(300)}" }
+            val id = json(admitted)["id"].asString; val deadline = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < deadline) {
+                @Suppress("UNCHECKED_CAST") val view = gson.fromJson(dispatch("GET", "/api/tools/runs/$id").body, Map::class.java) as Map<String, Any?>
+                if (view["state"] in setOf("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED")) return view
+                if (view["state"] == "WAITING_APPROVAL") dispatch("POST", "/api/admin/tool-approvals/$id", mapOf("allow" to true))
+                Thread.sleep(100)
+            }
+            dispatch("DELETE", "/api/tools/runs/$id"); error("$tool timed out")
+        }
+        val init = rpc("initialize", mapOf("protocolVersion" to "2025-06-18"))
+        report["mcpInitialize"] = init.getAsJsonObject("result").getAsJsonObject("serverInfo").get("name").asString
+        report["definitions"] = node.toolBroker.definitions(node.master).associate { it["id"].toString() to "${it["policy"]}/${it["available"]}" }
+        val listed = rpc("tools/list").getAsJsonObject("result").getAsJsonArray("tools").map { it.asJsonObject.get("name").asString }
+        report["mcpTools"] = listed
+        check("chart.create" in listed) { "MCP list missing chart.create: $listed" }
+        val resources = rpc("resources/list").getAsJsonObject("result").getAsJsonArray("resources").map { it.asJsonObject.get("uri").asString }
+        report["mcpResources"] = resources; check("node://tools" in resources)
+        val prompt = rpc("prompts/get", mapOf("name" to "node-assistant")).getAsJsonObject("result").getAsJsonArray("messages")[0].asJsonObject.getAsJsonObject("content").get("text").asString
+        report["mcpPromptStartsNodeLLM"] = prompt.startsWith("You are NodeLLM")
+
+        val chart = """{"type":"bar","title":"Probe","x":["Q1","Q2"],"series":[{"name":"S","values":[1,2]}],"unit":""}"""
+        val chartRun = toolRun("chart.create", mapOf("data" to chart))
+        report["chartState"] = chartRun["state"]; check(chartRun["state"] == "COMPLETED") { "chart failed: $chartRun" }
+
+        val skillName = "probe-skill-xyz"
+        try {
+            node.modelSkills.save(ModelSkills.Entry(skillName, "Probe guide.", "Probe step: answer with the word ready.", 1L, node.master.userId, null), node.builtinSkills.reserved())
+            val skillRun = toolRun("skills.run", mapOf("name" to skillName, "task" to "probe"))
+            report["skillsRunState"] = skillRun["state"]; check(skillRun["state"] == "COMPLETED") { "skills.run failed: $skillRun" }
+        } finally { node.modelSkills.remove(skillName, null) }
+
+        val images = toolRun("web.images", mapOf("query" to "red panda", "count" to "1"))
+        report["webImagesState"] = images["state"]; report["webImagesError"] = images["error"]?.toString()?.take(300)
+        val mcpChart = rpc("tools/call", mapOf("name" to "chart.create", "arguments" to mapOf("data" to JsonParser.parseString(chart))))
+        report["mcpChartIsError"] = mcpChart.getAsJsonObject("result").get("isError")?.asBoolean
+        check(report["mcpChartIsError"] == false) { "MCP chart failed: $mcpChart" }
+        return report
+    }
+}
