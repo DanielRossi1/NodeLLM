@@ -61,7 +61,7 @@ for(const spec of specs){
 }
 {
   const state=await fixture({text:'Keep on hook error',attachment:true,answer:true});
-  let error;try{state.chat.open('other',()=>{throw Error('hook refused');});}catch(caught){error=caught.message;}
+  let error;try{await state.chat.open('other',()=>{throw Error('hook refused');});}catch(caught){error=caught.message;}
   const seen=state.observation();
   results.push({name:'hook-failure-before-clear-delete',passed:error==='hook refused'&&seen.resets===0&&
     seen.deletions.length===0&&seen.text==='Keep on hook error',observed:seen});await state.finish();

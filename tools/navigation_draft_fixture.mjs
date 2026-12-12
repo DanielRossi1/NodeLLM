@@ -51,7 +51,7 @@ export async function fixture({text='',attachment=false,pending=false,answer=fal
     'file-operations.js':{projectFileOperations:()=>({})},
     'history-search.js':{fold:value=>value,select:value=>value},
     'history-hold.js':{holdable:()=>()=>false},
-    'tool-controls.js':{resetSkills:()=>{},restoreSkills:()=>{}}};
+    'tool-controls.js':{resetSkills:()=>{},restoreSkills:()=>{}},'confirm-dialog.js':{confirmAction:async({title,text})=>{dialogs.push(text||title);return answer;}}};
   const actual=new Set(['chat.js','chat-draft.js','chat-attachments.js','attachment-view.js','attachment-image.js','image-capability.js','work-ui.js','chat-versions.js','dialog-open.js','project-menu.js','menu-place.js']);
   const modules=new Map();
   async function get(name) {

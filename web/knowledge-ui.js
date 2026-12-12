@@ -1,6 +1,7 @@
 import * as api from './api.js';
 import { upload } from './attachment-upload.js';
 import { element, button, status } from './settings-ui.js';
+import { confirmAction } from './confirm-dialog.js';
 
 export function markup() {
   return `<section id="knowledge-library" aria-labelledby="knowledge-title"><h3 id="knowledge-title">Document library</h3>
@@ -27,7 +28,7 @@ export function bind(client) {
         const row = element('div', null, 'settings-row'), description = element('div');
         description.append(element('h4', doc.name), element('p', `${doc.characters.toLocaleString('en')} characters`, 'small muted'));
         const remove = button('Remove', async () => {
-          if (busy || !window.confirm(`Remove “${doc.name}” from your document library? Saved chats stay unchanged.`)) return;
+          if (busy || !await confirmAction({ title: 'Remove this document?', text: `Remove “${doc.name}” from your document library? Saved chats stay unchanged.`, confirmLabel: 'Remove' })) return;
           await run(async () => { await client(`/api/knowledge/${encodeURIComponent(doc.id)}`, { method: 'DELETE' }); if (active) status(root, 'Document removed.'); await load(); });
         });
         remove.setAttribute('aria-label', `Remove ${doc.name}`); remove.disabled = busy; row.append(description, remove); list.append(row);

@@ -10,6 +10,7 @@ object AppUpdatePolicy {
     /** Startup settle after a process death: transient states resolve from disk+installed version; stale offers clear. */
     fun settledState(currentVersion: String, knownVersion: String?, hasDownload: Boolean, state: String): Pair<String, String?> {
         if (knownVersion != null && !isNewer(currentVersion, knownVersion)) return "idle" to null
+        if (state == "downloaded" && !hasDownload) return (if (knownVersion != null) "available" else "idle") to knownVersion
         if (state in setOf("checking", "downloading", "installing"))
             return (if (hasDownload) "downloaded" else if (knownVersion != null) "available" else "idle") to knownVersion
         return state to knownVersion

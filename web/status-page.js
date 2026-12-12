@@ -1,5 +1,6 @@
 import * as api from './api.js';
 import * as hardware from './status-hardware.js';
+import { confirmAction } from './confirm-dialog.js';
 const text = (id,value) => { const element = document.querySelector(`#${id}`); if (element) element.textContent = value; };
 const element = (tag,value) => { const node = document.createElement(tag); if (value != null) node.textContent = String(value); return node; };
 const row = (name,value) => { const node = element('div'); node.className = 'detail-row'; node.append(element('span',name),element('strong',value)); return node; };
@@ -14,7 +15,7 @@ export function bind() {
   });
   const stop = document.querySelector('#stop-node');
   if (stop) stop.onclick = async () => {
-    if (!window.confirm('Stop the node and close the app? Running replies are cancelled, LAN and API clients disconnect and the model is released from memory. Opening the app starts it again.')) return;
+    if (!await confirmAction({ title: 'Stop the node?', text: 'Stop the node and close the app? Running replies are cancelled, LAN and API clients disconnect and the model is released from memory. Opening the app starts it again.', confirmLabel: 'Stop node' })) return;
     stop.disabled = true; text('status-error','Stopping…');
     try { await client('/api/admin/node/stop',{method:'POST',body:'{}'}); } catch (failure) { stop.disabled = false; error(failure.message); }
   };

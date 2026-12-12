@@ -49,7 +49,7 @@ def check(request,session,fixture,url,profile,set_session,bidi_url):
         request('POST',f'/session/{session}/url',{'url':url});wait("!!document.querySelector('#composer')")
         protocol=BrowserProtocol(created['capabilities']['webSocketUrl'])
         wait_connected();assert owner()==fixture['userId'];report['browserRestartRestores']=True
-        execute("document.querySelector('[data-view=profile]').click();document.querySelector('[data-preference-section=account]').click();window.confirm=()=>true;document.querySelector('#profile-access').click()")
+        execute("document.querySelector('[data-view=profile]').click();document.querySelector('[data-preference-section=account]').click();document.querySelector('#profile-access').click();document.querySelector('#app-confirm-ok').click()")
         wait("localStorage.getItem('nodellm-client-access-v1')===null");assert not connected();reload();assert not connected();report['logoutForgets']=True
         bad=fixture['secret'][:-1]+('b' if fixture['secret'][-1]!='b' else 'c')
         execute("localStorage.setItem('nodellm-client-access-v1',JSON.stringify({version:1,secret:arguments[0]}))",bad)

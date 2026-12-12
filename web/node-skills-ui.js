@@ -1,5 +1,6 @@
 // Read-only viewing of node guides; model-created guides alone can be removed.
 import { element, button } from './settings-ui.js';
+import { confirmAction } from './confirm-dialog.js';
 
 export function append(root, skills, client, { active, status, refresh }) {
   if (!skills.length) return;
@@ -31,7 +32,7 @@ export function append(root, skills, client, { active, status, refresh }) {
     actions.append(view);
     if (skill.source === 'model' && owner !== null) {
       const remove = button('Delete', async () => {
-        if (!current() || removing || !window.confirm(`Delete guide “${skill.name}”? Saved chats stay unchanged.`)) return;
+        if (!current() || removing || !await confirmAction({ title: 'Delete this guide?', text: `Delete guide “${skill.name}”? Saved chats stay unchanged.` })) return;
         removing = true; remove.disabled = true; view.disabled = true;
         try {
           await client(removePath, { method: 'DELETE' });

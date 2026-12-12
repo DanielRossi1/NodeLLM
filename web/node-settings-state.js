@@ -3,6 +3,7 @@ import * as skills from './skills-editor.js';
 import * as approvals from './tool-approvals.js';
 import * as mcp from './mcp-ui.js';
 import * as inferenceDevice from './inference-device.js';
+import { confirmAction } from './confirm-dialog.js';
 
 let section = 'network';
 const busyStates = new Set(['IMPORTING', 'LOADING']);
@@ -55,15 +56,15 @@ export function bind() {
   field('node-battery').onclick = () => send('POST','/api/admin/node/background',{},'Android asks you to confirm. The state updates when you come back.');
   field('app-update-check').onclick = () => send('POST', '/api/admin/app-update/check', {}, 'Checking GitHub for a new release.');
   field('app-update-start').onclick = () => send('POST', '/api/admin/app-update/start', {}, 'Update started: download, verify, then confirm in the system installer.');
-  field('node-hub-remove').onclick = () => { if (window.confirm('Remove the Hugging Face token?')) send('PUT','/api/admin/huggingface-key',{secret:''},'Token removed.'); };
+  field('node-hub-remove').onclick = async () => { if (await confirmAction({ title: 'Remove Hugging Face token?', text: 'Remove the Hugging Face token?', confirmLabel: 'Remove' })) send('PUT','/api/admin/huggingface-key',{secret:''},'Token removed.'); };
   field('search-form').onsubmit = async event => {
     event.preventDefault();
     const secret = field('node-search-key').value.trim();
     if (!secret) { status('Paste a key before saving it, or use Remove key.'); return; }
     if (await send('PUT', '/api/admin/search-key', { secret }, 'Search key saved.')) field('node-search-key').value = '';
   };
-  field('node-search-remove').onclick = () => {
-    if (window.confirm('Remove the Brave Search key? Search will use DuckDuckGo instead.'))
+  field('node-search-remove').onclick = async () => {
+    if (await confirmAction({ title: 'Remove Brave Search key?', text: 'Remove the Brave Search key? Search will use DuckDuckGo instead.', confirmLabel: 'Remove' }))
       send('PUT', '/api/admin/search-key', { secret: '' }, 'Search key removed.');
   };
 

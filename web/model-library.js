@@ -1,6 +1,7 @@
 import { editor } from './model-preset.js';
 import * as context from './model-context.js';
 import * as vision from './model-vision.js';
+import { confirmAction } from './confirm-dialog.js';
 export const bytes = value => value >= 2**30 ? `${(value/2**30).toFixed(2)} GiB` : `${(value/2**20).toFixed(1)} MiB`;
 /** A one-off notice that clears itself unless something newer replaced it; the progress bar stays the source of truth. */
 export const notice = (node,message,ms=4000) => { node.textContent=message; setTimeout(()=>{ if (node.textContent===message) node.textContent=''; },ms); };
@@ -41,7 +42,7 @@ export function render(root,library,{action,send,working,client,active}) {
     act.className='primary model-load';act.disabled=working||!!blocked||slider.blocked();
     act.setAttribute('aria-label',`${loaded?'Reload':'Load'} ${model.displayName}`);card.append(act);if(!blocked){slider.refresh();slider.node.dataset.libraryContext=model.id;}
     if(!loaded) {
-      const remove=action('Delete model',async()=>{if(window.confirm('Delete this model from the phone?'))await send(`/api/admin/models/${model.id}`,{},'DELETE');});
+      const remove=action('Delete model',async()=>{if(await confirmAction({title:'Delete this model?',text:'Delete this model from the phone?'}))await send(`/api/admin/models/${model.id}`,{},'DELETE');});
       remove.className='danger';remove.disabled=working;body.append(remove);
     }
     details.append(body);card.append(details);if(!blocked)card.append(slider.node);if(loaded){const note=context.measured(library);if(note)card.append(note);}root.append(card);
@@ -54,7 +55,7 @@ export function render(root,library,{action,send,working,client,active}) {
   const orphans=library.orphans?.files||[];
   if(orphans.length){const row=element('section',null,'model-library-row model-orphans');
     row.append(element('p',`${orphans.length} incomplete model file${orphans.length>1?'s':''} (${bytes(library.orphans.bytes)}), left by an interrupted import. Library models are not affected.`,'small muted'));
-    const clean=action('Delete incomplete files',async()=>{if(window.confirm('Delete the incomplete model files? Models in the library are kept.'))await send('/api/admin/models/orphans/delete',{names:orphans.map(file=>file.name)});});
+    const clean=action('Delete incomplete files',async()=>{if(await confirmAction({title:'Delete incomplete files?',text:'Delete the incomplete model files? Models in the library are kept.'}))await send('/api/admin/models/orphans/delete',{names:orphans.map(file=>file.name)});});
     clean.className='danger';clean.disabled=working;row.append(clean);root.append(row);}
 }
 export function openPreset(root,library) {

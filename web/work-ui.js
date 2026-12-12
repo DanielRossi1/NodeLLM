@@ -13,27 +13,28 @@ import {holdable} from './history-hold.js';
 import {openProjectMenu} from './project-menu.js';
 import {detachLiveRuns} from './conversation-session.js';
 import {projectFileOperations} from './file-operations.js';
+import {confirmAction} from './confirm-dialog.js';
 let callbacks=null,epoch=0,editing=null,files=false;
 export const enabled=()=>context.state().mode==='work';
 export const markup=()=>'<div id="work-chat-bar" class="work-chat-bar" hidden></div><section id="work-panel" class="work-panel" hidden></section>';
 export function clear(){epoch++;files=false;context.clear();editor.clear();document.querySelector('#project-dialog')?.close();sync();}
 function view(state=context.state()){return state.mode!=='work'?'chat':!state.project?'landing':files?'files':state.conversation?'conversation':'project';}
 function sync(){const state=context.state();document.body.dataset.workMode=state.mode;document.body.dataset.workHome=String(state.mode==='work'&&!state.conversation);document.body.dataset.workView=view(state);document.querySelector('#history-toggle').setAttribute('aria-label',state.mode==='work'?'Open projects':'Open history');document.querySelectorAll('[data-chat-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.chatMode===state.mode)));}
-function guard(){if(editor.busy())throw Error('Stop or wait for the file run before switching projects.');if(editor.dirty()&&!window.confirm('Discard unsaved file changes?'))return false;return callbacks.discard();}
+async function guard(){if(editor.busy())throw Error('Stop or wait for the file run before switching projects.');if(editor.dirty()&&!await confirmAction({title:'Discard unsaved changes?',text:'Discard unsaved file changes?',confirmLabel:'Discard'}))return false;return callbacks.discard();}
 /** Leaves the open conversation. A response still running keeps going on the node and is reattached when its conversation is reopened. */
 function leave(){detachLiveRuns();return callbacks.reset();}
-async function switchMode(next){if(!guard())return;epoch++;files=false;editor.clear();context.select(next);await leave();sync();callbacks.navigate();window.dispatchEvent(new Event('nodellm:work'));}
+async function switchMode(next){if(!await guard())return;epoch++;files=false;editor.clear();context.select(next);await leave();sync();callbacks.navigate();window.dispatchEvent(new Event('nodellm:work'));}
 /** Android Back inside Work: one step up per press (files, project page, project list, Chat); other pages are not Work's. */
 function backWork(){
  const step=context.backStep(context.state(),document.body.dataset.view,files);
  if(!step)return false;
  const run=action=>{Promise.resolve().then(action).catch(error=>callbacks.notify(error.message));return true;};
  if(step==='files'){files=false;sync();callbacks.navigate();return true;}
- if(step==='project')return run(async()=>{if(!guard())return;files=false;context.showChat(false);await leave();sync();callbacks.navigate();});
+ if(step==='project')return run(async()=>{if(!await guard())return;files=false;context.showChat(false);await leave();sync();callbacks.navigate();});
  if(step==='landing')return run(()=>choose(null));
  return run(()=>switchMode('chat'));
 }
-async function choose(id){if(!guard())return;epoch++;files=false;editor.clear();context.select('work',id);await leave();sync();callbacks.navigate();window.dispatchEvent(new Event('nodellm:work'));}
+async function choose(id){if(!await guard())return;epoch++;files=false;editor.clear();context.select('work',id);await leave();sync();callbacks.navigate();window.dispatchEvent(new Event('nodellm:work'));}
 export function install(options){
  callbacks=options;
  registerBack(backWork);
@@ -55,8 +56,8 @@ export function projectActions(project){
  const client=api.sessionClient();
  return [['Rename',()=>create(project.title,project.id)],['Export ZIP',()=>archive.exportProject(client,project,{notify:callbacks.notify})],['Delete project',async()=>{
   const current=context.state().project===project.id;
-  if(current&&!guard())return;
-  if(!window.confirm('Delete this project and all its files? Its conversations will return to Chat.'))return;
+  if(current&&!await guard())return;
+  if(!await confirmAction({title:'Delete this project?',text:'Delete this project and all its files? Its conversations will return to Chat.'}))return;
   await client(`/api/projects/${project.id}`,{method:'DELETE'});
   // The landing list is rendered once per visit: a project deleted there is removed from it by re-rendering the page.
   if(current){editor.clear();await choose(null);}else{window.dispatchEvent(new Event('nodellm:history'));if(view()==='landing')callbacks.navigate();}
@@ -77,11 +78,11 @@ export function bind(){
  const captured=epoch,client=api.sessionClient(),composer=document.querySelector('#composer');
  // Sending from the project page starts a new conversation of this project; the chat module performs the request.
  const begin=()=>{if(view()!=='project')return;context.showChat(true);sync();panel.hidden=true;};composer?.addEventListener('submit',begin,true);
- const home=async()=>{if(view()==='project')return;if(!guard())return;files=false;context.showChat(false);await leave();sync();callbacks.navigate();};
+ const home=async()=>{if(view()==='project')return;if(!await guard())return;files=false;context.showChat(false);await leave();sync();callbacks.navigate();};
  const toggleFiles=()=>{files=!files;sync();callbacks.navigate();};
  // A project deleted from another session or device returns to the project list instead of a dead page.
  const missing=error=>{if(error.status!==404||context.state().project!==state.project)return false;epoch++;files=false;editor.clear();context.forget(state.project);leave().then(()=>{sync();callbacks.navigate();callbacks.notify('This project was deleted or is no longer available.');}).catch(failure=>callbacks.notify(failure.message));return true;};
- const start=async()=>{if(!guard())return false;files=false;context.showChat(true);await leave();sync();callbacks.navigate();return true;};
+ const start=async()=>{if(!await guard())return false;files=false;context.showChat(true);await leave();sync();callbacks.navigate();return true;};
  Promise.all([client(`/api/projects/${state.project}`),current==='project'?client('/api/chats'):null,current==='project'?client('/api/profile'):null]).then(([project,list,profile])=>{
   if(!active||captured!==epoch)return;
   layout.bar(bar,project,{files,home,toggleFiles,back:()=>choose(null),actions:projectActions(project)},callbacks.notify);

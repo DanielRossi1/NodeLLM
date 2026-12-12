@@ -1,4 +1,5 @@
 import { element, button, status } from './settings-ui.js';
+import { confirmAction } from './confirm-dialog.js';
 export function markup() {
   return `<section id="mcp-servers" data-node-panel="mcp" hidden aria-labelledby="mcp-title"><h2 id="mcp-title">MCP servers</h2>
 <p>Connect tools from servers you trust. The node’s permissions still apply to every call.</p>
@@ -51,12 +52,12 @@ export function bind(client) {
         }
         status(root, 'Tools refreshed. Select which tools this server can offer.');
       }));
-      const remove = button('Remove server', () => { if (window.confirm(`Remove “${server.name}” and its saved token?`)) run(async () => { await client(path, { method: 'DELETE' }); await load(); }); });
+      const remove = button('Remove server', async () => { if (await confirmAction({ title: 'Remove this MCP server?', text: `Remove “${server.name}” and its saved token?`, confirmLabel: 'Remove server' })) run(async () => { await client(path, { method: 'DELETE' }); await load(); }); });
       actions.append(connect, remove); item.append(actions);
       const tokenLabel = element('label', 'Replace access token'), token = element('input'); token.type = 'password'; token.maxLength = 512; token.autocomplete = 'off'; tokenLabel.append(token);
       const tokenActions = element('div', null, 'actions');
       tokenActions.append(button('Save token', () => { if (!token.value) { status(root, 'Paste a token before saving it.'); return; } const value = token.value; token.value = ''; run(async () => { await client(path, { method: 'PUT', body: JSON.stringify({ token: value }) }); await load(); }, value); }));
-      if (server.hasToken) tokenActions.append(button('Remove token', () => { if (window.confirm(`Remove the access token for “${server.name}”?`)) run(async () => { await client(path, { method: 'PUT', body: '{"token":""}' }); await load(); }); }));
+      if (server.hasToken) tokenActions.append(button('Remove token', async () => { if (await confirmAction({ title: 'Remove access token?', text: `Remove the access token for “${server.name}”?`, confirmLabel: 'Remove token' })) run(async () => { await client(path, { method: 'PUT', body: '{"token":""}' }); await load(); }); }));
       item.append(tokenLabel, tokenActions, tools); list.append(item);
     }
   }

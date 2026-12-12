@@ -1,4 +1,5 @@
 import { bytes, element } from './model-library.js';
+import { confirmAction } from './confirm-dialog.js';
 // Vision section of a model row and the row of a projector file. Every state comes from /api/admin/models (library.vision);
 // associating is always an explicit master action, checked against the GGUF headers by the node.
 const STATES = { ATTACHED: 'Attached: image input is on', ASSOCIATED: 'Associated: attaches at the next load', UNAVAILABLE: 'Unavailable',
@@ -69,7 +70,7 @@ export function projectorRow(model, library, { action, send, working }) {
   body.append(element('p', users.length ? `Used by: ${users.map(([id]) => library.models.find(item => item.id === id)?.displayName).filter(Boolean).join(', ')}` : 'Not associated with a model yet. Open a model and choose "Use this projector".', 'small'));
   body.append(element('p', `Output width ${model.descriptor.projectionDim ?? 'unknown'} · Source: ${model.repository || 'Imported from the phone'}${model.license ? ` · ${model.license}` : ''} · SHA-256: ${model.sha256}`, 'small muted'));
   const attached = users.some(([, view]) => view.state === 'ATTACHED');
-  const remove = action('Delete projector', async () => { if (window.confirm('Delete this projector file from the phone? Models are kept.')) await send(`/api/admin/models/${model.id}`, {}, 'DELETE'); });
+  const remove = action('Delete projector', async () => { if (await confirmAction({ title: 'Delete projector?', text: 'Delete this projector file from the phone? Models are kept.' })) await send(`/api/admin/models/${model.id}`, {}, 'DELETE'); });
   remove.className = 'danger'; remove.disabled = working || attached; body.append(remove);
   if (attached) body.append(element('p', 'Unload the model that uses it first.', 'small muted'));
   box.append(body); card.append(box);

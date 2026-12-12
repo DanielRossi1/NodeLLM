@@ -10,9 +10,12 @@ class Node {
   get isConnected() { return this===body || !!this.parent?.isConnected; }
   all() { return this.children.flatMap(node=>[node,...node.all()]); }
   clear() { for(const node of this.children)node.parent=null; this.children=[]; }
+  addEventListener(type,fn) { (this._listeners??={})[type]=fn; }
+  showModal() { this.open=true; }
+  close(value) { this.open=false; this.returnValue=value; this._listeners?.close?.(); }
 }
 const body=new Node('body');
-globalThis.document={createElement:tag=>new Node(tag)};
+globalThis.document={createElement:tag=>new Node(tag),body};
 let allow=true;
 const confirmations=[];
 globalThis.window={confirm:message=>{confirmations.push(message);return allow;}};
@@ -52,15 +55,19 @@ assert.equal(globalThis.executed,undefined);assert.equal(view.getAttribute('aria
 assert.equal(view.getAttribute('aria-label'),'Hide guide <img onerror=x>');
 const beforeHide=calls.length;await view.onclick();assert.equal(calls.length,beforeHide);assert.ok(pre(model).hidden);
 assert.equal(view.getAttribute('aria-expanded'),'false');
-allow=false;await button(model,'Delete').onclick();assert.equal(calls.length,beforeHide);assert.equal(refreshes,0);
-allow=true;await button(model,'Delete').onclick();assert.equal(calls.at(-1).method,'DELETE');assert.equal(refreshes,1);
-assert.ok(confirmations.at(-1).includes('Saved chats stay unchanged'));
+const dialogButton = index => body.all().find(node => node.tag === 'dialog').children[2].children[index];
+let declined = button(model,'Delete').onclick(); dialogButton(0).onclick(); await declined;
+assert.equal(calls.length,beforeHide);assert.equal(refreshes,0);
+let deleting = button(model,'Delete').onclick(); dialogButton(1).onclick(); await deleting;
+assert.equal(calls.at(-1).method,'DELETE');assert.equal(refreshes,1);
+assert.ok(body.all().find(node => node.tag === 'dialog').children[1].textContent.includes('Saved chats stay unchanged'));
 root=mount();model=rows(root)[1];failure='Storage unavailable';
 await button(model,'View').onclick();assert.equal(messages.at(-1),'Storage unavailable');assert.ok(pre(model).hidden);
-await button(model,'Delete').onclick();assert.ok(messages.at(-1).includes('Refresh skills'));assert.equal(refreshes,1);
+const failingDelete = button(model,'Delete').onclick(); dialogButton(1).onclick(); await failingDelete;assert.ok(messages.at(-1).includes('Refresh skills'));assert.equal(refreshes,1);
 failure=null;pending=deferred();const deleteButton=button(model,'Delete');
-const deleting=deleteButton.onclick();const count=calls.length;await deleteButton.onclick();assert.equal(calls.length,count,'No duplicate deletion while pending');
-pending.resolve({deleted:true});await deleting;pending=null;
+const firstDelete = deleteButton.onclick(); dialogButton(1).onclick(); await Promise.resolve(); await Promise.resolve();
+const count=calls.length;await deleteButton.onclick();assert.equal(calls.length,count,'No duplicate deletion while pending');
+pending.resolve({deleted:true});await firstDelete;pending=null;
 root=mount();model=rows(root)[1];pending=deferred();
 const viewing=button(model,'View').onclick();const messageCount=messages.length;active=false;
 pending.resolve({content:'late old-owner body'});await viewing;
@@ -69,7 +76,7 @@ active=true;pending=deferred();root=mount();model=rows(root)[1];
 const stale=button(model,'View').onclick();root.clear();pending.resolve({content:'detached list body'});await stale;
 assert.ok(pre(model).hidden,'Refreshing the list invalidates old row responses');
 pending=null;root=mount();model=rows(root)[1];pending=deferred();
-const lateDelete=button(model,'Delete').onclick();active=false;const beforeRefresh=refreshes;
+const lateDelete=button(model,'Delete').onclick();dialogButton(1).onclick();await Promise.resolve();await Promise.resolve();active=false;const beforeRefresh=refreshes;
 pending.resolve({deleted:true});await lateDelete;assert.equal(refreshes,beforeRefresh,'Late deletion cannot refresh another screen');
 assert.ok(calls.every(call=>call.path.startsWith('/api/admin/skills/node/')),'No job/tool/permission mutation');
 // A model guide without an owner has no delete path to send to the node: no Delete button; a shared one keeps it.

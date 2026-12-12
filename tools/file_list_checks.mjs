@@ -9,6 +9,9 @@ class Node {
   replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
   setAttribute(key, value) { this.attrs[key] = String(value); } getAttribute(key) { return this.attrs[key]; }
   focus() { document.activeElement = this; }
+  addEventListener(type, fn) { this.listeners[type] = fn; }
+  showModal() { this.open = true; }
+  close(value) { this.open = false; this.returnValue = value; this.listeners.close?.(); }
   all() { return this.children.flatMap(child => [child, ...child.all()]); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   querySelectorAll(selector) { return this.all().filter(node => (selector.startsWith('.') ? node.className.split(' ').includes(selector.slice(1)) : node.tag === selector)); }
@@ -66,12 +69,13 @@ assert.deepEqual(cardPaths(panel), ['docs/README.md', 'lib/a.py']);
 
 // Delete asks first; cancelling keeps the file; confirming removes it from the list.
 const current = panel.querySelectorAll('.file-row').find(row => row.querySelector('.file-card')?.dataset.projectPath === 'docs/README.md');
-confirmAnswer = false; named(current, 'Delete').onclick(); await settle();
+const confirmButton = index => body.children.find(node => node.tag === 'dialog').children[2].children[index];
+let deleting = named(current, 'Delete').onclick(); confirmButton(0).onclick(); await deleting; await settle();
 assert.equal(calls.some(call => call[0] === 'remove'), false, 'a declined delete does nothing');
-confirmAnswer = true; named(current, 'Delete').onclick(); await settle();
+deleting = named(current, 'Delete').onclick(); confirmButton(1).onclick(); await deleting; await settle();
 assert.deepEqual(calls.at(-1), ['remove', 'docs/README.md']);
 assert.deepEqual(cardPaths(panel), ['lib/a.py'], 'the deleted file leaves the list');
-assert.equal(confirms.at(-1), 'Delete docs/README.md?');
+assert.equal(body.children.find(node => node.tag === 'dialog').children[1].textContent, 'Delete docs/README.md?');
 
 // A failed step keeps the list and says why.
 actions.move = async () => { throw Error('A file already exists at lib/a.py'); };

@@ -1,4 +1,5 @@
 import { openDialog } from './dialog-open.js';
+import { confirmAction } from './confirm-dialog.js';
 import { handoff } from './key-handoff.js';   // first import: evaluated before every other module, so the #key= fragment is gone before any of them runs
 import * as views from './views.js';
 import * as work from './work-ui.js';
@@ -24,7 +25,7 @@ const pages = {chat:['Chat'],node:['Status'],models:['Models'],admin:['Administr
 const content = document.querySelector('#content'), dialog = document.querySelector('#login-dialog');
 let current = 'chat', cleanup = () => {}, toastTimer;
 function toast(message) { const element = document.querySelector('#toast'); element.textContent = message; element.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => {element.hidden = true;},5000); }
-const drawer = history.bind(async id => { const loading=chat.open(id);if(loading===false)return false;render('chat');await loading; },async () => { if(chat.busy())throw new Error('Wait for the response or stop it.');if(!chat.discardAllowed())return false;await chat.reset(); render('chat'); },toast);
+const drawer = history.bind(async id => { const loading=await chat.open(id);if(loading===false)return false;render('chat'); },async () => { if(chat.busy())throw new Error('Wait for the response or stop it.');if(!await chat.discardAllowed())return false;await chat.reset(); render('chat'); },toast);
 const drawerProfile = document.querySelector('#drawer-profile'), drawerSkills = document.querySelector('#drawer-skills');
 if (drawerProfile) drawerProfile.onclick = () => { drawer.close(); render('profile'); };
 if (drawerSkills) drawerSkills.onclick = () => { drawer.close(); render('skills'); };
@@ -33,7 +34,7 @@ function maybePinSidebar(force = false) {
   if (force || !document.querySelector('#history-drawer')?.classList.contains('open')) drawer.open();
 }
 globalThis.matchMedia?.('(min-width:1024px)')?.addEventListener?.('change', event => { if (event.matches) maybePinSidebar(); });
-work.install({busy:chat.busy,reset:chat.reset,discard:chat.discardAllowed,navigate:()=>render('chat'),open:(id,beforeOpen)=>{const loading=chat.open(id,beforeOpen);if(loading===false)return false;render('chat');return loading;},notify:toast});
+work.install({busy:chat.busy,reset:chat.reset,discard:chat.discardAllowed,navigate:()=>render('chat'),open:async(id,beforeOpen)=>{const loading=await chat.open(id,beforeOpen);if(loading===false)return false;render('chat');return loading;},notify:toast});
 function allowed(view) { return view in pages && (native.available() || !['node','admin','models'].includes(view)); }
 function navigation() {
   const nav = document.querySelector('#main-nav'); nav.replaceChildren(); nav.hidden = !native.available();
@@ -44,10 +45,10 @@ function navigation() {
     button.append(navigationIcon(id),document.createTextNode(label)); button.onclick = () => render(id); nav.append(button);
   }
 }
-function access() {
+async function access() {
   if (!api.connected()) { openDialog(dialog); return; }
   if (native.available()) return;
-  if (!window.confirm('Disconnect this device from the node?')) return;
+  if (!await confirmAction({title:'Disconnect this device?',text:'Disconnect this device from the node?',confirmLabel:'Disconnect',danger:false})) return;
   drawer.close(); work.clear(); chat.reset().catch(error => toast(error.message)); draft.clear();const forgotten=api.disconnect();render('profile');if(!forgotten)toast('Signed out for now. Clear this site’s data to remove saved access.');
 }
 /** The + menu's Skills sheet opens the Skills page on one guide (or on the list). */
@@ -79,7 +80,7 @@ document.querySelector('#login-form').onsubmit = async event => {
   finally { button.disabled = false; }
 };
 bindThemeChoiceSaving(); initializeTheme(); render('chat'); back.install(render);
-draft.install({connected:api.connected,client:api.sessionClient,busy:chat.busy,navigate:()=>render('chat'),report:toast,confirmReplace:message=>window.confirm(message)});
+draft.install({connected:api.connected,client:api.sessionClient,busy:chat.busy,navigate:()=>render('chat'),report:toast,confirmReplace:message=>confirmAction({title:'Replace the draft?',text:message,confirmLabel:'Replace',danger:false})});
 window.addEventListener('nodellm:updated',() => { nodeState.refresh(); });
 if (native.available()) {
   dialog.querySelectorAll('[data-client-only]').forEach(element=>element.hidden=true);

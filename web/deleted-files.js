@@ -1,5 +1,6 @@
 // Deleted files whose last text is still in the history. Restore puts that text back as the newest version; View history reuses the history panel.
 import { historyPanel, historyUnavailable, restoreVersion, whenOf } from './file-history.js';
+import { confirmAction } from './confirm-dialog.js';
 const element = (tag, text, className) => { const node = document.createElement(tag); if (text != null) node.textContent = text; if (className) node.className = className; return node; };
 const base = projectId => `/api/projects/${encodeURIComponent(projectId)}/files`;
 
@@ -26,7 +27,7 @@ export function deletedSection({ client, projectId, notify, changed = () => {} }
     restore.type = history.type = 'button';
     restore.setAttribute('aria-label', `Restore ${file.path}`); history.setAttribute('aria-label', `View history of ${file.path}`);
     restore.onclick = async () => {
-      if (!window.confirm(`Restore ${file.path} from its last text before deletion? It becomes the newest version.`)) return;
+      if (!await confirmAction({ title: 'Restore this file?', text: `Restore ${file.path} from its last text before deletion? It becomes the newest version.`, confirmLabel: 'Restore', danger: false })) return;
       restore.disabled = true;
       try { await restoreVersion(client, projectId, file.path, file.version); notify?.(`${file.path} restored`); changed(); }
       catch (error) { restore.disabled = false; fail(error); }

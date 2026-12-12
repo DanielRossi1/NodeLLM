@@ -1,5 +1,6 @@
 // Version history of one project file: list, read-only view of a version, and restore as the newest version.
 // A node without the history route answers 404; that is shown as unavailable, not as a failed file.
+import { confirmAction } from './confirm-dialog.js';
 const base = projectId => `/api/projects/${projectId}/files`;
 const element = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text != null) node.textContent = text; return node; };
 export const historyUnavailable = error => error?.status === 404;
@@ -32,7 +33,7 @@ export function historyPanel({ client, projectId, path, onBack, onRestored, noti
   section.append(header, body, status);
   const fail = error => { status.textContent = historyUnavailable(error) ? 'Version history is not available on this node yet.' : error.message; };
   const restore = async version => {
-    if (!window.confirm(`Restore version ${version} of ${path} as the newest version?`)) return;
+    if (!await confirmAction({ title: 'Restore this version?', text: `Restore version ${version} of ${path} as the newest version?`, confirmLabel: 'Restore', danger: false })) return;
     try { await restoreVersion(client, projectId, path, version); notify?.(`${path} restored to version ${version}`); onRestored(); }
     catch (error) { fail(error); }
   };

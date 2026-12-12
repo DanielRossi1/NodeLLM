@@ -32,11 +32,11 @@ class WebImageSearchTool(private val fetch: (String, () -> Boolean) -> String = 
         for (item in results.take(count)) {
             val entry = item.takeIf { it.isJsonObject }?.asJsonObject ?: continue
             fun text(key: String) = entry.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
-            val title = text("title").ifBlank { "Untitled image" }.take(160).replace(Regex("[\\r\\n]+"), " ")
+            val title = text("title").ifBlank { "Untitled image" }.take(160).replace(Regex("[\\r\\n\\[\\]]+"), " ")
             val page = text("foreign_landing_url"); val image = text("url"); val thumb = text("thumbnail")
             val shown = listOf(thumb, image).firstOrNull { value -> runCatching { PublicHttps.validate(value) }.isSuccess } ?: continue
             runCatching { PublicHttps.validate(page) }.getOrNull() ?: continue
-            val license = text("license").take(32); val creator = text("creator").take(80)
+            val license = text("license").take(32).replace(Regex("[\\r\\n]+"), " "); val creator = text("creator").take(80).replace(Regex("[\\r\\n]+"), " ")
             lines += "${lines.size + 1}. [$title]($page) — image: $shown" + (license.takeIf { it.isNotBlank() }?.let { ", license $it" } ?: "") +
                 (creator.takeIf { it.isNotBlank() }?.let { ", by $it" } ?: "")
             sources += mapOf("title" to title, "url" to page)

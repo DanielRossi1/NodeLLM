@@ -42,7 +42,7 @@ export async function receive(detail,{client,busy,navigate,confirmReplace}) {
   if(item && (item.id!==id || typeof item.title!=='string' || !item.parameters || typeof item.parameters!=='object' || Array.isArray(item.parameters)))throw new Error('The preset is no longer available. Reopen saved prompts.');
   const itemVersion=item?.version===undefined?1:item.version;
   if(item && (!Number.isSafeInteger(itemVersion) || itemVersion<1))throw new Error('The preset version is invalid.');
-  if(text.trim() && text!==detail.text && !confirmReplace('Replace the message you have already written?'))return false;
+  if(text.trim() && text!==detail.text && !await confirmReplace('Replace the message you have already written?'))return false;
   navigate();text=detail.text;preset=item?{id,version:itemVersion,title:item.title,parameters:{...item.parameters}}:null;revision++;paint();input?.focus();return true;
 }
 export function install({connected,client,busy,navigate,report,confirmReplace}) {

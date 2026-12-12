@@ -37,6 +37,9 @@ class Node {
   get offsetWidth() { return 120; } get offsetHeight() { return 100; }
   get style() { return this._style ||= {}; }
   get classList() { return { add() {}, remove() {}, toggle() {} }; }
+  addEventListener(type, fn) { (this._listeners ??= {})[type] = fn; }
+  showModal() { this.open = true; }
+  close(value) { this.open = false; this.returnValue = value; this._listeners?.close?.(); }
 }
 const dispatched = [], calls = [];
 globalThis.document = { createElement: tag => new Node(tag), querySelector: () => new Node('stub'), querySelectorAll: () => [], body: new Node('body'), addEventListener() {}, removeEventListener() {} };
@@ -64,9 +67,9 @@ await first.onclick(); assert.equal(closed.length, 0, 'the held row click does n
 assert.deepEqual(work.projectActions({ id: 'p2', title: 'Beta' }).map(([label]) => label), ['Rename', 'Export ZIP', 'Delete project']);
 // Deleting a project that is not open: confirm gates the request and the open selection stays put.
 const remove = work.projectActions({ id: 'p2', title: 'Beta' })[2][1];
-const realConfirm = window.confirm;
-window.confirm = () => false; await remove(); assert.equal(calls.filter(([, m]) => m === 'DELETE').length, 0, 'cancelled confirm deletes nothing');
-window.confirm = () => true; await remove(); window.confirm = realConfirm;
+const confirmButton = index => document.body.children.find(node => node.tag === 'dialog').children[2].children[index];
+let pending = remove(); confirmButton(0).onclick(); await pending; assert.equal(calls.filter(([, m]) => m === 'DELETE').length, 0, 'cancelled confirm deletes nothing');
+pending = remove(); confirmButton(1).onclick(); await pending;
 assert.deepEqual(calls.filter(([, m]) => m === 'DELETE').map(([p]) => p), ['/api/projects/p2']);
 assert.ok(dispatched.includes('nodellm:history'), 'deleting another project refreshes an open drawer');
 assert.equal(context.state().project, 'p1', 'the open project is unaffected');
@@ -101,19 +104,17 @@ const navigations = [], deleteNotices = [];
 work.install({ busy: () => false, reset: async () => true, discard: () => true, open: () => true, notify: message => deleteNotices.push(message),
   navigate: () => navigations.push('render') });
 context.select('work', null);
-window.confirm = () => true;
 const landingDelete = work.projectActions({ id: 'p2', title: 'Beta' })[2][1];
 const before = calls.length;
-await landingDelete();
+const landingPending = landingDelete(); confirmButton(1).onclick(); await landingPending;
 const landingDeletes = calls.slice(before).filter(([, m]) => m === 'DELETE');
 assert.deepEqual(landingDeletes.map(([p]) => p), ['/api/projects/p2'], 'one DELETE with the row id');
 assert.deepEqual(navigations, ['render'], 'the landing list is re-rendered after the delete');
 // The same action through the long-press popover: one click, one DELETE, one re-render, no error notice.
 const popoverAnchor = new Node('button'), mid = calls.length;
 openProjectMenu(popoverAnchor, work.projectActions({ id: 'p2', title: 'Beta' }), message => deleteNotices.push(message));
-await popoverAnchor.siblings[0].children[2].onclick();
+const popoverClick = popoverAnchor.siblings[0].children[2].onclick(); confirmButton(1).onclick(); await popoverClick;
 assert.deepEqual(calls.slice(mid).filter(([, m]) => m === 'DELETE').map(([p]) => p), ['/api/projects/p2'], 'popover delete calls the API once');
 assert.deepEqual(navigations, ['render', 'render'], 'popover delete re-renders the landing list');
 assert.deepEqual(deleteNotices, [], 'a successful delete shows no error');
-window.confirm = realConfirm;
 console.log('Work landing delete checks passed: one DELETE per action with the row id, the landing list is re-rendered, no stale row or error');

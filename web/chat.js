@@ -13,7 +13,7 @@ import * as timelineView from './message-timeline.js';
 import * as draft from './chat-draft.js';
 import * as recovery from './chat-recovery.js';
 import {follow as followResponse} from './chat-follow.js';
-import * as continuation from './chat-continue.js';import {withSaveLimit} from './save-limit.js';
+import * as continuation from './chat-continue.js';import {withSaveLimit} from './save-limit.js';import {confirmAction} from './confirm-dialog.js';
 let messages = [], activeSession = null, submitting = false, opening = false, version = 0,timeline=null,pendingTools=new Set(),animatedMessages=new WeakSet();
 export const busy=()=>!!activeSession || submitting || opening;
 const record=(type,text,fields={})=>({type,text,createdAt:Date.now(),...fields});
@@ -25,10 +25,10 @@ async function clear(openingChat) {
   if (session) await session.cancel();
   return captured;
 }
-export function discardAllowed(){return !(draft.pending()||attachments.pending())||window.confirm('Discard the unsent chat message and its attached documents?');}
-export function open(id,beforeOpen=()=>{}) {
+export async function discardAllowed(){return !(draft.pending()||attachments.pending())||await confirmAction({title:'Discard unsent message?',text:'Discard the unsent chat message and its attached documents?',confirmLabel:'Discard'});}
+export async function open(id,beforeOpen=()=>{}) {
   if(busy())throw new Error('Stop or wait for the response before switching chats.');
-  if(!discardAllowed())return false;
+  if(!await discardAllowed())return false;
   beforeOpen();return restore(id);
 }
 async function restore(id) {

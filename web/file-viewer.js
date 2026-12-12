@@ -8,23 +8,24 @@ import { viewerBar, element, button } from './file-viewer-bar.js';
 import { languageOf } from './code-languages.js';
 import { extension } from './file-kind.js';
 import { sandboxLanguages, runLanguageFor } from './sandbox-languages.js';
+import { confirmAction } from './confirm-dialog.js';
 export { kind } from './file-kind.js';
 // One project file at a time, opened over the conversation: read first, edit on request, like an assistant's file panel.
 let state = null, runtime = null, returnFocus = null, epoch = 0, unregisterBack = () => {};
 export const busy = execution.busy;
 export const dirty = () => !!state?.editing && state.draft !== state.content;
 export function clear() { epoch++; unregisterBack(); unregisterBack = () => {}; runtime?.dispose(); runtime = null; execution.clear(); state = null; document.querySelector('#file-viewer')?.remove(); }
-const confirmDiscard = () => window.confirm('Discard unsaved file changes?');
+const confirmDiscard = () => confirmAction({ title: 'Discard unsaved changes?', text: 'Discard unsaved file changes?', confirmLabel: 'Discard' });
 
 /** Opens [path] of [project]; a null path starts a new file at [newPath]. [changed] refreshes lists after save or delete. */
 export async function open(project, path, client, { notify, ask, changed = () => {}, newPath = null, initialContent = '' }) {
-  if (dirty() && !confirmDiscard()) return;
+  if (dirty() && !await confirmDiscard()) return;
   if (busy()) throw Error('Stop or wait for the file run before opening another file.');
   const previous = state, priorDraft = state?.draft, request = ++epoch;
   // The node's language list is read alongside the file; it never fails (a fallback covers that), so it cannot block opening.
   const [data, languages] = await Promise.all([path ? client(`/api/projects/${project.id}/files/read`, { method: 'POST', body: JSON.stringify({ path }) }) : { path: newPath, content: initialContent, version: 0 }, sandboxLanguages(client)]);
   if (request !== epoch) return;
-  if (state === previous && dirty() && state.draft !== priorDraft && !confirmDiscard()) return;
+  if (state === previous && dirty() && state.draft !== priorDraft && !await confirmDiscard()) return;
   clear(); returnFocus = document.activeElement;
   const file = project.files?.find(item => item.path === data.path);
   const current = { project, path: data.path, content: data.content, draft: data.content, version: data.version, editing: !path, createdBy: file?.createdBy, pending: false };
@@ -33,11 +34,11 @@ export async function open(project, path, client, { notify, ask, changed = () =>
   const active = () => state === current;
   const root = element('div', null, 'file-viewer'); root.id = 'file-viewer';
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-labelledby', 'file-viewer-name');
-  const backdrop = element('div', null, 'file-viewer-backdrop'); backdrop.onclick = () => close();
+  const backdrop = element('div', null, 'file-viewer-backdrop'); backdrop.onclick = () => { void close(); };
   const panel = element('section', null, 'file-viewer-panel');
   root.append(backdrop, panel); document.body.append(root);
-  const close = () => { if (!active()) return; if (dirty() && !confirmDiscard()) return; clear(); returnFocus?.focus?.(); };
-  root.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); close(); } });
+  const close = async () => { if (!active()) return; if (dirty() && !await confirmDiscard()) return; clear(); returnFocus?.focus?.(); };
+  root.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); void close(); } });
   // Android Back closes the open file first; a declined discard keeps it open and still counts as handled.
   unregisterBack(); unregisterBack = registerBack(() => { if (!active()) return false; close(); return true; });
   const status = element('p', '', 'small file-viewer-status'); status.id = 'work-file-status'; status.setAttribute('role', 'status');
@@ -62,7 +63,7 @@ export async function open(project, path, client, { notify, ask, changed = () =>
   async function remove() {
     if (!active() || current.pending) return;
     if (!current.version) { close(); return; }
-    if (!window.confirm(`Delete ${current.path}?`)) return;
+    if (!await confirmAction({ title: 'Delete this file?', text: `Delete ${current.path}?` })) return;
     current.pending = true;
     try { await client(`/api/projects/${project.id}/files/delete`, { method: 'POST', body: JSON.stringify({ path: current.path, expectedVersion: current.version }) }); if (!active()) return; clear(); changed(); notify(`${data.path} deleted`); }
     catch (error) { if (active()) note(error.message); }

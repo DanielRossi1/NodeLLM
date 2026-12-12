@@ -27,5 +27,7 @@ fun main() {
     check(AppUpdatePolicy.settledState("1.2.0", "1.3.0", false, "checking") == ("available" to "1.3.0")) { "known newer settles to available" }
     check(AppUpdatePolicy.settledState("1.2.0", null, false, "installing") == ("idle" to null)) { "transient without offer settles idle" }
     check(AppUpdatePolicy.settledState("1.2.0", "1.3.0", false, "available") == ("available" to "1.3.0")) { "stable state is kept" }
+    check(AppUpdatePolicy.settledState("1.2.0", "1.3.0", false, "downloaded") == ("available" to "1.3.0")) { "downloaded without file settles to available" }
+    check(AppUpdatePolicy.settledState("1.2.0", "1.3.0", true, "downloaded") == ("downloaded" to "1.3.0")) { "downloaded with file is kept" }
     println("App update checks passed: numeric compare, asset selection, HTTPS GitHub hosts only, startup settle")
 }

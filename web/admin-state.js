@@ -1,4 +1,5 @@
 import { openDialog } from './dialog-open.js';
+import { confirmAction } from './confirm-dialog.js';
 import * as api from './api.js';
 import * as native from './native.js';
 import { card, matches, sorted } from './admin-keys.js';
@@ -69,7 +70,7 @@ export function bind(view) {
     field('client-editor-title').textContent = `Edit ${item.name || item.userId}`; field('client-save').textContent = 'Save changes'; reveal();
   };
   const action = name => async item => {
-    if (confirmations[name] && !window.confirm(confirmations[name](item))) return;
+    if (confirmations[name] && !await confirmAction({ title: name === 'revoke' ? 'Revoke this key?' : 'Suspend this key?', text: confirmations[name](item), confirmLabel: name === 'revoke' ? 'Revoke' : 'Suspend' })) return;
     const [method, path] = name === 'revoke' ? ['DELETE', ''] : ['POST', `/${name}`];
     try { await client(`/api/admin/clients/${item.id}${path}`, { method }); if (!active) return; await refresh(); status(done[name]); }
     catch (error) { status(error.message); }

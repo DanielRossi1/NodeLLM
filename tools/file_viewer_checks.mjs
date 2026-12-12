@@ -8,6 +8,7 @@ class Node {
   replaceChildren(...nodes){this.children=[];this.append(...nodes);} remove(){if(this.parent)this.parent.children=this.parent.children.filter(c=>c!==this);this.parent=null;}
   setAttribute(key,value){this.attrs[key]=String(value);} getAttribute(key){return this.attrs[key];}
   addEventListener(type,fn){this.listeners[type]=fn;} focus(){document.activeElement=this;}
+  showModal(){this.open=true;} close(value){this.open=false;this.returnValue=value;this.listeners.close?.();}
   all(){return this.children.flatMap(c=>[c,...c.all()]);}
   querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
   querySelectorAll(selector){return this.all().filter(n=>selector.startsWith('#')?n.id===selector.slice(1):selector.startsWith('.')?String(n.className).split(' ').includes(selector.slice(1)):n.tag===selector);}
@@ -45,8 +46,8 @@ find('Cancel').onclick();assert.equal(view(),null);assert.equal(confirms.length,
 await viewer.open(project,null,client,{...options,newPath:'docs/notes.md'});const draft=view().querySelector('#work-code');draft.value='# Notes';draft.oninput();
 await find('Create file').onclick();assert.equal(files.get('docs/notes.md').version,1);
 assert.ok(view().querySelector('.answer'),'Markdown files are shown formatted');
-const menu=view().querySelector('.file-viewer-menu');await menu.all().find(n=>n.textContent==='Delete file').onclick();
-assert.ok(!files.has('docs/notes.md')&&view()===null&&confirms.at(-1)==='Delete docs/notes.md?');viewer.clear();
+const menu=view().querySelector('.file-viewer-menu');const deleting=menu.all().find(n=>n.textContent==='Delete file').onclick();body.querySelector('#app-confirm-ok').onclick();await deleting;
+assert.ok(!files.has('docs/notes.md')&&view()===null&&body.querySelector('#app-confirm-text').textContent==='Delete docs/notes.md?');viewer.clear();
 
 const panel=new Node('section'),opened=[],created=[];
 list.render(panel,[{path:'b.js',bytes:2048},{path:'docs/a.md',createdBy:'model',bytes:10}],{open:path=>opened.push(path),create:path=>created.push(path)});

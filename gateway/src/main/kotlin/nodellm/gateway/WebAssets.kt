@@ -48,7 +48,7 @@ object WebAssets {
         "/file-viewer.js" to "file-viewer.js", "/message-chart.js" to "message-chart.js", "/message-diagram.js" to "message-diagram.js", "/message-export.js" to "message-export.js", "/chart.css" to "chart.css", "/work-run.js" to "work-run.js", "/work-files.js" to "work-files.js", "/deleted-files.js" to "deleted-files.js",
         "/file-editor.css" to "file-editor.css", "/code-languages.js" to "code-languages.js", "/code-markup.js" to "code-markup.js", "/code-tokenize.js" to "code-tokenize.js", "/code-keys.js" to "code-keys.js", "/code-view.js" to "code-view.js", "/code-find.js" to "code-find.js", "/file-kind.js" to "file-kind.js", "/file-tree.js" to "file-tree.js", "/file-rows.js" to "file-rows.js", "/file-actions.js" to "file-actions.js", "/file-operations.js" to "file-operations.js", "/file-history.js" to "file-history.js", "/file-viewer-bar.js" to "file-viewer-bar.js", "/sandbox-languages.js" to "sandbox-languages.js",
         "/work-layout.js" to "work-layout.js", "/project-menu.js" to "project-menu.js", "/project-archive.js" to "project-archive.js", "/ui-spacing.css" to "ui-spacing.css", "/user-question.js" to "user-question.js",
-        "/dialog-open.js" to "dialog-open.js", "/deadline.js" to "deadline.js",
+        "/dialog-open.js" to "dialog-open.js", "/confirm-dialog.js" to "confirm-dialog.js", "/deadline.js" to "deadline.js",
         "/navigation-icons.js" to "navigation-icons.js",
         "/model-fit.js" to "model-fit.js", "/model-library.js" to "model-library.js", "/model-context.js" to "model-context.js", "/model-threads.js" to "model-threads.js", "/checkbox-row.js" to "checkbox-row.js", "/models.css" to "models.css",
         "/model-download.js" to "model-download.js",

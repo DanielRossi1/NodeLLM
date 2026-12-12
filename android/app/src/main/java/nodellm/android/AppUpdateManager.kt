@@ -64,10 +64,10 @@ class AppUpdateManager(private val node: NodeRuntime) {
     private fun updateDir(): File = File(node.context.cacheDir, "updates").apply { mkdirs() }
     private fun download(release: AppUpdatePolicy.Release) {
         put("downloading", version = release.version, progress = 0)
-        val expected = release.sha256Url?.let { hashToken(readHttpsText(it)) }
+        val expected = release.sha256Url?.let { hashToken(readHttpsText(it)) ?: error("Checksum asset is unreadable") }
         val target = File(updateDir(), release.apkName.ifBlank { "nodellm-${release.version}.apk" })
         val temp = File(updateDir(), target.name + ".part")
-        streamHttps(release.apkUrl, temp, onProgress = { percent -> put("downloading", version = release.version, progress = percent) })
+        streamHttps(release.apkUrl, temp, onProgress = { percent -> if (percent % 5 == 0) put("downloading", version = release.version, progress = percent) })
         if (expected != null) {
             val actual = sha256(temp); check(actual == expected) { "Downloaded APK checksum mismatch" }
         }

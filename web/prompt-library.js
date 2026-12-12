@@ -1,4 +1,5 @@
 // Personal prompt library in the Profile. Texts and titles are data: always rendered with textContent.
+import { confirmAction } from './confirm-dialog.js';
 const efforts = { '': 'Use profile setting', auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' };
 const visible = ['temperature', 'maximumTokens', 'thinkingEffort'];
 // Second panel of the Personalization section: the Profile keeps its four standard sections.
@@ -64,15 +65,15 @@ export function bind(client, status) {
     try {
       const result = await client('/api/prompts'); if (!active) return;
       const list = field('prompt-list'); list.replaceChildren();
-      if (!result.prompts.length) list.append(node('p', 'No saved prompts. Scrivine uno qui sopra.', 'muted'));
+      if (!result.prompts.length) list.append(node('p', 'No saved prompts. Write one above.', 'muted'));
       // The chat announces its draft hook; until then prompts are only stored and edited here.
       const actions = { use: window.nodellmDraftReady === true ? use : null, edit(item) {
         const settings = item.parameters || {}; editing = item.id; editingParameters = item.parameters || null; field('prompt-title').value = item.title; field('prompt-text').value = item.text;
         field('prompt-temperature').value = settings.temperature ?? ''; field('prompt-maximum').value = settings.maximumTokens ?? ''; field('prompt-effort').value = settings.thinkingEffort || '';
         field('prompt-save').textContent = 'Save changes'; field('prompt-cancel').hidden = false; field('prompt-title').focus();
       }, async remove(item) {
-        if (!window.confirm(`Eliminare il prompt «${item.title}»?`)) return;
-        try { await client(`/api/prompts/${item.id}`, { method: 'DELETE' }); if (active) { status('Prompt eliminato.'); await refresh(); } } catch (error) { status(error.message); }
+        if (!await confirmAction({ title: 'Delete this prompt?', text: `Delete "${item.title}"?` })) return;
+        try { await client(`/api/prompts/${item.id}`, { method: 'DELETE' }); if (active) { status('Prompt deleted.'); await refresh(); } } catch (error) { status(error.message); }
       } };
       result.prompts.forEach(item => list.append(card(item, actions)));
     } catch (error) { status(error.message); }

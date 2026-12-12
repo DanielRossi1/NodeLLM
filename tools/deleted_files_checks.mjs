@@ -10,8 +10,12 @@ class Node {
   getAttribute(key) { return this.attrs[key]; }
   all() { return this.children.flatMap(child => [child, ...child.all()]); }
   click() { return this.onclick?.(); }
+  addEventListener(type, fn) { (this._listeners ??= {})[type] = fn; }
+  showModal() { this.open = true; }
+  close(value) { this.open = false; this.returnValue = value; this._listeners?.close?.(); }
 }
-globalThis.document = { createElement: tag => new Node(tag) };
+const body = new Node('body');
+globalThis.document = { createElement: tag => new Node(tag), body };
 let confirmAnswer = true;
 const confirms = [];
 globalThis.window = { confirm: message => { confirms.push(message); return confirmAnswer; } };
@@ -36,6 +40,8 @@ function fakeClient(routes) {
 const buttons = node => node.all().filter(child => child.tag === 'button');
 const named = (node, label) => buttons(node).find(child => child.textContent === label);
 const rows = node => node.all().filter(child => child.className === 'file-history-row');
+const dialogButton = index => body.all().find(node => node.tag === 'dialog').children[2].children[index];
+const dialogText = () => body.all().find(node => node.tag === 'dialog').children[1].textContent;
 
 // List: one row per deleted path, labelled buttons, and an explicit empty state.
 let { client, calls } = fakeClient({ [`${base}/deleted`]: { files: [entry] } });
@@ -65,21 +71,19 @@ assert.ok(section.textContent.includes('Deleted files are not available on this 
 changes = 0; notes = [];
 section = deletedSection({ client, projectId: 'p1', notify: m => notes.push(m), changed: () => changes++ });
 await tick();
-confirmAnswer = false;
-await named(section, 'Restore').click(); await tick();
+let restoring = named(section, 'Restore').click(); dialogButton(0).onclick(); await restoring; await tick();
 assert.equal(calls.some(call => call.path.endsWith('/restore')), false, 'declining the confirmation restores nothing');
-confirmAnswer = true;
-await named(section, 'Restore').click(); await tick();
+restoring = named(section, 'Restore').click(); dialogButton(1).onclick(); await restoring; await tick();
 assert.deepEqual(calls.at(-1), { path: `${base}/restore`, method: 'POST', body: { path: 'notes/a.md', version: 2 } });
 assert.equal(changes, 1, 'the Files view is reloaded once');
 assert.deepEqual(notes, ['notes/a.md restored']);
-assert.ok(confirms.at(-1).includes('Restore notes/a.md'), 'the confirmation names the file');
+assert.ok(dialogText().includes('Restore notes/a.md'), 'the confirmation names the file');
 
 // Restore failure: the message is shown and the button works again.
 ({ client } = fakeClient({ [`${base}/deleted`]: { files: [entry] }, [`${base}/restore`]: httpError(409, 'The file changed.') }));
 section = deletedSection({ client, projectId: 'p1' });
 await tick();
-await named(section, 'Restore').click(); await tick();
+const failingRestore = named(section, 'Restore').click(); dialogButton(1).onclick(); await failingRestore; await tick();
 assert.ok(section.textContent.includes('The file changed.'));
 assert.equal(named(section, 'Restore').disabled, false, 'a failed restore can be tried again');
 

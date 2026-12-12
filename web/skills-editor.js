@@ -1,5 +1,6 @@
 import * as api from './api.js';
 import * as nodeSkills from './node-skills-ui.js';
+import { confirmAction } from './confirm-dialog.js';
 const create = (tag,text) => { const node = document.createElement(tag); if (text != null) node.textContent = text; return node; };
 export function bind() {
   let active = true, editing = null, revision = 0;
@@ -23,7 +24,7 @@ export function bind() {
         const row = create('section'); row.className = 'model-entry'; row.append(create('h3',skill.name),create('p',`${skill.enabled ? 'Enabled' : 'Disabled'} · ${skill.source}`));
         const details = create('details'); details.append(create('summary','Source and content'),create('p',`SHA-256: ${skill.sha256}`),create('pre',skill.content)); row.append(details);
         const edit = create('button','Edit'); edit.className = 'secondary'; edit.onclick = () => { editing = skill.id; field('skill-title').textContent = 'Edit skill'; field('skill-name').value = skill.name; field('skill-source').value = skill.source; field('skill-content').value = skill.content; field('skill-enabled').checked = skill.enabled; field('skill-reset').hidden = false; field('skill-name').focus(); };
-        const remove = create('button','Delete'); remove.className = 'secondary'; remove.onclick = async () => { if (!window.confirm(`Delete skill ${skill.name}?`)) return; try { await client(`/api/admin/skills/${skill.id}`,{method:'DELETE'}); if (active) { if (editing === skill.id) reset(); await refresh(); } } catch(error) { status(error.message); } };
+        const remove = create('button','Delete'); remove.className = 'secondary'; remove.onclick = async () => { if (!await confirmAction({ title: 'Delete this skill?', text: `Delete skill ${skill.name}?` })) return; try { await client(`/api/admin/skills/${skill.id}`,{method:'DELETE'}); if (active) { if (editing === skill.id) reset(); await refresh(); } } catch(error) { status(error.message); } };
         const actions = create('div'); actions.className = 'page-actions'; actions.append(edit,remove); row.append(actions); list.append(row);
       }
     } catch(error) { if (captured === revision) status(error.message); }

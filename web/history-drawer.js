@@ -8,6 +8,7 @@ import * as bodies from './history-body-search.js';
 import * as integrity from './workspace-integrity.js';
 import {holdable} from './history-hold.js';
 import {placeMenu} from './menu-place.js';
+import {confirmAction} from './confirm-dialog.js';
 let open = false, archived = false, version = 0;
 export function bind(choose, fresh, notify) {
   const drawer = document.querySelector('#history-drawer'), backdrop = document.querySelector('#drawer-backdrop');
@@ -45,7 +46,7 @@ export function bind(choose, fresh, notify) {
   }
   async function chatAction(item, action, button) {
     if (action === 'rename') { await rename.open(item,api.sessionClient(),button); return; }
-    if (action === 'delete' && !window.confirm('Delete this chat and all its versions?')) return;
+    if (action === 'delete' && !await confirmAction({ title: 'Delete this chat?', text: 'Delete this chat and all its versions?' })) return;
     const client = api.sessionClient();
     await client(`/api/chats/${item.id}/family`, action === 'delete' ? {method:'DELETE'} : {method:'PATCH',body:JSON.stringify({archived:!item.archived})});
     if(action==='delete')window.dispatchEvent(new CustomEvent('nodellm:chat-deleted',{detail:{familyId:item.familyId||item.id}}));

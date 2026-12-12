@@ -1,4 +1,5 @@
 import * as api from './api.js';
+import { confirmAction } from './confirm-dialog.js';
 // Skills page: your own guides. Texts are data: textContent only.
 const origin = { shared: 'Shared by the node', own: 'Yours' };
 const node = (tag, text, className) => { const element = document.createElement(tag); element.textContent = text; if (className) element.className = className; return element; };
@@ -53,7 +54,7 @@ export function bind() {
     details.append(summary, pre); details.ontoggle = async () => { if (!details.open) return; try { pre.textContent = (await client(`/api/skills/${skill.name}`)).content; } catch (error) { pre.textContent = error.message; } };
     const bar = node('div', '', 'page-actions');
     const edit = async () => openEditor('edit', await client(`/api/skills/${skill.name}`));
-    if (skill.source === 'own') { bar.append(button('Edit', edit), button('Delete', () => window.confirm(`Delete ${skill.name}?`) && run(() => client(`/api/skills/own/${skill.name}`, { method: 'DELETE' }), 'Skill deleted.'), 'secondary danger')); }
+    if (skill.source === 'own') { bar.append(button('Edit', edit), button('Delete', async () => { if (await confirmAction({ title: 'Delete this skill?', text: `Delete ${skill.name}?` })) run(() => client(`/api/skills/own/${skill.name}`, { method: 'DELETE' }), 'Skill deleted.'); }, 'secondary danger')); }
     article.append(title, badges, text, label, details, bar); return article;
   }
   async function load() {

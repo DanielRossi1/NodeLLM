@@ -8,8 +8,12 @@ class Element {
   append(...nodes){this.children.push(...nodes);}
   replaceChildren(...nodes){this.children=nodes;}
   setAttribute(key,value){this.attributes[key]=value;}
+  showModal(){this.open=true;}
+  close(value){this.open=false;this.returnValue=value;this.listeners.close?.();}
 }
-globalThis.document={createElement:tag=>new Element(tag)};
+const bodyElement=new Element('body');
+globalThis.document={createElement:tag=>new Element(tag),body:bodyElement};
+const answerDialog=ok=>{bodyElement.children.find(node=>node.tagName==='dialog').children[2].children[ok?1:0].onclick();};
 let confirmed=false;globalThis.window={confirm:()=>confirmed};
 const descriptor={quantization:'Q4_K_M',declaredInputs:['text'],architecture:'llama'};
 const a={id:'other',displayName:'<img src=x onerror=fail>',bytes:1024,descriptor,sha256:'abc'},b={...a,id:'active',displayName:'Selected'};
@@ -28,8 +32,8 @@ assert(!descendants(summary).includes(load),'Load is outside the expansion targe
 assert.equal(requests.length,0,'Rendering never loads or downloads a model');
 await load.onclick();assert.deepEqual(requests,[['/api/admin/models/other/load']]);assert.equal(details.open,false);
 const remove=descendants(other).find(node=>node.textContent==='Delete model');
-await remove.onclick();assert.equal(requests.length,1,'Deleting requires confirmation');
-confirmed=true;await remove.onclick();assert.deepEqual(requests[1],['/api/admin/models/other',{},'DELETE']);
+let removing=remove.onclick();answerDialog(false);await removing;assert.equal(requests.length,1,'Deleting requires confirmation');
+removing=remove.onclick();answerDialog(true);await removing;assert.deepEqual(requests[1],['/api/admin/models/other',{},'DELETE']);
 assert(descendants(details).includes(remove),'Deletion stays inside the expanded model');
 render(root,library,{...options,working:true});assert(descendants(root).filter(n=>n.tagName==='button'&&!String(n.className).startsWith('model-context')).every(n=>n.disabled));
 render(root,{models:[],active:null},options);assert.equal(root.children[0].textContent,'No models in the library.');
@@ -65,8 +69,8 @@ const orphanList=new Element('div'),sent=[];
 render(orphanList,{...library,orphans:{files:[{name:'model-x.gguf.new',bytes:2048}],bytes:2048}},{...options,send:(...args)=>sent.push(args)});
 const orphanRow=orphanList.children.find(row=>row.className==='model-library-row model-orphans');assert(orphanRow,'cleanup row shown');
 const cleanButton=descendants(orphanRow).find(node=>node.textContent==='Delete incomplete files');
-confirmed=false;await cleanButton.onclick();assert.equal(sent.length,0,'no request without confirmation');
-confirmed=true;await cleanButton.onclick();assert.deepEqual(sent[0],['/api/admin/models/orphans/delete',{names:['model-x.gguf.new']}]);
+let cleaning=cleanButton.onclick();answerDialog(false);await cleaning;assert.equal(sent.length,0,'no request without confirmation');
+cleaning=cleanButton.onclick();answerDialog(true);await cleaning;assert.deepEqual(sent[0],['/api/admin/models/orphans/delete',{names:['model-x.gguf.new']}]);
 render(orphanList,library,options);assert(!orphanList.children.some(row=>row.className==='model-library-row model-orphans'),'no row without orphans');
 console.log('Model library checks passed: summary/load separation, active first, literal names, lazy preset, confirmed deletion, busy and empty states, edits and focus kept across re-render, orphan cleanup');
 // Context slider beside Load: its choice is sent with Load, an impossible window disables Load, and a loaded row shows measured numbers.

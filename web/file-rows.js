@@ -1,5 +1,6 @@
 // Rows of the file tree. Folders open and close, files open in the viewer; rename, move and delete sit in a row menu.
 import { glyph, kind } from './file-kind.js';
+import { confirmAction } from './confirm-dialog.js';
 const element = (tag, text, className) => { const node = document.createElement(tag); if (text != null) node.textContent = text; if (className) node.className = className; return node; };
 const button = (label, action, className = 'secondary') => { const node = element('button', label, className); node.type = 'button'; node.onclick = action; return node; };
 const size = bytes => (bytes < 1024 ? `${bytes} bytes` : `${(bytes / 1024).toLocaleString('en', { maximumFractionDigits: 1 })} KB`);
@@ -71,9 +72,9 @@ function renameRow(row, context, host) {
   input.focus();
 }
 
-function removeRow(row, context) {
+async function removeRow(row, context) {
   const folder = row.type === 'folder';
-  if (!window.confirm(folder ? `Delete folder ${row.path} and its ${row.count} ${row.count === 1 ? 'file' : 'files'}?` : `Delete ${row.path}?`)) return;
+  if (!await confirmAction({ title: folder ? 'Delete this folder?' : 'Delete this file?', text: folder ? `Delete folder ${row.path} and its ${row.count} ${row.count === 1 ? 'file' : 'files'}?` : `Delete ${row.path}?` })) return;
   const action = folder
     ? () => context.ops.removeFolder(row.path).then(result => finish({ removed: result.removed, failed: result.failed }, `Deleted ${row.path}`))
     : () => context.ops.remove(row.path).then(path => finish({ removed: [path] }, `Deleted ${row.path}`));

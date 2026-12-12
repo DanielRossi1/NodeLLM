@@ -1,6 +1,7 @@
 import * as api from './api.js';
 import * as native from './native.js';
 import * as themePicker from './theme-picker.js';
+import { confirmAction } from './confirm-dialog.js';
 import * as promptLibrary from './prompt-library.js';
 import * as activity from './activity.js';
 import * as historyTransfer from './history-transfer-ui.js';
@@ -63,7 +64,7 @@ export function bind() {
   const deleteAll = (buttonId, path, label, preserved, eventName) => {
     const button = document.querySelector(buttonId); if (!button) return;
     button.onclick = async () => {
-      if (!window.confirm(`Delete all ${label}? This cannot be undone. ${preserved}`)) return;
+      if (!await confirmAction({ title: `Delete all ${label}?`, text: `This cannot be undone. ${preserved}` })) return;
       button.disabled = true;
       try {
         const result = await client(path, { method: 'DELETE' });
