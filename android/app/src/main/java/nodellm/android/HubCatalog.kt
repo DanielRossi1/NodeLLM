@@ -1,6 +1,7 @@
 package nodellm.android
 
 import com.google.gson.JsonParser
+import nodellm.gateway.JsonDepth
 
 data class HubVariant(val repository: String, val revision: String, val path: String, val bytes: Long,
                       val sha256: String, val license: String?) {
@@ -10,7 +11,7 @@ data class HubVariant(val repository: String, val revision: String, val path: St
 class HubCatalog(private val http: HubHttp) {
     fun search(query: String): Map<String, Any> {
         require(query.isNotBlank() && query.length <= 100) { "Search text must be 1 to 100 characters" }
-        val data = JsonParser.parseString(http.json("/api/models?search=${HubHttp.encode(query)}&filter=gguf&limit=20").toString(Charsets.UTF_8)).asJsonArray
+        val data = JsonParser.parseString(http.json("/api/models?search=${HubHttp.encode(query)}&filter=gguf&limit=20").also { JsonDepth.enforce(it) }.toString(Charsets.UTF_8)).asJsonArray
         return mapOf("repositories" to data.mapNotNull { value ->
             val model = value.asJsonObject; val id = model.get("id")?.asString ?: return@mapNotNull null
             runCatching { repository(id) }.getOrNull() ?: return@mapNotNull null
@@ -29,11 +30,11 @@ class HubCatalog(private val http: HubHttp) {
     }
     private fun listing(repo: String, revision: String?): Map<String, Any?> {
         val infoPath = "/api/models/$repo" + (revision?.let { "/revision/$it" } ?: "")
-        val info = JsonParser.parseString(http.json(infoPath).toString(Charsets.UTF_8)).asJsonObject
+        val info = JsonParser.parseString(http.json(infoPath).also { JsonDepth.enforce(it) }.toString(Charsets.UTF_8)).asJsonObject
         val sha = info.get("sha").asString.also { require(it.matches(Regex("[a-f0-9]{40}"))) { "Hugging Face returned an invalid commit hash" } }
         if (revision != null) require(sha == revision) { "Hugging Face moved the requested revision; search again" }
         val license = info.getAsJsonObject("cardData")?.get("license")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
-        val tree = JsonParser.parseString(http.json("/api/models/$repo/tree/$sha?recursive=true").toString(Charsets.UTF_8)).asJsonArray
+        val tree = JsonParser.parseString(http.json("/api/models/$repo/tree/$sha?recursive=true").also { JsonDepth.enforce(it) }.toString(Charsets.UTF_8)).asJsonArray
         val files = tree.mapNotNull { value ->
             val item = value.asJsonObject
             if (item.get("type")?.asString != "file") return@mapNotNull null

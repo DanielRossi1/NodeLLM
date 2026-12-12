@@ -1,6 +1,5 @@
 package nodellm.gateway
 
-import com.google.gson.JsonParser
 import nodellm.core.ContextWindow
 
 /**
@@ -31,7 +30,7 @@ internal object ToolTruncation {
 
     /** A page result (text, offset, totalCharacters) rendered again at [limit]; null for any other text. */
     private fun repage(text: String, limit: Int): String? {
-        val page = runCatching { JsonParser.parseString(text) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        val page = runCatching { StrictJson.parse(text) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
         val content = page.get("text")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: return null
         val offset = page.get("offset")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: return null
         val total = page.get("totalCharacters")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: return null

@@ -5,6 +5,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import com.google.gson.JsonParser
+import nodellm.gateway.JsonDepth
 import nodellm.gateway.NodeEvent
 import nodellm.gateway.NodeEventWatch
 import java.util.concurrent.Executors
@@ -35,7 +36,7 @@ class EventNotifier(private val context: Context, private val node: NodeRuntime)
 
     private fun get(path: String): com.google.gson.JsonObject? = runCatching {
         val reply = node.gateway.nativeDispatch(node.master, "GET", path, "application/json", ByteArray(0))
-        if (reply.status == 200) JsonParser.parseString(reply.body).asJsonObject else null
+        if (reply.status == 200) JsonParser.parseString(reply.body.also { JsonDepth.enforce(it.toByteArray(Charsets.UTF_8)) }).asJsonObject else null
     }.getOrNull()
 
     private fun poll() {

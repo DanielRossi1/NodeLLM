@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import com.google.gson.JsonParser
 import nodellm.gateway.AppUpdatePolicy
+import nodellm.gateway.JsonDepth
 import nodellm.gateway.PublicHttps
 import java.io.File
 import java.net.HttpURLConnection
@@ -53,6 +54,7 @@ class AppUpdateManager(private val node: NodeRuntime) {
         put("checking")
         val response = PublicHttps().get(LATEST_URL, { false }, headers = mapOf("Accept" to "application/vnd.github+json"))
         check(response.status == 200) { "GitHub unavailable (HTTP ${response.status})" }
+        JsonDepth.enforce(response.body)
         val release = AppUpdatePolicy.parseLatest(JsonParser.parseString(response.body.decodeToString()).asJsonObject, currentVersion())
         prefs.edit().putLong(KEY_CHECKED, System.currentTimeMillis()).commit()
         if (release == null) { put("idle", version = null); return null }

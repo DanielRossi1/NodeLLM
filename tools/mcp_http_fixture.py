@@ -23,6 +23,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get('Authorization') != 'Bearer '+TOKEN: return self.reply(401,{})
         with LOCK:
             key = (mode,method); COUNTS[key] = COUNTS.get(key,0)+1; count = COUNTS[key]
+        if mode == 'deep':
+            return self.reply(200,b'{"jsonrpc":"2.0","id":'+str(request['id']).encode()+b',"result":{"deep":'+b'['*5000+b']'*5000+b'}}')
         if method == 'initialize':
             return self.reply(200,{'jsonrpc':'2.0','id':request['id'],'result':{
                 'protocolVersion':'2025-06-18','capabilities':{'tools':{}},'serverInfo':{'name':'owned-fixture','version':'1'}}},session=True)

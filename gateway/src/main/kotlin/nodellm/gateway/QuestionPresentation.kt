@@ -1,6 +1,5 @@
 package nodellm.gateway
 
-import com.google.gson.JsonParser
 import nodellm.core.ToolCall
 import java.util.UUID
 private val JSON_BLOCK = Regex("(?is)```json\\s*\\n(.*?)\\n```")
@@ -23,7 +22,7 @@ internal object QuestionPresentation {
         if (blocks.size > 1 && !fallback) return null
         if (questions.size != 1 && !fallback) return null
         val question = questions.singleOrNull() ?: prose.trim()
-        val choices = if (blocks.size == 1) runCatching { JsonParser.parseString(blocks.single().groupValues[1]) }.getOrNull().let { json ->
+        val choices = if (blocks.size == 1) runCatching { ModelJson.parse(blocks.single().groupValues[1]) }.getOrNull().let { json ->
             if (json?.isJsonArray == true && json.asJsonArray.all { it.isJsonPrimitive && it.asJsonPrimitive.isString }) json.asJsonArray.map { it.asString }
             else if (fallback) emptyList() else return null
         } else {

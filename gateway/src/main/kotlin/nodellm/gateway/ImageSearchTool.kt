@@ -1,6 +1,5 @@
 package nodellm.gateway
 
-import com.google.gson.JsonParser
 import nodellm.core.ArgumentType
 import nodellm.core.Identity
 import nodellm.core.ModelTool
@@ -24,7 +23,7 @@ class WebImageSearchTool(private val fetch: (String, () -> Boolean) -> String = 
         validate(arguments); check(!cancelled()) { "Image search cancelled" }
         val count = arguments["count"]?.toIntOrNull() ?: DEFAULT_COUNT
         val url = "https://api.openverse.org/v1/images/?q=${URLEncoder.encode(arguments.getValue("query"), "UTF-8")}&page_size=$count"
-        val root = try { JsonParser.parseString(fetch(url, cancelled)) } catch (error: IllegalArgumentException) { throw error }
+        val root = try { StrictJson.parse(fetch(url, cancelled)) } catch (error: IllegalArgumentException) { throw error }
             catch (error: Exception) { throw ToolUnavailable(error.message?.take(512) ?: "Image search failed") }
         val results = root.takeIf { it.isJsonObject }?.asJsonObject?.getAsJsonArray("results")
             ?: throw ToolUnavailable("Image search provider returned an unreadable answer")

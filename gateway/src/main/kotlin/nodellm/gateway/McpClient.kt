@@ -106,7 +106,7 @@ class McpClient(private val url: String, private val token: String?, private val
             if (!expectReply) { check(status in 200..299) { "MCP server answered HTTP $status" }; return null }
             check(status in 200..299) { if (status == 401 || status == 403) "The MCP server refused the credentials (HTTP $status)" else "MCP server answered HTTP $status" }
             val id = message.get("id").asInt
-            return connection.inputStream.use { input -> if ((connection.contentType ?: "").startsWith("text/event-stream")) reply(input, id, deadline) else reply(JsonParser.parseString(bounded(input, deadline).decodeToString()), id) }
+            return connection.inputStream.use { input -> if ((connection.contentType ?: "").startsWith("text/event-stream")) reply(input, id, deadline) else reply(StrictJson.parse(bounded(input, deadline).decodeToString()), id) }
         } finally { connection.disconnect() }
     }
 
@@ -136,7 +136,7 @@ class McpClient(private val url: String, private val token: String?, private val
             while (true) {
                 val line = reader.readLine()
                 if (line == null || line.isEmpty()) {
-                    if (data.isNotBlank()) reply(runCatching { JsonParser.parseString(data.toString()) }.getOrNull(), id)?.let { return it }
+                    if (data.isNotBlank()) reply(runCatching { StrictJson.parse(data.toString()) }.getOrNull(), id)?.let { return it }
                     data.setLength(0); if (line == null) return null
                 } else if (line.startsWith("data:")) { if (data.isNotEmpty()) data.append('\n'); data.append(line.removePrefix("data:").trimStart()) }
             }

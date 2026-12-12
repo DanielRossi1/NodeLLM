@@ -1,7 +1,6 @@
 package nodellm.gateway
 
 import com.google.gson.JsonParseException
-import com.google.gson.JsonParser
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -16,7 +15,7 @@ internal class KnowledgeIndexInvalid : IllegalStateException(
             require(bytes.size <= KnowledgeBase.MAX_INDEX_BYTES)
             val text = Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                 .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
-            val array = JsonParser.parseString(text).asJsonArray
+            val array = StrictJson.parse(text).asJsonArray
             require(array.size() <= KnowledgeBase.MAX_DOCUMENTS)
             array.map { element ->
                 val entry = element.asJsonObject

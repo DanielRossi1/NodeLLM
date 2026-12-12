@@ -25,6 +25,7 @@ fun main(args: Array<String>) {
         check(expired.call("echo", JsonObject()) == ("owned fixture reply" to false))
     }
     check(runCatching { client("oversized").tools() }.isFailure)
+    check(runCatching { client("deep").tools() }.isFailure) { "deeply nested MCP replies are refused by the depth guard, client stays alive" }
     check(runCatching { client("redirect").tools() }.isFailure)
     check(runCatching { client("rpc-error").tools() }.exceptionOrNull()?.message?.contains("Synthetic fixture error") == true)
     var reads = 0

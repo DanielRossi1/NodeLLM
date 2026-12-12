@@ -1,7 +1,6 @@
 package nodellm.gateway
 
 import com.google.gson.JsonObject
-import com.google.gson.JsonParser
 
 /** Visual-only lexical contract mirrored by web/visual-json.js; never use Gson's lenient syntax. */
 internal object VisualJsonInput {
@@ -9,7 +8,7 @@ internal object VisualJsonInput {
     private data class Frame(val type: String, var state: String)
 
     fun objectFrom(source: String): JsonObject? = normalize(source)?.let {
-        runCatching { JsonParser.parseString(it).asJsonObject }.getOrNull()
+        runCatching { StrictJson.parse(it).asJsonObject }.getOrNull()
     }
 
     /** Only object-field separators, trailing commas, OR one missing root end; values stay literal. */
