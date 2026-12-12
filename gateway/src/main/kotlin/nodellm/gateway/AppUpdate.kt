@@ -7,6 +7,14 @@ object AppUpdatePolicy {
     data class Release(val version: String, val notes: String, val apkName: String, val apkUrl: String, val sha256Url: String?)
     private val hosts = setOf("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "api.github.com")
 
+    /** Startup settle after a process death: transient states resolve from disk+installed version; stale offers clear. */
+    fun settledState(currentVersion: String, knownVersion: String?, hasDownload: Boolean, state: String): Pair<String, String?> {
+        if (knownVersion != null && !isNewer(currentVersion, knownVersion)) return "idle" to null
+        if (state in setOf("checking", "downloading", "installing"))
+            return (if (hasDownload) "downloaded" else if (knownVersion != null) "available" else "idle") to knownVersion
+        return state to knownVersion
+    }
+
     fun isNewer(current: String, latestTag: String): Boolean {
         val a = parts(current); val b = parts(latestTag.removePrefix("v"))
         if (a == null || b == null) return false

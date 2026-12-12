@@ -22,5 +22,10 @@ fun main() {
     check(AppUpdatePolicy.parseLatest(hostile, "1.2.0") == null) { "non-GitHub asset host must be refused" }
     val http = JsonParser.parseString("""{"tag_name":"v9.9.9","assets":[{"name":"nodellm-9.9.9.apk","browser_download_url":"http://github.com/x/nodellm-9.9.9.apk"}]}""").asJsonObject
     check(AppUpdatePolicy.parseLatest(http, "1.2.0") == null) { "plain HTTP asset must be refused" }
-    println("App update checks passed: numeric compare, asset selection, HTTPS GitHub hosts only")
+    check(AppUpdatePolicy.settledState("1.2.0", "1.2.0", false, "installing") == ("idle" to null)) { "not-newer offer clears" }
+    check(AppUpdatePolicy.settledState("1.2.0", "1.3.0", true, "downloading") == ("downloaded" to "1.3.0")) { "downloaded file wins" }
+    check(AppUpdatePolicy.settledState("1.2.0", "1.3.0", false, "checking") == ("available" to "1.3.0")) { "known newer settles to available" }
+    check(AppUpdatePolicy.settledState("1.2.0", null, false, "installing") == ("idle" to null)) { "transient without offer settles idle" }
+    check(AppUpdatePolicy.settledState("1.2.0", "1.3.0", false, "available") == ("available" to "1.3.0")) { "stable state is kept" }
+    println("App update checks passed: numeric compare, asset selection, HTTPS GitHub hosts only, startup settle")
 }
