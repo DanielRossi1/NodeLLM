@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 class Node {
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.className='';this.style={};this.hidden=false;this.removed=false;}
   append(...n){this.children.push(...n);} setAttribute(k,v){this.attrs[k]=v;} remove(){this.removed=true;}
+  addEventListener(type,fn){(this._listeners??={})[type]=fn;}
 }
 globalThis.document = { createElement: tag => new Node(tag) };
 const listeners = new Set(); const timers = new Set(); let nextTimer = 1;

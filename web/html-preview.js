@@ -18,7 +18,15 @@ export function renderHtmlPreview(source) {
     frame.referrerPolicy = 'no-referrer';
     // The frame says "ready" only after its own script has installed its listener; a frame that never says so (a page that did
     // not load, or a blocked script) is reported as not started instead of showing a running state that does nothing.
-    const current = frame; let timer = null;
+    const current = frame; let timer = null, firstLoad = true;
+    // The in-frame click guard cannot stop script-driven navigation (location, meta refresh, form.submit):
+    // a second load means the frame moved, so stop the preview instead of showing the new page in the app.
+    frame.addEventListener('load', () => {
+      if (firstLoad) { firstLoad = false; return; }
+      if (frame !== current) return;
+      release(); current.remove(); frame = null; stop.hidden = true; run.disabled = false;
+      note.textContent = 'Preview stopped: the page tried to navigate away.';
+    });
     const onReady = event => {
       if (event.source !== current.contentWindow || event.data?.type !== 'nodellm:html-preview-ready' || frame !== current) return;
       window.removeEventListener('message', onReady); clearTimeout(timer);

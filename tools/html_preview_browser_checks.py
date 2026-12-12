@@ -66,15 +66,15 @@ def wait_for(session: Session, source: str, seconds: float = 15):
         time.sleep(.2)
 
 
-def make_site(root: Path, with_frame: bool) -> Path:
+def make_site(root: Path, with_frame: bool, source: str = '<p>Hi</p><button>Clicca</button>') -> Path:
     site = Path(tempfile.mkdtemp(prefix='html-preview-', dir=ROOT / 'build/tmp'))
     (site / 'web').symlink_to(ROOT / 'web', target_is_directory=True)
     if with_frame:
         (site / 'sandbox-frame.html').symlink_to(ROOT / 'web/sandbox-frame.html')
     (site / 'index.html').write_text('<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Preview check</title></head>'
                                      '<body><div id="chat"></div><script type="module" src="app.js"></script></body></html>', encoding='utf8')
-    (site / 'app.js').write_text("import {render} from './web/message-markdown.js';\n"
-                                 "render(document.getElementById('chat'), \"```html\\n<p>Hi</p><button>Clicca</button>\\n```\");\n", encoding='utf8')
+    (site / 'app.js').write_text("import {render} from './web/message-markdown.js';\nrender(document.getElementById('chat'), "
+                                 + json.dumps('```html\n' + source + '\n```') + ");\n", encoding='utf8')
     return site
 
 
@@ -99,7 +99,8 @@ def main() -> int:
     assert "sandbox allow-scripts" in sandbox_policy and "script-src 'self'" in page_policy, 'policies not read from the gateway'
     good = make_site(ROOT, with_frame=True)
     missing = make_site(ROOT, with_frame=False)
-    servers = [serve(good, sandbox_policy, page_policy), serve(missing, sandbox_policy, page_policy)]
+    evil = make_site(ROOT, True, "<p>Hi</p><script>location.href='/evil-redirected'</script>")
+    servers = [serve(good, sandbox_policy, page_policy), serve(missing, sandbox_policy, page_policy), serve(evil, sandbox_policy, page_policy)]
     with socket.socket() as probe:
         probe.bind(('127.0.0.1', 0))
         driver_port = probe.getsockname()[1]
@@ -118,6 +119,13 @@ def main() -> int:
         assert session.script("window.alert('Saved <b>now</b>'); return document.querySelector('[role=alert] span').textContent") == 'Message from the page: Saved <b>now</b>', 'alert did not show an inline banner'
         assert session.script("return window.confirm('Sure?') === false && window.prompt('Name?') === null && document.querySelectorAll('[role=alert]').length === 3 && !document.querySelector('[role=alert] b')") is True, 'confirm or prompt did not answer inside the frame'
         session.request('POST', f'/session/{session.sid}/frame', {'id': None})
+        # Script-driven navigation of the frame itself must stop the preview, not replace its contents.
+        session.request('POST', f'/session/{session.sid}/url', {'url': f'http://127.0.0.1:{servers[2].server_address[1]}/index.html'})
+        wait_for(session, "return !!document.querySelector('.html-preview button')")
+        click_run(session)
+        note_when(session, 'Preview running')
+        wait_for(session, "return !document.querySelector('.html-preview iframe')")
+        assert 'navigate away' in session.script("return document.querySelector('.html-preview [role=status]').textContent"), 'script navigation must stop the preview'
         # Without the frame route the preview must say it did not start, never "running".
         session.request('POST', f'/session/{session.sid}/url', {'url': f'http://127.0.0.1:{servers[1].server_address[1]}/index.html'})
         wait_for(session, "return !!document.querySelector('.html-preview button')")
@@ -127,7 +135,7 @@ def main() -> int:
         session.close()
         for server in servers:
             server.shutdown()
-        for site in (good, missing):
+        for site in (good, missing, evil):
             shutil.rmtree(site, ignore_errors=True)
     print('HTML preview browser checks passed: Run preview reaches the sandboxed page under the gateway policy; a missing frame reports that it did not start')
     return 0
