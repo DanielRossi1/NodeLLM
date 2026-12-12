@@ -50,7 +50,13 @@ export function initializeTheme() {
       toggle.setAttribute('aria-pressed', String(dark));
     }
   };
-  if (toggle) toggle.onclick = () => setTheme(isDarkTheme() ? 'light' : 'dark');
+  if (toggle) toggle.onclick = () => {
+    const choice = isDarkTheme() ? 'light' : 'dark';
+    setTheme(choice);
+    // The quick toggle must survive account sync on reload, like the picker choice does.
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function')
+      window.dispatchEvent(new CustomEvent('nodellm:theme-choice', { detail: choice }));
+  };
   new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   system.addEventListener('change', sync);
   sync();

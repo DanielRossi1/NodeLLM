@@ -14,7 +14,7 @@ import * as personal from './personal-settings.js';
 import * as skillsLibrary from './skills-library.js';
 import * as nodeState from './node-state.js';
 import { initializeTheme } from './theme.js';
-import { syncThemeWithAccount } from './theme-sync.js';
+import { bindThemeChoiceSaving, syncThemeWithAccount } from './theme-sync.js';
 import { navigationIcon } from './navigation-icons.js';
 import * as back from './back-navigation.js';
 import { keyboardTracker } from './keyboard-viewport.js';
@@ -78,7 +78,7 @@ document.querySelector('#login-form').onsubmit = async event => {
   catch (error) { if(error.code!=='SIGN_IN_SUPERSEDED')document.querySelector('#login-error').textContent = error.message + (error.status===401?' Check that you pasted the full key copied from the app.':''); }
   finally { button.disabled = false; }
 };
-initializeTheme(); render('chat'); back.install(render);
+bindThemeChoiceSaving(); initializeTheme(); render('chat'); back.install(render);
 draft.install({connected:api.connected,client:api.sessionClient,busy:chat.busy,navigate:()=>render('chat'),report:toast,confirmReplace:message=>window.confirm(message)});
 window.addEventListener('nodellm:updated',() => { nodeState.refresh(); });
 if (native.available()) {

@@ -10,6 +10,11 @@ export function saveThemeChoice(choice) {
   return api.sessionClient()('/api/profile', { method: 'PATCH', body: JSON.stringify({ theme: choice }) });
 }
 
+/** Persists quick-toggle choices (dispatched by theme.js) to the profile; the picker saves its own choices directly. */
+export function bindThemeChoiceSaving(target = globalThis) {
+  target.addEventListener?.('nodellm:theme-choice', event => { saveThemeChoice(event.detail).catch(() => {}); });
+}
+
 /** Applies the account theme after sign-in. An account with no saved theme adopts this browser's choice once. Best effort: sign-in never waits on it. */
 export async function syncThemeWithAccount() {
   if (!api.connected()) return;

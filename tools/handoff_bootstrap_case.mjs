@@ -31,7 +31,7 @@ const sources={
  'history-drawer.js':"export const bind=()=>({close(){},open(){}});",
  'node-state.js':"export const refresh=()=>{};",
  'theme.js':"export const initializeTheme=()=>{};",
- 'theme-sync.js':"export const syncThemeWithAccount=async()=>{};",
+ 'theme-sync.js':"export const syncThemeWithAccount=async()=>{},bindThemeChoiceSaving=()=>{};",
  'navigation-icons.js':"export const navigationIcon=()=>({});"
 };
 for(const n of ['status-page','models-page','administration','personal-settings'])sources[n+'.js']='export const bind=()=>()=>{};';

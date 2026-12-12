@@ -18,7 +18,7 @@ globalThis.fetch = async (path, options = {}) => {
   return { ok: true, status: 200, headers: new Map(), json: async () => ({ ...profile }) };
 };
 const api = await import('../web/api.js');
-const { syncThemeWithAccount, saveThemeChoice, normalizeTheme } = await import('../web/theme-sync.js');
+const { syncThemeWithAccount, saveThemeChoice, normalizeTheme, bindThemeChoiceSaving } = await import('../web/theme-sync.js');
 const { themePreference, setTheme } = await import('../web/theme.js');
 const secret = 'k'.repeat(80);
 
@@ -51,6 +51,18 @@ sent.length = 0;
 await saveThemeChoice('midnight');
 assert.deepEqual(sent.at(-1), { path: '/api/profile', method: 'PATCH', body: JSON.stringify({ theme: 'midnight' }) });
 profile = { theme: 'midnight' };
+
+// Regression: the quick header toggle only set localStorage; the next account sync overwrote it with the old profile theme.
+const handlers = {};
+bindThemeChoiceSaving({ addEventListener: (type, handler) => { handlers[type] = handler; } });
+sent.length = 0;
+handlers['nodellm:theme-choice']({ detail: 'sand' });
+await new Promise(resolve => setTimeout(resolve, 0));
+await new Promise(resolve => setTimeout(resolve, 0));
+assert.deepEqual(sent.filter(item => item.method === 'PATCH').map(item => item.body), [JSON.stringify({ theme: 'sand' })], 'quick toggle choice is saved to the profile');
+profile = { theme: 'sand' };
+await syncThemeWithAccount();
+assert.equal(themePreference(), 'sand', 'the toggled theme survives the next account sync');
 
 failProfile = true;
 await assert.doesNotReject(syncThemeWithAccount(), 'a failing node never blocks sign-in');

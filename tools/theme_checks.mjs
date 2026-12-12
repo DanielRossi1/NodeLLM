@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {setTheme,initializeTheme,themePreference} from '../web/theme.js';
-const saved=new Map(),attributes={};let changed;
+const saved=new Map(),attributes={},dispatched=[];let changed;
+globalThis.window={dispatchEvent:event=>dispatched.push(event)};
 const root={dataset:{}},toggle={setAttribute:(key,value)=>attributes[key]=value};
 globalThis.document={documentElement:root,querySelector:()=>toggle};
 globalThis.localStorage={getItem:key=>saved.get(key)??null,setItem:(key,value)=>saved.set(key,value),removeItem:key=>saved.delete(key)};
@@ -9,6 +10,7 @@ globalThis.getComputedStyle=()=>({getPropertyValue:()=> '#fffdf6'});
 globalThis.MutationObserver=class{constructor(callback){changed=callback;}observe(){}};
 initializeTheme();assert.equal(attributes['aria-label'],'Use dark theme');
 toggle.onclick();changed();assert.equal(themePreference(),'dark');assert.equal(saved.get('nodellm-theme'),'dark');assert.equal(attributes['aria-label'],'Use light theme');
+assert.equal(dispatched.length,1);assert.equal(dispatched[0].type,'nodellm:theme-choice');assert.equal(dispatched[0].detail,'dark','quick toggle announces its choice for profile saving');
 delete root.dataset.theme;initializeTheme();assert.equal(themePreference(),'dark','Remember explicit appearance after reload');
 setTheme('light');assert.equal(saved.get('nodellm-theme'),'light');
 setTheme('invalid');assert.equal(themePreference(),'light');
