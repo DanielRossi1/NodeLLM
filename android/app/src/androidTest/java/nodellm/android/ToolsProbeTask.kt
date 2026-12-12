@@ -73,7 +73,7 @@ object ToolsProbeTask {
         return report
     }
 
-    /** Forces rolling overflow at a temporary 8192 context (ChatTask restores the preset) with compaction on, then restores the setting. */
+    /** Forces rolling overflow at the loaded context with many long turns (no preset reload) and compaction on, then restores the setting. */
     fun compaction(instrumentation: Instrumentation, arguments: Bundle): Map<String, Any?> {
         val node = (instrumentation.targetContext.applicationContext as NodeApplication).node
         val gson = Gson()
@@ -83,12 +83,12 @@ object ToolsProbeTask {
         try {
             check(dispatch("PUT", "/api/admin/compaction", mapOf("enabled" to true)).status == 200 && node.backend.compactionEnabled)
             val filler = "The meeting notes cover scheduling, budgets and staffing. "
-            val turns = listOf(
-                "My favourite number is 7319 and the code word is ALPHA-7319. " + filler.repeat(120) + "Remember my favourite number and code word.",
-                filler.repeat(120) + "Continue.",
-                filler.repeat(120) + "What is my favourite number and code word from earlier?"
-            ).joinToString("||")
-            val bundle = Bundle().apply { putString("turns", turns); putString("context", "8192"); putString("tokens", "512") }
+            val turns = (listOf(
+                "My favourite number is 7319 and the code word is ALPHA-7319. " + filler.repeat(300) + "Remember my favourite number and code word."
+            ) + List(10) { filler.repeat(300) + "Continue." } + listOf(
+                filler.repeat(300) + "What is my favourite number and code word from earlier?"
+            )).joinToString("||")
+            val bundle = Bundle().apply { putString("turns", turns); putString("tokens", "512") }
             val report = ChatTask.run(instrumentation, bundle)
             @Suppress("UNCHECKED_CAST") val done = report["turns"] as List<Map<String, Any?>>
             val dropped = done.any { turn ->
