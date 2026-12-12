@@ -29,7 +29,7 @@ class NodeService : Service() {
             try {
                 val tls = TlsIdentity(node)
                 val server = AndroidServer(node, certificateFingerprint = tls.fingerprint())
-                server.makeSecure(tls.context().serverSocketFactory, arrayOf("TLSv1.2"))
+                server.setServerSocketFactory(tls.serverSocketFactory())
                 synchronized(this) {
                     if (stopped) return@Thread
                     server.start(ConnectionLimits.IDLE_READ_MILLIS, false)

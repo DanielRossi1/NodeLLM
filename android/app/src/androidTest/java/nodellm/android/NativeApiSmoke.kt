@@ -21,7 +21,7 @@ object NativeApiSmoke {
         val engine = JobEngine(PriorityScheduler(QueuePolicy()), backend, keys::active)
         val server = AndroidServer(node, Gateway(keys, engine, 30_000), 0)
         val tlsIdentity = TlsIdentity(node)
-        server.makeSecure(tlsIdentity.context().serverSocketFactory, arrayOf("TLSv1.2"))
+        server.setServerSocketFactory(tlsIdentity.serverSocketFactory())
         val trust = KeyStore.getInstance(KeyStore.getDefaultType()).apply {
             load(null); setCertificateEntry("fixture-node", tlsIdentity.certificate)
         }

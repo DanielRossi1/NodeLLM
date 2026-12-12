@@ -38,7 +38,7 @@ object MasterLaneSmoke {
         val gateway = Gateway(keys, engine, 30_000)
         val server = AndroidServer(node, gateway, 0)
         val identity = TlsIdentity(node)
-        server.makeSecure(identity.context().serverSocketFactory, arrayOf("TLSv1.2"))
+        server.setServerSocketFactory(identity.serverSocketFactory())
         val trust = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null); setCertificateEntry("node", identity.certificate) }
         val tls = SSLContext.getInstance("TLS").apply {
             init(null, TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(trust) }.trustManagers, null)

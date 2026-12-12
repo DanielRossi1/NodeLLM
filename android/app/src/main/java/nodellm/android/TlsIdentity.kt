@@ -13,9 +13,14 @@ import java.math.BigInteger
 import java.security.*
 import java.security.cert.X509Certificate
 import java.security.spec.ECGenParameterSpec
+import java.net.ServerSocket
 import java.util.Date
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLServerSocket
+import javax.net.ssl.SSLServerSocketFactory
+import fi.iki.elonen.NanoHTTPD
+import nodellm.gateway.TlsParameters
 
 class TlsIdentity(private val node: NodeRuntime) {
     private val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -69,6 +74,20 @@ class TlsIdentity(private val node: NodeRuntime) {
         return SSLContext.getInstance("TLS").apply { init(manager.keyManagers, null, SecureRandom()) }
     }
 
+    /** HTTPS server sockets with pinned protocols and ciphers (see [TlsParameters]); replaces NanoHTTPD's makeSecure path. */
+    fun serverSocketFactory(): NanoHTTPD.ServerSocketFactory = PinnedTlsServerSocketFactory(context().serverSocketFactory)
+
     fun fingerprint(): String = MessageDigest.getInstance("SHA-256").digest(certificate.encoded)
         .joinToString(":") { "%02X".format(it.toInt() and 255) }
+}
+
+/** Creates server sockets with selected TLS protocols/ciphers, server mode only, no client authentication. */
+class PinnedTlsServerSocketFactory(private val delegate: SSLServerSocketFactory) : NanoHTTPD.ServerSocketFactory {
+    override fun create(): ServerSocket {
+        val socket = delegate.createServerSocket() as SSLServerSocket
+        socket.enabledProtocols = TlsParameters.protocols(socket.supportedProtocols)
+        TlsParameters.ciphers(socket.supportedCipherSuites).takeIf { it.isNotEmpty() }?.let { socket.enabledCipherSuites = it }
+        socket.useClientMode = false; socket.wantClientAuth = false; socket.needClientAuth = false
+        return socket
+    }
 }
