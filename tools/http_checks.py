@@ -118,6 +118,13 @@ try:
     raw = {"Content-Type": "application/octet-stream"}
     assert request(chunk_path, "PUT", b"A" * (1 << 20), True, raw)[0] not in (400, 413), "1 MiB raw chunk must reach the route"
     assert request(chunk_path, "PUT", b"A" * ((1 << 20) + 1), True, raw)[0] == 413, "1 MiB + 1 raw chunk must be 413"
+    # MCP facade: only the ALLOWed host tool is listed; interactive, DENY and unknown tools stay blocked.
+    assert request("/mcp", "POST", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"})[0] == 401
+    mcp_tools = json.loads(request("/mcp", "POST", {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}, True)[1])["result"]["tools"]
+    assert [tool["name"] for tool in mcp_tools] == ["skills.read"]
+    for blocked_tool in ("user.ask", "data.csv", "no.such.tool"):
+        payload = json.loads(request("/mcp", "POST", {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": blocked_tool, "arguments": {}}}, True)[1])
+        assert "error" in payload, blocked_tool
     throttled = [headers for status, _, headers in (request("/api/session", authenticated=True) for _ in range(80)) if status == 429]
     assert throttled and int(throttled[0]["Retry-After"]) >= 1, "429 must carry Retry-After"
     print("HTTP checks passed: authentication, isolation, validation, limits, CSP, unavailable runtime, license text and workspace integrity routes")

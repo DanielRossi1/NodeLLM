@@ -60,7 +60,7 @@ private fun route(exchange: HttpExchange, authority: String, config: HostConfig,
         Responses.error(exchange, 403, "ORIGIN_REJECTED", "Origine non autorizzata."); return
     }
     val path = exchange.requestURI.path
-    if (path.startsWith("/api/") || path.startsWith("/v1/")) {
+    if (path.startsWith("/api/") || path.startsWith("/v1/") || path == "/mcp") {
         api.handle(exchange); return
     }
     if (path == "/health" && exchange.requestMethod == "GET") {
