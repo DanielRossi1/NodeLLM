@@ -57,6 +57,21 @@ fun main() {
         f.conversations.cancel(f.first, busy); f.terminal(busy)
         check(routes.handle(f.first, "DELETE", "/api/chats/$chat", null, ByteArray(0))!!.status == 200)
         check(workspace.chat(f.first.userId, chat) == null && !ids(f.conversations.list(f.first)).contains(inB)) { "route delete kept chat or run" }
+
+        // Bulk deletes stay separate: DELETE /api/chats keeps projects, DELETE /api/projects keeps chats.
+        val more = listOf(UUID.randomUUID().toString(), UUID.randomUUID().toString()).map { id ->
+            workspace.saveChat(f.first.userId, null, JsonObject().apply { addProperty("title", "Bulk $id"); add("messages", com.google.gson.JsonArray().apply { add(row("user") {}) }) }).get("id").asString
+        }
+        val projectReply = routes.handle(f.first, "POST", "/api/projects", "application/json", """{"title":"KeepWithChats"}""".toByteArray())!!
+        check(projectReply.status == 201) { projectReply.body }
+        val projectId = com.google.gson.JsonParser.parseString(projectReply.body).asJsonObject.get("id").asString
+        val chatsReply = routes.handle(f.first, "DELETE", "/api/chats", null, ByteArray(0))!!
+        check(chatsReply.status == 200 && workspace.list(f.first.userId).isEmpty()) { "bulk chat delete left chats: ${chatsReply.body}" }
+        check(workspace.ownsProject(f.first.userId, projectId)) { "bulk chat delete removed the project" }
+        val keptChat = workspace.saveChat(f.first.userId, null, JsonObject().apply { addProperty("title", "AfterProjects"); add("messages", com.google.gson.JsonArray().apply { add(row("user") {}) }) }).get("id").asString
+        val projectsReply = routes.handle(f.first, "DELETE", "/api/projects", null, ByteArray(0))!!
+        check(projectsReply.status == 200 && !workspace.ownsProject(f.first.userId, projectId)) { "bulk project delete kept the project: ${projectsReply.body}" }
+        check(workspace.chat(f.first.userId, keptChat) != null) { "bulk project delete removed a chat" }
     }
     println("ChatRunPurgeChecks PASS")
 }

@@ -315,6 +315,8 @@ parametri del motore e server restano sul canale master nativo.
 - `GET /api/chats`: elenco proprio, ordinato per aggiornamento e senza messaggi.
 - `POST /api/chats`: `{title,messages}`; crea UUID sul server. Massimo 100 chat/versioni.
 - `GET/PUT/DELETE /api/chats/{id}`: lettura, aggiornamento e cancellazione propria.
+- `DELETE /api/chats`: cancella tutte le chat proprie (run incluse); i progetti restano. `DELETE /api/projects`:
+  cancella tutti i progetti propri (file inclusi); le chat restano. Entrambe rispondono `{deleted:true,count,preserved}`.
   Messaggi `{type: user|assistant|error,text,complete?}`; massimo 128 messaggi,
   titolo 120 caratteri, limite HTTP 64 KiB. Per storico lungo usare il protocollo
   paginato/incrementale descritto in [rolling-chat.md](rolling-chat.md).

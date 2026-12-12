@@ -23,6 +23,11 @@ class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (I
                 if (!storage.ownsProject(user, id)) return Reply.error(404, "NOT_FOUND", "Project unavailable")
                 check(runs.removeProject(storage, user, id)); return Reply.json(200, mapOf("deleted" to true, "chatsPreserved" to true))
             }
+            // Bulk deletes stay separate: chats never delete projects, projects never delete chats.
+            if (method == "DELETE" && path == "/api/projects") {
+                val ids = storage.projectIds(user); ids.forEach { check(runs.removeProject(storage, user, it)) }
+                return Reply.json(200, mapOf("deleted" to true, "count" to ids.size, "chatsPreserved" to true))
+            }
             storage.projectRoute(user,method,path,body)?.let { return it }
             ChatSearchRoutes(storage).handle(user,method,path,body)?.let { return it }
             ChatBranchRoutes(storage, runs).handle(user,method,path,body)?.let { return it }
@@ -30,6 +35,10 @@ class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (I
             when {
                 path == "/api/profile" && method == "GET" -> Reply.json(200, storage.profile(user))
                 path == "/api/profile" && method == "PATCH" -> Reply.json(200, storage.updateProfile(user, JsonInput.objectFrom(body)))
+                path == "/api/chats" && method == "DELETE" -> {
+                    val ids = storage.list(user).map { it.get("id").asString }; ids.forEach { check(runs.removeChat(storage, user, it)) }
+                    Reply.json(200, mapOf("deleted" to true, "count" to ids.size, "projectsPreserved" to true))
+                }
                 path == "/api/chats" && method == "GET" -> Reply.json(200, storage.listing(user).let { mapOf("chats" to it.readable,"unreadable" to it.unreadable) })
                 path == "/api/chats" && method == "POST" -> Reply.json(201, storage.saveChat(user, null, JsonInput.objectFrom(body)))
                 path.startsWith("/api/chats/") -> {

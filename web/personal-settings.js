@@ -23,7 +23,7 @@ export function markup() {
 <button class="primary" type="submit">Save preferences</button></form>
   <div class="settings-sheet" data-preference-panel="personalization" hidden><h2>Skills</h2><p class="muted small">Guides the model may read in your chats.</p><button class="secondary" type="button" data-view="skills">Manage skills</button></div>
   ${promptLibrary.markup()}${activity.markup()}
-  <div data-preference-panel="data" hidden><h2>Data controls</h2><div class="settings-row"><div><h3>Save chat history</h3><p>Saved conversations stay on the node and are visible only to you.</p></div><input type="checkbox" id="history-enabled" aria-label="Save chat history"></div><p class="notice">Turning history off applies to new chats. You can delete individual conversations from history.</p>${historyTransfer.markup()}${knowledge.markup()}</div>
+  <div data-preference-panel="data" hidden><h2>Data controls</h2><div class="settings-row"><div><h3>Save chat history</h3><p>Saved conversations stay on the node and are visible only to you.</p></div><input type="checkbox" id="history-enabled" aria-label="Save chat history"></div><p class="notice">Turning history off applies to new chats. You can delete individual conversations from history.</p><div class="settings-row"><div><h3>Delete all chats</h3><p>Deletes your conversations only. Projects and their files are kept.</p></div><button class="danger" type="button" id="data-delete-chats">Delete all chats</button></div><div class="settings-row"><div><h3>Delete all projects</h3><p>Deletes your Work projects and their files only. Chats are kept.</p></div><button class="danger" type="button" id="data-delete-projects">Delete all projects</button></div>${historyTransfer.markup()}${knowledge.markup()}</div>
   <div data-preference-panel="account" hidden><h2>Account</h2><p id="preferences-identity">Sign in with your personal key.</p><button class="secondary" id="profile-access" data-client-only>${api.connected()?'Sign out':'Sign in'}</button>
   <div data-client-only><h3>Token limits</h3><p class="small muted">Output tokens are counted when replies complete. These limits apply to your key; change them any time.</p>
   <label for="me-maximum">Output tokens per request</label><input id="me-maximum" type="number" min="1" max="2048">
@@ -60,6 +60,22 @@ export function bind() {
     catch (error) { history.checked = !history.checked; status(error.message); }
     finally { history.disabled = false; history.dispatchEvent(new Event('history-preference')); }
   };
+  const deleteAll = (buttonId, path, label, preserved, eventName) => {
+    const button = document.querySelector(buttonId); if (!button) return;
+    button.onclick = async () => {
+      if (!window.confirm(`Delete all ${label}? This cannot be undone. ${preserved}`)) return;
+      button.disabled = true;
+      try {
+        const result = await client(path, { method: 'DELETE' });
+        status(`Deleted ${result.count ?? 0} ${label}. ${preserved}`);
+        window.dispatchEvent(new CustomEvent(eventName));
+        window.dispatchEvent(new CustomEvent('nodellm:updated'));
+      } catch (error) { status(error.message); }
+      finally { button.disabled = false; }
+    };
+  };
+  deleteAll('#data-delete-chats', '/api/chats', 'chats', 'Projects and their files are kept.', 'nodellm:chats-cleared');
+  deleteAll('#data-delete-projects', '/api/projects', 'projects', 'Chats are kept.', 'nodellm:projects-cleared');
   const limitsSave = document.querySelector('#me-limits-save');
   if (limitsSave) {
     if (api.connected()) client('/api/session').then(session => {

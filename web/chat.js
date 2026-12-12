@@ -85,8 +85,8 @@ export function bind(openLogin) {
   const jump=document.querySelector('#chat-jump');
   timeline=timelineView.bind(document.querySelector('#messages'),document.querySelector('#chat-scroll'),()=>messages,draw,atEnd=>{if(jump)jump.hidden=atEnd||!messages.length;});
   if(jump)jump.onclick=()=>timeline?.follow();
-  const deleted=event=>{const state=historyStore.versions();if(state.id===event.detail.familyId || state.branches.some(item=>(item.familyId||item.id)===event.detail.familyId))reset().catch(()=>{});};
-  window.addEventListener?.('nodellm:chat-deleted',deleted);
+  const deleted=event=>{const state=historyStore.versions();if(state.id===event.detail.familyId || state.branches.some(item=>(item.familyId||item.id)===event.detail.familyId))reset().catch(()=>{});}; const cleared=()=>reset().catch(()=>{});
+  window.addEventListener?.('nodellm:chat-deleted',deleted);window.addEventListener?.('nodellm:chats-cleared',cleared);
   const input = document.querySelector('#prompt');
   input.oninput = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight,160)}px`; };
   input.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); document.querySelector('#composer').requestSubmit(); } };
@@ -98,7 +98,7 @@ export function bind(openLogin) {
     catch (error) { session.cancelRequested = false; messages.push(record('error',error.message)); }
     paint();
   };
-  paint(); return()=>{draftCleanup();cleanup();attachmentCleanup();actionCleanup();continueCleanup();timeline?.dispose();timeline=null;window.removeEventListener?.('nodellm:chat-deleted',deleted);};
+  paint(); return()=>{draftCleanup();cleanup();attachmentCleanup();actionCleanup();continueCleanup();timeline?.dispose();timeline=null;window.removeEventListener?.('nodellm:chat-deleted',deleted);window.removeEventListener?.('nodellm:chats-cleared',cleared);};
 }
 const follow=(session,answer,captured,toolRun)=>followResponse(session,answer,{messages,toolRun,active:()=>captured===version,persist,paint});
 async function submit(event,openLogin) {

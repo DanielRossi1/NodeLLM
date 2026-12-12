@@ -18,6 +18,7 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
     internal val projects = ProjectCatalog(::read,::write,::removeFile,::timestamp)
     internal fun projectRoute(user: String,method: String,path: String,body: ByteArray) = owned(user) { ProjectRoutes(projects).handle(user,method,path,body) }
     internal fun ownsProject(user: String,id: String) = owned(user) { runCatching { projects.known(user,id) }.getOrDefault(false) }
+    fun projectIds(user: String): List<String> = owned(user) { projects.list(user).map { it.get("id").asString } }
     internal fun readForModel(user: String,id: String,path: String): JsonObject = owned(user) { projects.files.get(user,id,path) }
     /** One owner-locked section for read-modify-write by model tools (the lock is re-entrant). */
     internal fun <T> withOwnerLock(user: String,body: ()->T): T = owned(user,body)
