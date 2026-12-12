@@ -28,9 +28,10 @@ class AppUpdateManager(private val node: NodeRuntime) {
     fun maybeCheckAtStartup() {
         if (System.currentTimeMillis() - prefs.getLong(KEY_CHECKED, 0L) > DAY_MILLIS) checkAsync()
     }
-    fun checkAsync() { worker.execute { runCatching { checkNow() }.onFailure { put("failed", error = it.message?.take(200)) } } }
+    fun checkAsync() { put("checking"); worker.execute { runCatching { checkNow() }.onFailure { put("failed", error = it.message?.take(200)) } } }
     /** The master's consent action: check if needed, download and verify, then open the system installer. */
     fun startAsync() {
+        put("checking")
         worker.execute {
             runCatching {
                 if (state() == "downloaded" && downloadedFile()?.exists() == true) { launchInstall(); return@runCatching }
@@ -82,9 +83,9 @@ class AppUpdateManager(private val node: NodeRuntime) {
         val root = File(node.context.cacheDir, SharedFileProvider.FOLDER); val id = java.util.UUID.randomUUID().toString()
         val folder = File(root, id).apply { check(mkdirs()) }; val copy = File(folder, file.name); file.copyTo(copy, overwrite = true); folder.setLastModified(System.currentTimeMillis())
         val uri = Uri.Builder().scheme("content").authority(SharedFileProvider.AUTHORITY).appendPath(id).appendPath(copy.name).build()
-        put("installing")
         node.context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK))
+        put("installing")
     }
     private fun readHttpsText(url: String): String {
         val temp = File(updateDir(), "checksum.txt"); streamHttps(url, temp, null, 65_536); return temp.readText()

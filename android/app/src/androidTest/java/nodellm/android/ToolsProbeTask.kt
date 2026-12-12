@@ -78,21 +78,21 @@ object ToolsProbeTask {
         val node = (instrumentation.targetContext.applicationContext as NodeApplication).node
         val control = node.control as AndroidNodeControl
         val updates = control.updates
-        updates.checkAsync()
-        val deadline = System.currentTimeMillis() + 180_000
-        while (System.currentTimeMillis() < deadline && updates.state() in setOf("checking", "idle")) {
-            if (updates.state() == "idle" && updates.availableVersion() == null) break
-            if (updates.state() == "available") break
+        val report = linkedMapOf<String, Any?>(
+            "currentVersion" to updates.currentVersion(),
+            "canInstall" to instrumentation.targetContext.packageManager.canRequestPackageInstalls(),
+            "availableVersionBefore" to updates.availableVersion(), "stateBefore" to updates.state())
+        updates.startAsync()
+        val deadline = System.currentTimeMillis() + 600_000
+        val transitions = mutableListOf<String>()
+        while (System.currentTimeMillis() < deadline) {
+            val current = updates.state()
+            if (transitions.lastOrNull() != current) transitions += current
+            if (current in setOf("downloaded", "installing", "failed", "idle")) break
             Thread.sleep(500)
         }
-        val report = linkedMapOf<String, Any?>(
-            "currentVersion" to updates.currentVersion(), "availableVersion" to updates.availableVersion(), "stateAfterCheck" to updates.state())
-        if (updates.availableVersion() != null) {
-            updates.startAsync()
-            val downloadDeadline = System.currentTimeMillis() + 600_000
-            while (System.currentTimeMillis() < downloadDeadline && updates.state() in setOf("downloading", "available")) Thread.sleep(500)
-            report["stateAfterStart"] = updates.state(); report["progress"] = updates.progress(); report["error"] = updates.error()
-        }
+        report["transitions"] = transitions; report["availableVersion"] = updates.availableVersion()
+        report["stateAfterStart"] = updates.state(); report["progress"] = updates.progress(); report["error"] = updates.error()
         return report
     }
 
