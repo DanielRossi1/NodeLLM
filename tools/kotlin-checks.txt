@@ -166,6 +166,7 @@ nodellm.gateway.VisualOutputChecksKt
 nodellm.gateway.VisualToolsChecksKt
 nodellm.gateway.McpServerChecksKt
 nodellm.gateway.MissingToolsChecksKt
+nodellm.gateway.AppUpdateChecksKt
 nodellm.gateway.RootObjectClosureChecksKt
 nodellm.gateway.VisualJsonInputChecksKt
 nodellm.gateway.NodeWorkChecksKt

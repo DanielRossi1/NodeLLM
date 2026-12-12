@@ -40,6 +40,8 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
             "systemPrompt" to field("systemPrompt") { node.backend.systemPrompt }, "port" to node.serverPort,
             "harnessPrompt" to field("harnessPrompt") { node.backend.harnessPrompt }, "harnessDefault" to nodellm.core.NodeInstructions.HARNESS,
             "compactionEnabled" to field("compactionEnabled") { node.backend.compactionEnabled },
+            "appVersion" to field("appVersion") { updates.currentVersion() }, "updateAvailableVersion" to field("updateAvailableVersion") { updates.availableVersion() },
+            "updateState" to field("updateState") { updates.state() }, "updateProgress" to field("updateProgress") { updates.progress() }, "updateError" to field("updateError") { updates.error() },
             "listeningPort" to field("listeningPort") { node.server?.listeningPort }, "urls" to field("urls") { node.urls() }, "status" to node.status,
             "fingerprint" to field("fingerprint") { node.server?.certificateFingerprint },
             "searchConfigured" to field("searchConfigured") { node.searchSecret.configured() }, "huggingFaceConfigured" to field("huggingFaceConfigured") { node.huggingFaceSecret.configured() },
@@ -119,6 +121,11 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
         node.operations.requireIdle()
         models.reload()
     }
+
+    val updates: AppUpdateManager by lazy { AppUpdateManager(node) }
+    init { updates.maybeCheckAtStartup() }
+    override fun checkForUpdate() = updates.checkAsync()
+    override fun startAppUpdate() = updates.startAsync()
 
     fun importModel(uri: android.net.Uri) = models.import(uri)
     override fun stopNode() = NodeShutdown.request(node.context)

@@ -1,0 +1,42 @@
+package nodellm.gateway
+
+import com.google.gson.JsonObject
+
+/** Latest-release parsing for app self-update: pure and host-testable; Android owns network, files and the installer. */
+object AppUpdatePolicy {
+    data class Release(val version: String, val notes: String, val apkName: String, val apkUrl: String, val sha256Url: String?)
+    private val hosts = setOf("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com", "api.github.com")
+
+    fun isNewer(current: String, latestTag: String): Boolean {
+        val a = parts(current); val b = parts(latestTag.removePrefix("v"))
+        if (a == null || b == null) return false
+        for (i in 0 until maxOf(a.size, b.size)) {
+            val x = a.getOrElse(i) { 0 }; val y = b.getOrElse(i) { 0 }
+            if (y != x) return y > x
+        }
+        return false
+    }
+    private fun parts(version: String): List<Int>? = version.trim().removePrefix("v").split('.').takeIf { it.isNotEmpty() && it.size <= 4 }
+        ?.map { part -> part.takeWhile { it.isDigit() }.toIntOrNull() ?: return null }
+
+    fun parseLatest(release: JsonObject, currentVersion: String): Release? {
+        val tag = release.text("tag_name"); if (tag.isBlank() || !isNewer(currentVersion, tag)) return null
+        val version = tag.removePrefix("v")
+        val assets = release.getAsJsonArray("assets") ?: return null
+        var apkName = ""; var apkUrl = ""; var shaUrl: String? = null
+        for (asset in assets) {
+            val entry = asset.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            val name = entry.text("name"); val url = entry.text("browser_download_url")
+            if (!validUrl(url)) continue
+            if (name == "nodellm-$version.apk") { apkName = name; apkUrl = url }
+            else if (apkName.isEmpty() && name.endsWith(".apk") && !name.contains("unsigned")) { apkName = name; apkUrl = url }
+            if (name.endsWith(".sha256")) shaUrl = url
+        }
+        if (apkUrl.isBlank()) return null
+        return Release(version, release.text("body").take(4000), apkName, apkUrl, shaUrl)
+    }
+    private fun validUrl(url: String): Boolean = runCatching {
+        val uri = java.net.URI(url); uri.scheme == "https" && uri.host?.lowercase() in hosts && uri.userInfo == null
+    }.getOrDefault(false)
+    private fun JsonObject.text(key: String): String = get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString ?: ""
+}

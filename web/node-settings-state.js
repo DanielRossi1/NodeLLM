@@ -53,6 +53,8 @@ export function bind() {
   };
   field('node-harness-reset').onclick = () => { if (state?.harnessDefault) send('PUT', '/api/admin/harness-prompt', { prompt: state.harnessDefault }, 'Factory system prompt restored.'); };
   field('node-battery').onclick = () => send('POST','/api/admin/node/background',{},'Android asks you to confirm. The state updates when you come back.');
+  field('app-update-check').onclick = () => send('POST', '/api/admin/app-update/check', {}, 'Checking GitHub for a new release.');
+  field('app-update-start').onclick = () => send('POST', '/api/admin/app-update/start', {}, 'Update started: download, verify, then confirm in the system installer.');
   field('node-hub-remove').onclick = () => { if (window.confirm('Remove the Hugging Face token?')) send('PUT','/api/admin/huggingface-key',{secret:''},'Token removed.'); };
   field('search-form').onsubmit = async event => {
     event.preventDefault();
@@ -74,6 +76,11 @@ export function bind() {
   function paint(tools) {
     paintDevice(state);
     field('node-fingerprint').textContent = state.fingerprint || 'Certificate is not available yet';
+    const updateState = field('app-update-state');
+    if (updateState) updateState.textContent = state.updateAvailableVersion
+      ? `Version ${state.updateAvailableVersion} available (${state.updateState || 'available'}${state.updateState === 'downloading' ? ` ${state.updateProgress || 0}%` : ''}).`
+      : `Up to date (${state.appVersion || '—'}).`;
+    const updateStart = field('app-update-start'); if (updateStart) updateStart.disabled = !state.updateAvailableVersion || ['checking', 'downloading', 'installing'].includes(state.updateState);
     field('node-battery-state').textContent = state.batteryUnrestricted ? 'Allowed' : 'Limited by Android'; field('node-battery').hidden = !!state.batteryUnrestricted;
     field('node-port-note').textContent = state.listeningPort && state.listeningPort !== state.port
       ? `Listening on port ${state.listeningPort}. Port ${state.port} will be used the next time the service starts.`

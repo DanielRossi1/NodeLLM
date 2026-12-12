@@ -1,0 +1,26 @@
+package nodellm.gateway
+
+import com.google.gson.JsonParser
+
+/** GitHub latest-release parsing for self-update: numeric version compare, asset selection, HTTPS GitHub hosts only. */
+fun main() {
+    check(AppUpdatePolicy.isNewer("1.2.0", "v1.2.1"))
+    check(AppUpdatePolicy.isNewer("1.2.0", "v1.10.0"))
+    check(AppUpdatePolicy.isNewer("1.2", "v1.2.1"))
+    check(!AppUpdatePolicy.isNewer("1.2.0", "v1.2.0"))
+    check(!AppUpdatePolicy.isNewer("1.10.0", "v1.2.0"))
+    check(!AppUpdatePolicy.isNewer("1.2.0", "latest"))
+    val release = JsonParser.parseString("""{"tag_name":"v1.3.0","body":"notes","assets":[
+        {"name":"nodellm-1.3.0.apk.idsig","browser_download_url":"https://github.com/DanielRossi1/NodeLLM/releases/download/v1.3.0/nodellm-1.3.0.apk.idsig"},
+        {"name":"nodellm-1.3.0.apk","browser_download_url":"https://github.com/DanielRossi1/NodeLLM/releases/download/v1.3.0/nodellm-1.3.0.apk"},
+        {"name":"nodellm-1.3.0.apk.sha256","browser_download_url":"https://github.com/DanielRossi1/NodeLLM/releases/download/v1.3.0/nodellm-1.3.0.apk.sha256"}
+      ]}""").asJsonObject
+    val parsed = AppUpdatePolicy.parseLatest(release, "1.2.0")!!
+    check(parsed.version == "1.3.0" && parsed.apkName == "nodellm-1.3.0.apk" && parsed.apkUrl.endsWith(".apk") && parsed.sha256Url?.endsWith(".sha256") == true) { parsed.toString() }
+    check(AppUpdatePolicy.parseLatest(release, "1.3.0") == null) { "same version is not an update" }
+    val hostile = JsonParser.parseString("""{"tag_name":"v9.9.9","assets":[{"name":"nodellm-9.9.9.apk","browser_download_url":"https://evil.example/nodellm-9.9.9.apk"}]}""").asJsonObject
+    check(AppUpdatePolicy.parseLatest(hostile, "1.2.0") == null) { "non-GitHub asset host must be refused" }
+    val http = JsonParser.parseString("""{"tag_name":"v9.9.9","assets":[{"name":"nodellm-9.9.9.apk","browser_download_url":"http://github.com/x/nodellm-9.9.9.apk"}]}""").asJsonObject
+    check(AppUpdatePolicy.parseLatest(http, "1.2.0") == null) { "plain HTTP asset must be refused" }
+    println("App update checks passed: numeric compare, asset selection, HTTPS GitHub hosts only")
+}

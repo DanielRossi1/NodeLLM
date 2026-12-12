@@ -26,6 +26,10 @@ interface NodeControl {
     fun setHarnessPrompt(prompt: String) { throw UnsupportedOperationException("The general harness is editable only on the phone") }
     /** Optional summary compaction of dropped rolling turns; off by default because it costs an extra generation. */
     fun setCompaction(enabled: Boolean) { throw UnsupportedOperationException("Compaction is available only on the phone") }
+    /** Starts a GitHub release check now (master consent action from Settings); results arrive through snapshot(). */
+    fun checkForUpdate() { throw UnsupportedOperationException("App updates are available only on the phone") }
+    /** The master's one consent tap: download, verify and open the system installer for the newest release. */
+    fun startAppUpdate() { throw UnsupportedOperationException("App updates are available only on the phone") }
     fun setPort(port: Int)
     /** Write-only provider credential; blank removes it. */
     fun setSearchKey(secret: String)
