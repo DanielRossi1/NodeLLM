@@ -47,6 +47,15 @@ fun main() {
             check(runCatching { master.remove(saved.id) }.exceptionOrNull() !is SkillRegistryInvalid)
             check(runCatching { master.list() }.isSuccess) { "remove rewrites the master registry clean" }; checks += 5
         }
+        // Byte budgets: max-size private bodies cannot starve the shared registry space of the master.
+        val budgeted = ModelSkills(File(root, "budgeted"))
+        fun big(ownerName: String, index: Int) = ModelSkills.Entry("$ownerName-$index", "d", "x".repeat(16_000), 1, ownerName, ownerName)
+        for (ownerName in listOf("alice", "bobby", "carol")) for (index in 1..4) budgeted.save(big(ownerName, index), emptySet())
+        check(runCatching { budgeted.save(big("alice", 5), emptySet()) }.exceptionOrNull() is IllegalArgumentException) { "per-owner byte budget refuses a fifth max-size skill" }
+        check(runCatching { budgeted.save(big("davey", 1), emptySet()) }.exceptionOrNull() is IllegalArgumentException) { "private total byte budget refuses more max-size skills" }
+        check(runCatching { budgeted.save(ModelSkills.Entry("master-guide", "d", "x".repeat(16_000), 1, "master"), emptySet()) }.isSuccess) { "shared space survives full private budgets" }
+        check(runCatching { budgeted.save(ModelSkills.Entry("alice-1", "d", "small", 2, "alice", "alice"), emptySet()) }.isSuccess) { "replacing with a smaller body still works at the budget" }
+        checks += 4
         // Every generation keeps working with both registries damaged.
         learnedFile.writeBytes("[{".toByteArray()); masterFile.writeBytes("null".toByteArray())
         val owner = Identity("master", "native", Role.MASTER, Scopes.user)

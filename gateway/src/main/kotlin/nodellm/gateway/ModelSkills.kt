@@ -65,12 +65,19 @@ class ModelSkills(private val directory: File?) {
             require(replaced || current.count { it.owner == null } < SHARED_LIMIT) { "The $SHARED_LIMIT shared-skill limit was reached; delete one in Administration first" }
         } else {
             require(current.none { it.name == entry.name && it.owner != entry.owner }) { "A skill named ${entry.name} already exists; choose another name" }
-            require(replaced || current.count { it.owner == entry.owner } < PRIVATE_LIMIT) {
-                "Each user can keep $PRIVATE_LIMIT private skills; ask the master to delete one first" }
-            require(replaced || current.count { it.owner != null } < PRIVATE_TOTAL) {
-                "Clients can keep $PRIVATE_TOTAL private skills in all; ask the master to delete one first" }
+            require(replaced || current.count { it.owner == entry.owner } < PRIVATE_LIMIT) { "Each user can keep $PRIVATE_LIMIT private skills; ask the master to delete one first" }
+            require(replaced || current.count { it.owner != null } < PRIVATE_TOTAL) { "Clients can keep $PRIVATE_TOTAL private skills in all; ask the master to delete one first" }
         }
-        write(current.filterNot(sameSlot) + entry); return replaced
+        // Byte budgets per class too: counts alone would let max-size bodies starve the shared 512 KiB registry.
+        val projected = current.filterNot(sameSlot) + entry
+        fun entryBytes(saved: Entry) = gson.toJson(saved).toByteArray().size
+        if (entry.owner == null) {
+            require(projected.filter { it.owner == null }.sumOf(::entryBytes) <= SHARED_BYTES) { "Shared skill space is full; delete a skill in Administration first" }
+        } else {
+            require(projected.filter { it.owner == entry.owner }.sumOf(::entryBytes) <= PRIVATE_OWNER_BYTES) { "Your private skill space is full; delete one first" }
+            require(projected.filter { it.owner != null }.sumOf(::entryBytes) <= PRIVATE_TOTAL_BYTES) { "Client skill space is full; ask the master to delete one first" }
+        }
+        write(projected); return replaced
     }
     /** Removes only the entry named [name] that belongs to [owner] (null: the shared one). Other owners' entries are never touched. */
     @Synchronized fun remove(name: String, owner: String?): Boolean {
@@ -117,6 +124,8 @@ class ModelSkills(private val directory: File?) {
     companion object {
         const val CREATE = "skills.create"
         const val SHARED_LIMIT = 24; const val PRIVATE_LIMIT = 8; const val PRIVATE_TOTAL = 64
+        /** Per-class byte budgets: together with JSON overhead they stay below the 512 KiB registry cap, so no class can starve the others. */
+        const val SHARED_BYTES = 256 * 1024; const val PRIVATE_TOTAL_BYTES = 192 * 1024; const val PRIVATE_OWNER_BYTES = 64 * 1024
         private const val TOTAL_LIMIT = SHARED_LIMIT + PRIVATE_TOTAL; private const val REGISTRY = "model skills registry"
         private const val LEGACY_WRITER = "master"
         private val KEYS = setOf("name", "description", "body", "createdAt")
