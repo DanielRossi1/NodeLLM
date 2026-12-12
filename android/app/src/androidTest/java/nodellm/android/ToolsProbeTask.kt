@@ -73,7 +73,7 @@ object ToolsProbeTask {
         return report
     }
 
-    /** Forces rolling overflow at a small temporary context (ChatTask restores the preset) with compaction on, then restores the setting. */
+    /** Forces rolling overflow at a temporary 8192 context (ChatTask restores the preset) with compaction on, then restores the setting. */
     fun compaction(instrumentation: Instrumentation, arguments: Bundle): Map<String, Any?> {
         val node = (instrumentation.targetContext.applicationContext as NodeApplication).node
         val gson = Gson()
@@ -82,13 +82,13 @@ object ToolsProbeTask {
         val original = snapshot["compactionEnabled"]?.asBoolean ?: false
         try {
             check(dispatch("PUT", "/api/admin/compaction", mapOf("enabled" to true)).status == 200 && node.backend.compactionEnabled)
-            val filler = "The code word is ALPHA-7319. "
+            val filler = "The meeting notes cover scheduling, budgets and staffing. "
             val turns = listOf(
-                filler.repeat(45) + "Remember the code word.",
-                filler.repeat(45) + "What code word did I give you earlier?",
-                filler.repeat(45) + "Say the code word again."
+                "My favourite number is 7319 and the code word is ALPHA-7319. " + filler.repeat(120) + "Remember my favourite number and code word.",
+                filler.repeat(120) + "Continue.",
+                filler.repeat(120) + "What is my favourite number and code word from earlier?"
             ).joinToString("||")
-            val bundle = Bundle().apply { putString("turns", turns); putString("context", "4096"); putString("tokens", "512") }
+            val bundle = Bundle().apply { putString("turns", turns); putString("context", "8192"); putString("tokens", "512") }
             val report = ChatTask.run(instrumentation, bundle)
             @Suppress("UNCHECKED_CAST") val done = report["turns"] as List<Map<String, Any?>>
             val dropped = done.any { turn ->
@@ -96,6 +96,8 @@ object ToolsProbeTask {
                 ((window["removedMessages"] as? Number)?.toDouble() ?: 0.0) > 0 || ((window["transportRemovedMessages"] as? Number)?.toDouble() ?: 0.0) > 0
             }
             return mapOf("turnStates" to done.map { it["state"] }, "droppedSomewhere" to dropped,
+                "turnErrors" to done.map { it["error"]?.toString()?.take(300) },
+                "contextWindows" to done.map { it["contextWindow"]?.toString() },
                 "outputs" to done.map { it["output"]?.toString()?.take(200) })
         } finally { dispatch("PUT", "/api/admin/compaction", mapOf("enabled" to original)) }
     }
