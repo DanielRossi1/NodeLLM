@@ -34,6 +34,7 @@ class AppUpdateManager(private val node: NodeRuntime) {
     fun checkAsync() { put("checking"); worker.execute { runCatching { checkNow() }.onFailure { put("failed", error = it.message?.take(200)) } } }
     /** The master's consent action: check if needed, download and verify, then open the system installer. */
     fun startAsync() {
+        if (state() in setOf("checking", "downloading", "installing")) return
         put("checking")
         worker.execute {
             runCatching {

@@ -26,6 +26,8 @@ fun main() {
         val init = rpc("initialize", params = """{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"checker","version":"1"}}""")
         check(init.getAsJsonObject("result").get("serverInfo").asJsonObject.get("name").asString == "NodeLLM")
         check(init.getAsJsonObject("result").get("protocolVersion").asString == "2025-06-18")
+        val oldProtocol = rpc("initialize", params = """{"protocolVersion":"1999-01-01"}""")
+        check(oldProtocol.getAsJsonObject("result").get("protocolVersion").asString == "2025-06-18") { "unsupported protocol must not be echoed" }
         val notification = routes.handle(master, "POST", "/mcp", "application/json", """{"jsonrpc":"2.0","method":"notifications/initialized"}""".toByteArray())!!
         check(notification.status == 202 && notification.body.isEmpty()) { "notification must be accepted without a body" }
         check(rpc("ping").getAsJsonObject("result").entrySet().isEmpty())

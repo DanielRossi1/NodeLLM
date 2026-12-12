@@ -68,11 +68,13 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
 
 /** Optional compaction: one short locked generation over the dropped turns only; any failure falls back to plain dropping. */
 private fun NativeBackend.summarizeDropped(model: String, dropped: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean): String? {
-    val transcript = dropped.joinToString("\n") { "${it.role}: ${it.content}" }.take(12_000)
+    val joined = dropped.joinToString("\n") { "${it.role}: ${it.content}" }
+    val transcript = if (joined.length <= 12_000) joined else joined.take(8_000) + "\n…\n" + joined.takeLast(4_000)
     if (transcript.isBlank() || cancelled()) return null
     val summaryParameters = parameters.copy(maximumTokens = 320, temperature = 0.0, thinkingEffort = "low", personalInstructions = "",
         tools = emptyList(), skillContext = "", rollingContext = false, clientInstructions = "", latestUserReply = "", turnNotes = "",
-        visualOutputFormat = VisualOutputFormat.NONE, structuredGrammar = "", structuredGrammarKind = null, callsBlocked = false)
+        visualOutputFormat = VisualOutputFormat.NONE, structuredGrammar = "", structuredGrammarKind = null, callsBlocked = false,
+        reasoningReserve = 0, reasoningStage = ReasoningStage.FIRST)
     val out = StringBuilder()
     val summaryDeadline = System.nanoTime() + SUMMARY_TIMEOUT_NANOS
     val boundedCancelled = { cancelled() || System.nanoTime() > summaryDeadline }

@@ -50,7 +50,7 @@ class McpServerRoutes(private val broker: ToolBroker?) {
     }
 
     private fun initialize(params: JsonObject): JsonObject {
-        val requested = params.get("protocolVersion")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.length <= 32 }
+        val requested = params.get("protocolVersion")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it in SUPPORTED_PROTOCOLS }
         return JsonObject().apply { addProperty("protocolVersion", requested ?: PROTOCOL); add("capabilities", JsonObject().apply { add("tools", JsonObject().apply { addProperty("listChanged", false) }) }); add("serverInfo", JsonObject().apply { addProperty("name", "NodeLLM"); addProperty("version", "0.1") }) }
     }
 
@@ -143,5 +143,5 @@ class McpServerRoutes(private val broker: ToolBroker?) {
     private fun rpc(id: JsonElement?, code: Int, message: String): Reply = Reply.json(if (code == -32700) 400 else 200, JsonObject().apply { addProperty("jsonrpc", "2.0"); add("id", id?.deepCopy() ?: com.google.gson.JsonNull.INSTANCE); add("error", JsonObject().apply { addProperty("code", code); addProperty("message", message.take(512)) }) })
 
     private class RpcFailure(val code: Int, message: String) : RuntimeException(message)
-    companion object { const val PATH = "/mcp"; const val PROTOCOL = "2025-06-18"; private const val TIMEOUT_MILLIS = 30_000 }
+    companion object { const val PATH = "/mcp"; const val PROTOCOL = "2025-06-18"; private val SUPPORTED_PROTOCOLS = setOf(PROTOCOL, "2025-03-26", "2024-11-05"); private const val TIMEOUT_MILLIS = 30_000 }
 }
