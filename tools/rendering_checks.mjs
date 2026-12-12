@@ -19,7 +19,7 @@ const root=new Node('div');
 const originalItalian='Ciao, è una prova: non tradurre il contenuto salvato. 🚀';
 update(root,{type:'user',text:originalItalian});assert.equal(root.textContent,originalItalian);
 
-render(root,'# Title\n**forte** e `inline`\n- primo\n- secondo\n```js\nprint("<script>alert(1)</script>")\n```\n[Link](https://example.com)\n[No](javascript:alert(1))\n[Local](http://192.168.1.1/admin)\n[Loop](http://[::1]/x)\n<img src=x onerror=alert(1)>');
+render(root,'# Title\n**forte** e `inline`\n- primo\n- secondo\n```js\nprint("<script>alert(1)</script>")\n```\n[Link](https://example.com)\n[No](javascript:alert(1))\n[Local](http://192.168.1.1/admin)\n[Loop](http://[::1]/x)\n[Cgnat](http://100.64.0.1/x)\n[Doc](http://192.0.2.1/x)\n[Mapped](http://[::ffff:127.0.0.1]/x)\n<img src=x onerror=alert(1)>');
 assert.ok(root.all().some(node=>node.tag==='h2'));
 assert.equal(root.all().filter(node=>node.tag==='li').length,2);
 assert.equal(root.all().filter(node=>node.tag==='a').length,1);
