@@ -88,7 +88,9 @@ object ToolsProbeTask {
             ) + List(10) { filler.repeat(300) + "Continue." } + listOf(
                 filler.repeat(300) + "What is my favourite number and code word from earlier?"
             )).joinToString("||")
-            val bundle = Bundle().apply { putString("turns", turns); putString("tokens", "512") }
+            val presetId = node.modelStorage.activeId() ?: error("No active model")
+            node.modelStorage.savePreset(presetId, node.modelStorage.preset(presetId).copy(automatic = true))
+            val bundle = Bundle().apply { putString("turns", turns); putString("tokens", "512"); putString("reload", "true") }
             val report = ChatTask.run(instrumentation, bundle)
             @Suppress("UNCHECKED_CAST") val done = report["turns"] as List<Map<String, Any?>>
             val dropped = done.any { turn ->
