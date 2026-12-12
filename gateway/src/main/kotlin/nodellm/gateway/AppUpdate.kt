@@ -38,7 +38,7 @@ object AppUpdatePolicy {
             val name = entry.text("name"); val url = entry.text("browser_download_url")
             if (!validUrl(url)) continue
             if (name == "nodellm-$version.apk") { apkName = name; apkUrl = url }
-            else if (apkName.isEmpty() && name.endsWith(".apk") && !name.contains("unsigned")) { apkName = name; apkUrl = url }
+            else if (apkName.isEmpty() && name.endsWith(".apk") && !name.contains("unsigned") && name.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) && !name.contains("..")) { apkName = name; apkUrl = url }
             if (name.endsWith(".sha256")) shaUrl = url
         }
         if (apkUrl.isBlank()) return null
