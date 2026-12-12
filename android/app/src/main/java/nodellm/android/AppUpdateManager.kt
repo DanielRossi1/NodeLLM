@@ -26,6 +26,13 @@ class AppUpdateManager(private val node: NodeRuntime) {
         prefs.edit().putString(KEY_STATE, state).putString(KEY_VERSION, version).putInt(KEY_PROGRESS, progress).putString(KEY_ERROR, error).commit()
     }
     fun maybeCheckAtStartup() {
+        // A process death can strand a transient state in prefs; settle it from what is actually on disk and installed.
+        val known = availableVersion()
+        when {
+            known != null && !AppUpdatePolicy.isNewer(currentVersion(), known) -> put("idle", version = null, progress = 0)
+            state() in setOf("checking", "downloading", "installing") ->
+                put(if (downloadedFile() != null) "downloaded" else if (known != null) "available" else "idle")
+        }
         if (System.currentTimeMillis() - prefs.getLong(KEY_CHECKED, 0L) > DAY_MILLIS) checkAsync()
     }
     fun checkAsync() { put("checking"); worker.execute { runCatching { checkNow() }.onFailure { put("failed", error = it.message?.take(200)) } } }
