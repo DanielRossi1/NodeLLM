@@ -10,6 +10,7 @@ import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import nodellm.gateway.ExportFiles
+import nodellm.gateway.JsonDepth
 import nodellm.gateway.RequestBodyLimits
 import nodellm.gateway.awaitUpdate
 import nodellm.gateway.Reply
@@ -70,7 +71,7 @@ class NativeChannel(private val node: NodeRuntime, private var web: WebView,
 
     private fun receive(current: Int, data: String?) {
         if (closed || !epoch.isCurrent(current)) return
-        val message = runCatching { JsonParser.parseString(data ?: "").asJsonObject }.getOrNull() ?: return
+        val message = runCatching { JsonDepth.enforce((data ?: "").toByteArray(Charsets.UTF_8)); JsonParser.parseString(data ?: "").asJsonObject }.getOrNull() ?: return
         val id = runCatching { message.get("id").asLong }.getOrNull() ?: return
         when (runCatching { message.get("kind").asString }.getOrNull()) {
             "history-export" -> runCatching { message.get("transfer").asString }.getOrNull()?.let { transfer ->
@@ -93,9 +94,10 @@ class NativeChannel(private val node: NodeRuntime, private var web: WebView,
         val reply = try {
             val method = message.get("method").asString; val path = message.get("path").asString
             val body = message.get("body")?.takeIf { !it.isJsonNull }?.asString ?: ""
-            // Same per-route limit as the HTTP adapters; characters never exceed the UTF-8 bytes, so this check is safe.
-            if (body.length > RequestBodyLimits.maximumBytes(method, path, "application/json")) Reply.error(413, "BODY_TOO_LARGE", "Request is too large.")
-            else node.gateway.nativeDispatch(node.master, method, path, "application/json", body.toByteArray())
+            // Same per-route byte limit as the HTTP adapters, measured on the UTF-8 bytes actually dispatched.
+            val bodyBytes = body.toByteArray()
+            if (bodyBytes.size > RequestBodyLimits.maximumBytes(method, path, "application/json")) Reply.error(413, "BODY_TOO_LARGE", "Request is too large.")
+            else node.gateway.nativeDispatch(node.master, method, path, "application/json", bodyBytes)
         } catch (_: Exception) { Reply.error(400, "INVALID_NATIVE_REQUEST", "Invalid app request.") }
         catch (error: Throwable) {
             // Every request gets an answer: an Error inside the node must not leave the page waiting for its timeout.
