@@ -68,9 +68,19 @@ private val STREAM_BLOCK = Regex("^blk\\.(\\d+)\\.")
 class StreamAccumulator {
     private var fixed = 0L; private var nonExpert = 0L; private var raw = 0L; private var unknown = false; private var tensors = 0
     private val blockTotals = HashMap<Int, Long>(); private var mixture = false
+    /** Single-file diffusion structure (UNet + text encoder + VAE by tensor name), seen while aggregating. */
+    var diffusionModel = false; private set
+    var condStage = false; private set
+    var firstStage = false; private set
+    var clipG = false; private set
 
     fun add(tensor: TensorSpan) {
         tensors++
+        when {
+            tensor.name.startsWith("model.diffusion_model.") -> diffusionModel = true
+            tensor.name.startsWith("cond_stage_model.") -> { condStage = true; if (tensor.name.contains("clip_g") || tensor.name.startsWith("cond_stage_model.1.")) clipG = true }
+            tensor.name.startsWith("first_stage_model.") -> firstStage = true
+        }
         if (unknown) return
         val bytes = tensor.bytes ?: run { unknown = true; return }
         try {

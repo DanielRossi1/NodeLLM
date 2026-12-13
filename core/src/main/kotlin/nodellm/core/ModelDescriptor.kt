@@ -21,10 +21,14 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
                            val projectionDim: Long? = null, val projectorType: String? = null,
                            /** Largest attention head count and tokenizer size: the inputs of the compute-buffer estimate ([ComputeBuffer]). */
                            val attentionHeads: Long? = null, val vocabularySize: Long? = null,
+    /** Image-generation family ("sd1"/"sdxl") from GGUF tensor names; null for text models. */
+    val imageFamily: String? = null,
                            /** Micro-batch the master chose in the preset for this load (null: automatic); never stored, set by [forPreset]. */
                            @Transient val microBatchOverride: Int? = null) {
     /** A vision projector (mmproj) is read from the header's architecture, never from the file name. */
     val isProjector: Boolean get() = architecture == "clip"
+    /** Single-file diffusion checkpoint (UNet + text encoder + VAE), loaded by the image engine instead of llama.cpp. */
+    val isImageModel: Boolean get() = imageFamily != null
     /** Why this GGUF cannot run as a chat model by itself, read from its header (never its file name), or null. */
     val notLoadable: String? get() = if (isProjector) "This file is a vision projector (mmproj), not a language model. " +
         "Associate it with a compatible model in the library to give that model image input." else null
@@ -73,6 +77,8 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
             }
             val fileType = (data["general.file_type"] as? Number)?.toInt()
             val shape = KvShapeReader.read(data, architecture)
+            val stream = data["tensorStream"] as? StreamAccumulator
+            val imageFamily = if (stream?.diffusionModel == true && stream.condStage && stream.firstStage) (if (stream.clipG) "sdxl" else "sd1") else null
             return ModelDescriptor(architecture, (data["general.name"] as? String)?.take(200), quantizations[fileType] ?: "GGUF type ${fileType ?: "not declared"}",
                 inputs, number("context_length"), bytes, tokenizer = data["tokenizer.ggml.model"] as? String,
                 layers = shape?.layers ?: number("block_count"), keyDimensions = shape?.full?.keyDimensions,
@@ -84,7 +90,7 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
                 projectorType = (data["clip.projector_type"] as? String)?.take(64),
                 attentionHeads = ((data["$architecture.attention.head_count"] as? List<*>)?.mapNotNull { (it as? Number)?.toLong() }?.maxOrNull()
                     ?: number("attention.head_count"))?.takeIf { it > 0 },
-                vocabularySize = (data["vocabularySize"] as? Long)?.takeIf { it > 0 })
+                vocabularySize = (data["vocabularySize"] as? Long)?.takeIf { it > 0 }, imageFamily = imageFamily)
         }
     }
 }
