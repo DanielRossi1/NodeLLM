@@ -71,7 +71,7 @@ internal object WorkspaceMessage {
     }
 
     private fun validateAttachments(message: JsonObject, type: String) {
-        FieldRules.check(type == "user", "attachments", "only user messages carry attachments")
+        FieldRules.check(type in setOf("user", "assistant"), "attachments", "only user or assistant messages carry attachments")
         val files = FieldRules.rows(message, "attachments", 8)
         FieldRules.check(files.size in 1..8, "attachments", "must have 1 to 8 files")
         val ids = files.map { file ->

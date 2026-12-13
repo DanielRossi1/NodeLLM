@@ -55,5 +55,10 @@ fun main() {
     WorkspaceMessage.validate(message)
     for (bad in listOf("video", "")) check(runCatching { WorkspaceMessage.validate(message.deepCopy().also { it.getAsJsonArray("attachments")[0].asJsonObject.addProperty("kind", bad) }) }.isFailure) { "kind $bad" }
     check(runCatching { WorkspaceMessage.validate(message.deepCopy().also { it.getAsJsonArray("attachments")[0].asJsonObject.addProperty("extra", 1) }) }.isFailure)
+
+    // A generated image is carried by the assistant row; error and tool rows must still refuse attachments (phone E2E, 13 Dec: the save was rejected and the exchange lost).
+    val generated = JsonObject().apply { addProperty("type", "assistant"); addProperty("text", ""); addProperty("complete", true); add("attachments", JsonArray().apply { add(attached(meta.id)) }) }
+    WorkspaceMessage.validate(generated)
+    for (badType in listOf("error", "tool")) check(runCatching { WorkspaceMessage.validate(generated.deepCopy().also { it.addProperty("type", badType) }) }.isFailure) { "attachments on $badType" }
     println("Image history checks passed: preview isolation, rebuilt turns keep images, journal ids, schema, text-model fallback")
 }

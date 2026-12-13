@@ -16,13 +16,13 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
               private val nodeInfo: () -> Map<String, Any> = { emptyMap() },
               private val limiter: RequestRateLimiter = RequestRateLimiter(),
               private val polls: RequestRateLimiter = RequestRateLimiter(RequestLimits.POLL_PER_KEY_PER_MINUTE),
-              private val attachmentTransfers: RequestRateLimiter = RequestRateLimiter(RequestLimits.ATTACHMENT_PER_KEY_PER_MINUTE, RequestLimits.ATTACHMENT_BURST)) {
+              private val attachmentTransfers: RequestRateLimiter = RequestRateLimiter(RequestLimits.ATTACHMENT_PER_KEY_PER_MINUTE, RequestLimits.ATTACHMENT_BURST), private val images: ImageEngine? = null) {
     private val personal = WorkspaceRoutes(workspace, skillContext, { engine.models.firstOrNull()?.defaultGeneration }, conversations?.let(::ConversationRunCleanup) ?: RunOwnerCleanup.NONE) { identity -> if (identity.role == Role.MASTER) masterOutputLimit() else keys.requestMaximum(identity) ?: 512 }
     private val admissions = AdmissionRoutes()
     private val completions = ChatCompletions(engine, completionTimeoutMillis, personalize = { identity, request -> personal.personalize(identity, request, skills?.selection(identity, null, true)) })
     private val tokens = TokenRoutes(engine, { identity, request -> personal.personalize(identity, request, skills?.selection(identity, null, true)) })
     private val promptRoutes = PromptRoutes(prompts); private val toolRoutes = ToolRoutes(tools); private val knowledgeRoutes = KnowledgeRoutes(knowledge)
-    private val attachmentRoutes = AttachmentRoutes(attachments); private val conversationRoutes by lazy { ConversationRoutes(conversations, personal, knowledge, ::expand, skills, attachments?.images) }
+    private val attachmentRoutes = AttachmentRoutes(attachments); private val conversationRoutes by lazy { ConversationRoutes(conversations, personal, knowledge, ::expand, skills, attachments?.images) }; private val imageRoutes = ImageRoutes(images, images?.attachments)
     companion object {
         private val OBSERVED_PATH = Regex("/api/(?:jobs|conversations/runs)/([0-9a-f-]{36})")
         /** `Authorization: Bearer …`, or the `x-api-key` header sent by Messages API SDKs; Authorization wins. */
@@ -76,7 +76,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         personal.handle(identity, method, path, contentType, body)?.let { return it }
         toolRoutes.handle(identity, native, method, path, contentType, body)?.let { return it }
         tokens.handle(identity, method, path, contentType, body)?.let { return it }
-        attachmentRoutes.handle(identity, method, path, contentType, body)?.let { return it }
+        attachmentRoutes.handle(identity, method, path, contentType, body)?.let { return it }; imageRoutes.handle(identity, method, path, contentType, body)?.let { return it }
         knowledgeRoutes.handle(identity, method, path, body)?.let { return it }
         conversationRoutes.handle(identity, method, path, contentType, body)?.let { return it }
         return when {
@@ -88,7 +88,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
             path == "/api/capabilities" && method == "GET" -> Reply.json(200,
                 mapOf("runtimeReady" to engine.models.isNotEmpty(), "models" to engine.models,
                     "imageInput" to (attachments?.imageInputReason() == null && attachments != null), "videoInput" to false,
-                    "imageInputReason" to if (native) attachments?.imageInputReason() else null,"documentInput" to (attachments!=null),
+                    "imageInputReason" to if (native) attachments?.imageInputReason() else null,"documentInput" to (attachments!=null), "imageModel" to images?.loaded?.let { mapOf("id" to it.id, "name" to it.name, "family" to it.family) },
                     "tools" to (tools?.definitions(identity)?.filter { it["available"] == true }?.map { it["id"] } ?: emptyList<String>())))
             path == "/api/status" -> if (native && method == "GET") Reply.json(200, nodeInfo())
                 else Reply.error(403, "NATIVE_MASTER_REQUIRED", "Server status is restricted to the app on the phone.")
@@ -109,9 +109,9 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
 
     private fun job(method: String, path: String, identity: Identity): Reply {
         val id = path.removePrefix("/api/jobs/")
-        if (method == "DELETE") return if (engine.cancel(identity, id)) Reply.json(200, mapOf("cancelled" to true)) else missing()
+        if (method == "DELETE") return if (engine.cancel(identity, id) || images?.cancel(identity, id) == true) Reply.json(200, mapOf("cancelled" to true)) else missing()
         if (method != "GET") return missing()
-        return engine.result(identity, id)?.let { Reply.json(200, it) } ?: missing()
+        return engine.result(identity, id)?.let { Reply.json(200, it) } ?: images?.result(identity, id)?.let { Reply.json(200, it) } ?: missing()
     }
     private fun missing() = Reply.error(404, "NOT_FOUND", "Job unavailable.")
 

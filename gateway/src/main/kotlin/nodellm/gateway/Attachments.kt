@@ -49,6 +49,22 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
             "width" to meta.width, "height" to meta.height)
     }
 
+    fun registerGenerated(user: String, png: ByteArray): String { // generated PNGs enter the same store/quota/preview path as uploads
+        val (width, height) = pngDimensions(png)
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(png).joinToString("") { "%02x".format(it.toInt() and 255) }
+        var meta = store.create(user, "generated.png", png.size.toLong(), sha); var offset = 0
+        while (offset < png.size) { val end = minOf(offset + store.limits.chunkBytes, png.size); meta = store.append(user, meta.id, offset.toLong(), png.copyOfRange(offset, end)); offset = end }
+        store.update(user, meta.id) { it.copy(state = "PREPARING", kind = "image", mime = "image/png", width = width, height = height) }
+        store.preparedImagePartial(user, meta.id).writeBytes(png); store.commitImage(user, meta.id)
+        store.update(user, meta.id) { it.copy(state = "READY", usable = true) }; return meta.id
+    }
+
+    private fun pngDimensions(png: ByteArray): Pair<Int, Int> {
+        require(png.size >= 24 && png[0] == 0x89.toByte() && png[1] == 0x50.toByte() && png[2] == 0x4E.toByte() && png[3] == 0x47.toByte()) { "Generated output is not a PNG." }
+        fun be32(at: Int) = ((png[at].toInt() and 0xFF) shl 24) or ((png[at + 1].toInt() and 0xFF) shl 16) or ((png[at + 2].toInt() and 0xFF) shl 8) or (png[at + 3].toInt() and 0xFF)
+        return be32(16).takeIf { it in 1..4096 }?.let { w -> be32(20).takeIf { it in 1..4096 }?.let { h -> w to h } } ?: throw IllegalArgumentException("Generated image has invalid dimensions.")
+    }
+
     fun complete(user: String, id: String): AttachmentMeta {
         val meta = store.get(user, id) ?: throw NoSuchElementException("Attachment not found.")
         check(meta.state == "UPLOADING") { "Upload already finished." }

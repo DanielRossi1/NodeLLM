@@ -48,6 +48,9 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
         path == "/api/admin/inference-device" && method == "PUT" -> {
             control.setInferenceDevice(JsonFields(body, setOf("device")).string("device", 8).also { require(it == "cpu" || it == "gpu") }); saved()
         }
+        path == "/api/admin/diffusion-device" && method == "PUT" -> {
+            control.setDiffusionDevice(JsonFields(body, setOf("device")).string("device", 8).also { require(it == "cpu" || it == "gpu") }); saved()
+        }
         path == "/api/admin/inference-device/selftest" && method == "POST" -> { JsonFields(body, emptySet()); control.runGpuSelfTest(); Reply.json(202, mapOf("started" to true)) }
         path == "/api/admin/system-prompt" && method == "PUT" -> {
             control.setSystemPrompt(JsonFields(body, setOf("systemPrompt")).string("systemPrompt", 8000)); saved()

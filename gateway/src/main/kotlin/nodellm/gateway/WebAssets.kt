@@ -42,7 +42,7 @@ object WebAssets {
         "/chat-attachments.js" to "chat-attachments.js", "/attachment-view.js" to "attachment-view.js", "/attachment-image.js" to "attachment-image.js", "/image-capability.js" to "image-capability.js",
         "/theme.js" to "theme.js", "/theme-sync.js" to "theme-sync.js", "/theme-picker.js" to "theme-picker.js", "/themes.css" to "themes.css", "/theme-picker.css" to "theme-picker.css", "/workspace.css" to "workspace.css",
         "/workspace-pages.js" to "workspace-pages.js", "/fonts/bricolage-OFL.txt" to "fonts/bricolage-OFL.txt",
-        "/remembered-access.js" to "remembered-access.js", "/app.js" to "app.js", "/api.js" to "api.js",
+        "/remembered-access.js" to "remembered-access.js", "/app.js" to "app.js", "/api.js" to "api.js", "/image-generation.js" to "image-generation.js", "/image-chat.js" to "image-chat.js",
         "/native-bootstrap.js" to "native-bootstrap.js",
         "/work-ui.js" to "work-ui.js", "/work-context.js" to "work-context.js", "/work.css" to "work.css",
         "/file-viewer.js" to "file-viewer.js", "/message-chart.js" to "message-chart.js", "/message-diagram.js" to "message-diagram.js", "/message-export.js" to "message-export.js", "/chart.css" to "chart.css", "/work-run.js" to "work-run.js", "/work-files.js" to "work-files.js", "/deleted-files.js" to "deleted-files.js",
