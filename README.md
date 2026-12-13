@@ -30,6 +30,10 @@ Captured on a Samsung SM-A528B (CPU inference, Qwen3.5-2B Q4_K_M).
 - OpenAI-style `/v1/chat/completions` (JSON and SSE with usage), `/v1/responses`, and the Messages-style `/v1/messages`.
 - Text attachments (TXT, DOCX, ODT, PDF text extraction) for chat turns.
 - Image input for vision models with a verified projector: attach a picture or take a photo in chat.
+- Image generation with a single-file SD 1.x/SDXL GGUF diffusion model loaded on the phone: the chat becomes
+  a prompt form (size, steps, CFG, sampler, seed), generated pictures are kept in the chat history with
+  Save/Share, and the same generation is exposed at OpenAI-style `POST /v1/images/generations`.
+  CPU by default; OpenCL is used only after an on-device same-seed check passes.
 - Sandboxed code tools for JavaScript (QuickJS), Python (MicroPython), Lua and SQL (SQLite),
   with fixed time, memory and output limits and no file, network or process access.
 - Text skills you can browse and edit in the app. Each chat selects which skills the model can use,
@@ -95,7 +99,7 @@ optional. `bash tools/run-host.sh` starts a development server on loopback witho
 
 - MCP: HTTP tools/resources/prompts only, as client and as a built-in stateless server over the same policy broker. No stdio, OAuth, sampling, elicitation or persistent SSE sessions.
 - Knowledge base / RAG: no embeddings or semantic retrieval; attachments use lexical extraction and BM25 with light stemming only.
-- Video input and media generation (images, video, audio): not implemented. Deep research and image search are implemented.
+- Video input and video/audio generation: not implemented. Image generation covers single-file SD 1.x/SDXL GGUF models only. Deep research and image search are implemented.
 - Video input.
 - GPU or NPU acceleration. Inference runs on the CPU.
 - Sandbox languages beyond JavaScript, Python, Lua and SQL.
