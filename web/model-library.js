@@ -9,13 +9,17 @@ export const element = (tag,text,className) => { const node=document.createEleme
 const inputs={text:'Text',images:'Images',audio:'Audio',video:'Video'};
 // Per list: the latest library and, per model, the preset editor and expandable sections that survive a re-render.
 const lists=new WeakMap();
-export function render(root,library,{action,send,working,client,active}) {
+export function render(root,library,{action,send,working,client,active,kindFilter='all'}) {
   const previous=lists.get(root)?.rows||new Map(),state={library,rows:new Map()};lists.set(root,state);
   const focused=root.contains?.(document.activeElement)?document.activeElement:null,caret=focused&&[focused.selectionStart,focused.selectionEnd];
   root.replaceChildren();
   if(!library.models.length)root.append(element('p','No models in the library.','muted'));
   const models=[...library.models].sort((a,b)=>Number(b.id===library.active)-Number(a.id===library.active));
+  let shown=0;
   for(const model of models) {
+    const imageModel=!!model.descriptor.imageFamily;
+    if((kindFilter==='image'&&!imageModel)||(kindFilter==='text'&&imageModel))continue;
+    shown++;
     if(model.descriptor.architecture==='clip'){root.append(vision.projectorRow(model,library,{action,send,working}));continue;}
     const loaded=model.id===library.active,isImage=!!model.descriptor.imageFamily,card=element('section',null,'model-library-row');card.dataset.libraryModel=model.id;
     const details=element('details',null,'model-library-details'),summary=element('summary');
@@ -51,6 +55,7 @@ export function render(root,library,{action,send,working,client,active}) {
   }
   // Moving a kept editor detaches the field being typed in: give back focus and caret (number inputs have no caret).
   if(focused?.isConnected&&root.contains(focused)&&focused!==document.activeElement){focused.focus({preventScroll:true});try{if(caret[0]!=null)focused.setSelectionRange(caret[0],caret[1]);}catch{}}
+  if(!shown&&library.models.length)root.append(element('p',kindFilter==='image'?'No image-generation models in the library.':'No text models in the library.','muted'));
   // Weights left by an interrupted import or never registered: shown to the master with an explicit, confirmed cleanup.
   const orphans=library.orphans?.files||[];
   if(orphans.length){const row=element('section',null,'model-library-row model-orphans');

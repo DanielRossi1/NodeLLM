@@ -72,6 +72,13 @@ const cleanButton=descendants(orphanRow).find(node=>node.textContent==='Delete i
 let cleaning=cleanButton.onclick();answerDialog(false);await cleaning;assert.equal(sent.length,0,'no request without confirmation');
 cleaning=cleanButton.onclick();answerDialog(true);await cleaning;assert.deepEqual(sent[0],['/api/admin/models/orphans/delete',{names:['model-x.gguf.new']}]);
 render(orphanList,library,options);assert(!orphanList.children.some(row=>row.className==='model-library-row model-orphans'),'no row without orphans');
+// Kind filter: image-generation models (descriptor.imageFamily) separate from classic text models.
+const draw={...a,id:'draw',displayName:'Draw',descriptor:{...descriptor,imageFamily:'sd1'}},kindList=new Element('div'),kindIds=()=>kindList.children.filter(row=>row.dataset.libraryModel).map(row=>row.dataset.libraryModel);
+render(kindList,{active:null,models:[a,draw]},{...options,kindFilter:'image'});assert.deepEqual(kindIds(),['draw'],'Image filter keeps only image-generation models');
+render(kindList,{active:null,models:[a,draw]},{...options,kindFilter:'text'});assert.deepEqual(kindIds(),['other'],'Text filter keeps only classic text models');
+render(kindList,{active:null,models:[a,draw]},options);assert.deepEqual(kindIds(),['other','draw'],'No filter keeps every model');
+render(kindList,{active:null,models:[a]},{...options,kindFilter:'image'});assert(kindList.children.some(node=>/No image-generation models/.test(node.textContent||'')),'An empty image filter says so');
+render(kindList,{active:null,models:[draw]},{...options,kindFilter:'text'});assert(kindList.children.some(node=>/No text models/.test(node.textContent||'')),'An empty text filter says so');
 console.log('Model library checks passed: summary/load separation, active first, literal names, lazy preset, confirmed deletion, busy and empty states, edits and focus kept across re-render, orphan cleanup');
 // Context slider beside Load: its choice is sent with Load, an impossible window disables Load, and a loaded row shows measured numbers.
 {

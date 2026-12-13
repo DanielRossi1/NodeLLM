@@ -15,7 +15,7 @@ const inputs = {text:'Text',images:'Images',audio:'Audio',video:'Video'};
 const toolSources = {VERIFIED_TEMPLATE:'verified template hash',TEMPLATE_HEURISTIC:'heuristic from template markers',NODE_GENERIC:'node generic format'};
 const toolSourceLabel = source => toolSources[source] || 'source not reported';
 export function bind() {
-  let active = true, timer, library, searchVersion = 0, libraryStamp = '', capabilityStamp = '', working = false;
+  let active = true, timer, library, searchVersion = 0, libraryStamp = '', capabilityStamp = '', working = false, kindFilter = 'all';
   const client = api.sessionClient(), master = native.available();
   const field = id => document.querySelector(`#${id}`);
   const status = message => { if (active) field('model-search-status').textContent = message; };
@@ -54,7 +54,9 @@ export function bind() {
     list.append(details);
   }
   function localModels() {
-    libraryUI.render(field('local-models'),library,{action,send,working,client,active:()=>active});
+    libraryUI.render(field('local-models'),library,{action,send,working,client,active:()=>active,kindFilter});
+    const count = kind => library.models.filter(model => model.descriptor.architecture !== 'clip' && (kind === 'all' || (kind === 'image') === !!model.descriptor.imageFamily)).length;
+    document.querySelectorAll('[data-kind-filter]').forEach(button => { const kind = button.dataset.kindFilter; button.textContent = kind === 'all' ? `All (${count('all')})` : kind === 'text' ? `Text (${count('text')})` : `Image generation (${count('image')})`; });
   }
   // Results restored from the session are shown without another catalog request and without moving the page.
   function repositories(list) {
@@ -104,6 +106,7 @@ export function bind() {
     } catch (error) { if (active) field('catalog-state').textContent = error.message; }
     if (active) timer = setTimeout(refresh,2000);
   }
+  document.querySelectorAll('[data-kind-filter]').forEach(button => { button.onclick = () => { kindFilter = button.dataset.kindFilter; document.querySelectorAll('[data-kind-filter]').forEach(other => other.setAttribute('aria-pressed', String(other === button))); if (library) localModels(); }; });
   const changed = () => refresh(); window.addEventListener('nodellm:updated',changed); refresh();
   return () => { active = false; searchVersion++; clearTimeout(timer); window.removeEventListener('nodellm:updated',changed); };
 }
