@@ -3,9 +3,10 @@ import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
 const WEB = new URL('../web/', import.meta.url).pathname, calls = [];
-const el = (tag = 'div') => ({tag, children: [], attrs: {}, hidden: false, disabled: false, className: '', textContent: '', files: [], value: '', src: '', alt: '',
+const el = (tag = 'div') => ({tag, children: [], attrs: {}, hidden: false, disabled: false, className: '', textContent: '', files: [], value: '', src: '', alt: '', open: false,
   classList: {add() {}}, setAttribute(k, v) { this.attrs[k] = v; }, append(...items) { this.children.push(...items); }, replaceChildren() { this.children = []; },
-  remove() { this.removed = true; }, click() { this.clicked = true; }});
+  remove() { this.removed = true; }, click() { this.clicked = true; }, showModal() { this.open = true; }, close() { this.open = false; }});
+const bodyEl = el('body');
 const controls = Object.fromEntries(['#attach-file', '#attachment-file', '#attach-image', '#attachment-image', '#take-photo', '#attachment-camera', '#attachment-image-note', '#attachment-note', '#attachment-draft'].map(key => [key, el()]));
 const state = {coarse: false, native: false, camera: false, caps: {imageInput: false, documentInput: true}, missing: false};
 const client = async (path, options = {}) => {
@@ -15,7 +16,7 @@ const client = async (path, options = {}) => {
   return {};
 };
 const context = vm.createContext({console, URL: Object.assign(function () {}, {createObjectURL: () => 'blob:preview', revokeObjectURL() {}}), Blob, Uint8Array, atob, TextEncoder, TextDecoder, JSON, Date, encodeURIComponent, Promise, Set, Map,
-  setTimeout, document: {createElement: el, querySelector: selector => controls[selector] || null}, matchMedia: () => ({matches: state.coarse})});
+  setTimeout, document: {createElement: el, body: bodyEl, querySelector: selector => controls[selector] || null}, matchMedia: () => ({matches: state.coarse})});
 const stubs = {'api.js': {connected: () => true, sessionClient: () => client},
   'native.js': {available: () => state.native, cameraAvailable: async () => state.camera},
   'attachment-upload.js': {upload: async (_client, file, update) => { update({id: 'img-1', state: 'PREPARING'}); return {id: 'img-1', name: file.name, state: 'READY', kind: 'image', usable: true, bytes: file.size}; }}};
@@ -67,6 +68,12 @@ const list = root.children[0]; assert.equal(list.children[0].className, 'attachm
 assert.match(list.children[1].textContent, /a\.txt/);
 state.missing = true; const gone = el(); view.render(gone, {attachments: [{id: 'img-2', name: 'old.png', bytes: 1, kind: 'image'}]}); await flush();
 assert.match(gone.children[0].children[0].textContent, /no longer available/);
+// 5b. Tapping a sent image opens the viewer with Save/Share for that stored image, blob-loaded by owner-scoped id.
+state.missing = false; list.children[0].onclick(); await flush(); await flush();
+const dialog = bodyEl.children.find(node => node.className === 'image-viewer');
+assert.ok(dialog && dialog.open, 'image tap opens the viewer dialog');
+assert.equal(dialog.children[0].src, 'blob:preview', 'viewer shows the loaded image blob');
+assert.deepEqual(dialog.children[1].children.map(button => button.textContent), ['Save image', 'Share', 'Close']);
 // 6. Rejection reasons from preparation are shown, never hidden; failed chips are marked.
 const failed = el(); view.paint(failed, [{name: 'bad.png', bytes: 100, state: 'FAILED', reason: 'The image is truncated.'}], () => {});
 assert.match(text(failed), /The image is truncated\./); assert.equal(failed.children[0].className, 'attachment-chip failed');

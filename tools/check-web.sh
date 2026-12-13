@@ -33,6 +33,7 @@ python3 tools/html_preview_browser_checks.py
 node tools/attachment_lifecycle_checks.mjs
 node --experimental-vm-modules tools/image_attachment_checks.mjs
 node tools/image_ui_eval_checks.mjs
+node tools/image_chat_checks.mjs
 node tools/node_skills_ui_checks.mjs
 node tools/project_memory_ui_checks.mjs
 node tools/message_export_checks.mjs

@@ -384,3 +384,5 @@ nodellm.core.AtomicWriteChecksKt
 nodellm.core.LoadCreditChecksKt
 nodellm.gateway.SkillSalvageChecksKt
 nodellm.gateway.TlsParametersChecksKt
+nodellm.core.ImageModelDescriptorChecksKt
+nodellm.gateway.ImageRoutesChecksKt
