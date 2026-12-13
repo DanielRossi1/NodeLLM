@@ -40,6 +40,6 @@ function render(root,message,approval) {
   const answer = document.createElement('div'); answer.className = 'answer'; markdown(answer,pieces.answer); root.append(answer);
   if (state.finishReason==='LENGTH' && !pieces.interrupted) { const notice=document.createElement('p');notice.className='notice';notice.textContent='Response truncated: the token limit was reached.';root.append(notice); }
   if (state.finishReason==='REPETITION') { const notice=document.createElement('p');notice.className='notice';notice.textContent='Response stopped: the model kept repeating the same lines. Regenerate, or lower the thinking effort.';root.append(notice); }
-  recovery(root,message);
+  recovery(root,message);files(root,message);
   time(root,message.createdAt,timeOpen);
 }

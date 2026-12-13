@@ -63,3 +63,15 @@ dialog[open]{animation:dialog-in .18s ease-out}
 @keyframes dialog-in{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 .toast{border:1px solid var(--line);box-shadow:var(--menu-shadow);animation:toast-in .18s ease-out}
 @keyframes toast-in{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
+/* Image template dock: scrolls inside the chat column so progress, status and preview stay reachable. */
+.image-dock{overflow-y:auto;min-height:0;flex-shrink:1;width:100%;max-width:780px;max-height:62dvh;margin:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
+.image-dock form{display:flex;flex-direction:column;gap:10px}
+.image-dock .page-actions{margin:4px 0}
+.image-sliders{display:flex;flex-direction:column;gap:4px}
+#image-progress{width:100%}
+#image-preview{max-width:100%;max-height:45dvh;object-fit:contain;margin:auto;border-radius:12px}
+.attachment-thumb.large{cursor:pointer}
+.image-viewer{width:min(680px,calc(100vw - 32px));padding:14px}
+.image-viewer img{display:block;width:100%;height:auto;max-height:70dvh;object-fit:contain;border-radius:10px}
+.image-viewer .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.image-viewer .actions button{min-height:44px}

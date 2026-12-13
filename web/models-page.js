@@ -25,11 +25,11 @@ export function bind() {
     catch (error) { if (rethrow) throw error; if(active)field('model-action-status').textContent=error.message; return null; }
   }
   const action = (label,callback) => { const button = element('button',label,'secondary'); button.onclick = async () => { button.disabled = true; try { await callback(); } finally { if (active && button.isConnected) button.disabled = false; } }; return button; };
-  function capabilities(model) {
-    field('catalog-model').textContent = model?.descriptor?.name || model?.id || 'No model loaded';
-    field('catalog-state').textContent = model ? 'Ready for requests' : master ? 'Load a model from the library.' : 'The master must load a model.';
+  function capabilities(model,imageModel) {
+    field('catalog-model').textContent = model?.descriptor?.name || model?.id || imageModel?.name || 'No model loaded';
+    field('catalog-state').textContent = model ? 'Ready for requests' : imageModel ? 'Image model loaded. Open Chat to generate images.' : master ? 'Load a model from the library.' : 'The master must load a model.';
     const list = field('model-capabilities'); list.replaceChildren();
-    if (!model) return;
+    if (!model) { if (imageModel) list.append(element('p',`Image model · ${String(imageModel.family||'sd').toUpperCase()} · text-to-image`,'model-overview')); return; }
     const descriptor = model.descriptor;
     list.append(element('p',[descriptor?.quantization,model.contextSize?`${model.contextSize.toLocaleString('en-US')} token context`:null].filter(Boolean).join(' · '),'model-overview'));
     if(master) {
@@ -97,7 +97,7 @@ export function bind() {
     try {
       const [caps,data,node] = await Promise.all([client('/api/capabilities'),master ? client('/api/admin/models') : Promise.resolve(null),master ? client('/api/admin/node') : Promise.resolve(null)]); if (!active) return;
       working = data && ['LOADING','IMPORTING'].includes(data.task?.state);
-      const capsStamp = JSON.stringify([caps.models,working,library?.vision?.[library.active]?.state]); if (capsStamp !== capabilityStamp) { capabilityStamp = capsStamp; capabilities(caps.models[0]); }
+      const capsStamp = JSON.stringify([caps.models,caps.imageModel,working,library?.vision?.[library.active]?.state]); if (capsStamp !== capabilityStamp) { capabilityStamp = capsStamp; capabilities(caps.models[0],caps.imageModel); }
       if (data) { library = data; const stamp = JSON.stringify([data.models,data.active,working,data.task,data.notLoadable,data.orphans?.bytes,data.vision,data.download?.state]); if (stamp !== libraryStamp) { libraryStamp = stamp; localModels(); } document.querySelectorAll('[data-memory-id]').forEach(row => memory.render(row,data.memory[row.dataset.memoryId])); document.querySelectorAll('[data-library-model]').forEach(row=>fit.apply(row,data.memory[row.dataset.libraryModel],{loaded:row.dataset.libraryModel===data.active,blocked:!!data.notLoadable?.[row.dataset.libraryModel]})); download(data.download); field('model-import').disabled = working; if (working) field('catalog-state').textContent = data.task.message; else if (data.loadNotice) field('catalog-state').textContent = data.loadNotice; }
       const measured=field('runtime-memory');if(data&&measured)runtimeMemory.render(measured,data);
       const tuningRow=field('runtime-threads');if(node&&tuningRow)threads.render(tuningRow,node.threadTuning,node.threadsAutomatic,()=>send('/api/admin/model/retune',{}));

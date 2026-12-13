@@ -24,3 +24,8 @@ export function thumb(file, large = false, client = api.sessionClient()) {
   else entry.promise.then(url => { image.src = url; }, () => { frame.classList.add('missing'); frame.textContent = 'Image no longer available'; image.remove(); });
   return frame;
 }
+/** The owner's prepared PNG as a Blob, for saving or sharing a sent image. */
+export async function imageBlob(id, client = api.sessionClient()) {
+  const view = await client(`/api/attachments/${encodeURIComponent(id)}/image`);
+  return new Blob([bytesOf(view.base64)], { type: view.mime || 'image/png' });
+}

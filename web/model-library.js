@@ -17,13 +17,13 @@ export function render(root,library,{action,send,working,client,active}) {
   const models=[...library.models].sort((a,b)=>Number(b.id===library.active)-Number(a.id===library.active));
   for(const model of models) {
     if(model.descriptor.architecture==='clip'){root.append(vision.projectorRow(model,library,{action,send,working}));continue;}
-    const loaded=model.id===library.active,card=element('section',null,'model-library-row');card.dataset.libraryModel=model.id;
+    const loaded=model.id===library.active,isImage=!!model.descriptor.imageFamily,card=element('section',null,'model-library-row');card.dataset.libraryModel=model.id;
     const details=element('details',null,'model-library-details'),summary=element('summary');
-    const name=element('span',model.displayName,'model-name'),meta=element('span',`${bytes(model.bytes)} · ${model.descriptor.quantization}`,'model-meta');
-    const fit=element('span',loaded?'Already loaded':'Calculating RAM fit…','model-fit-label');fit.dataset.fitLabel='';summary.append(name,meta,fit);if(loaded)summary.append(element('span','Loaded','model-loaded'));details.append(summary);
+    const name=element('span',model.displayName,'model-name'),meta=element('span',`${bytes(model.bytes)} · ${model.descriptor.quantization}${isImage?` · Image ${model.descriptor.imageFamily.toUpperCase()}`:''}`,'model-meta');
+    const fit=element('span',loaded?'Already loaded':isImage?'Image model':'Calculating RAM fit…','model-fit-label');fit.dataset.fitLabel='';summary.append(name,meta,fit);if(loaded)summary.append(element('span','Loaded','model-loaded'));details.append(summary);
     const body=element('div',null,'model-library-body');
     const kept=previous.get(model.id),loadedContext=()=>{const current=lists.get(root).library;return current.active===model.id?current.engineMemory?.contextSize??null:null;};
-    const preset=kept?.preset||editor(body,model.id,client,active,()=>lists.get(root).library.active===model.id,model.descriptor,loadedContext);
+    const preset=isImage?element('p','Image model: generation settings live in the Chat template (prompt, size, steps, CFG, sampler, seed).','small muted'):(kept?.preset||editor(body,model.id,client,active,()=>lists.get(root).library.active===model.id,model.descriptor,loadedContext));
     if(kept)body.append(preset);
     const estimate=element('details',null,'model-ram-details');estimate.append(element('summary','Memory estimate'));
     const memory=element('div');memory.dataset.memoryId=model.id;estimate.append(memory);body.append(estimate);
@@ -37,15 +37,15 @@ export function render(root,library,{action,send,working,client,active}) {
     if(task?.state==='FAILED'){const failure=element('p',task.message,'error model-row-note');failure.setAttribute('role','alert');card.append(failure);}
     // The context control next to Load/Reload: the master picks the window, the planner places the weights for it; the button sends that window.
     const loading=task?.state==='LOADING',slider=kept?.slider||context.create(model.id,client);
-    slider.onChange=()=>{act.disabled=working||!!blocked||slider.blocked();};
-    const act=action(loading?'Loading…':loaded?'Reload':'Load',()=>{if(slider.blocked())return;const body=slider.body();return body?send(`/api/admin/models/${model.id}/load`,body):send(`/api/admin/models/${model.id}/load`);});
-    act.className='primary model-load';act.disabled=working||!!blocked||slider.blocked();
-    act.setAttribute('aria-label',`${loaded?'Reload':'Load'} ${model.displayName}`);card.append(act);if(!blocked){slider.refresh();slider.node.dataset.libraryContext=model.id;}
+    slider.onChange=()=>{act.disabled=working||!!blocked||(!isImage&&slider.blocked());};
+    const act=action(loading?'Loading…':loaded?'Reload':'Load',()=>{if(!isImage&&slider.blocked())return;const body=isImage?null:slider.body();return body?send(`/api/admin/models/${model.id}/load`,body):send(`/api/admin/models/${model.id}/load`);});
+    act.className='primary model-load';act.disabled=working||!!blocked||(!isImage&&slider.blocked());
+    act.setAttribute('aria-label',`${loaded?'Reload':'Load'} ${model.displayName}`);card.append(act);if(!blocked){slider.refresh();slider.node.dataset.libraryContext=model.id;}if(isImage)act.disabled=working||!!blocked;
     if(!loaded) {
       const remove=action('Delete model',async()=>{if(await confirmAction({title:'Delete this model?',text:'Delete this model from the phone?'}))await send(`/api/admin/models/${model.id}`,{},'DELETE');});
       remove.className='danger';remove.disabled=working;body.append(remove);
     }
-    details.append(body);card.append(details);if(!blocked)card.append(slider.node);if(loaded){const note=context.measured(library);if(note)card.append(note);}root.append(card);
+    details.append(body);card.append(details);if(!blocked&&!isImage)card.append(slider.node);if(loaded){const note=context.measured(library);if(note)card.append(note);}root.append(card);
     const sections=[details,estimate,provenance,visionBox];kept?.sections.forEach((old,index)=>{sections[index].open=old.open;});
     state.rows.set(model.id,{preset,sections,slider});preset.dispatchEvent(new Event('model-preset-refresh'));
   }

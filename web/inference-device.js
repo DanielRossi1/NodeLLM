@@ -9,12 +9,16 @@ export function markup() {
 <p class="small" id="device-active" role="status"></p><p class="muted small" id="device-gpu"></p><p class="muted small" id="device-blocked"></p>
 <div id="device-results"></div>
 <div class="page-actions"><button class="primary" type="button" id="device-selftest">Run GPU self-test</button></div>
-<p class="muted small">The check unloads the model, runs it briefly on the CPU and on the GPU, compares the answers and measures both speeds, then loads the model again. Speculative decoding, parallel requests and storage streaming run on the CPU only.</p></section>`;
+<p class="muted small">The check unloads the model, runs it briefly on the CPU and on the GPU, compares the answers and measures both speeds, then loads the model again. Speculative decoding, parallel requests and storage streaming run on the CPU only.</p>
+<h3>Image generation device</h3><p class="muted small">Where SD 1.x/SDXL models run. The GPU is used only after a same-seed CPU/GPU check passes on this phone at the next image-model load.</p>
+<div class="segmented" role="group" aria-label="Image generation device"><button type="button" class="secondary" data-diffusion-device="cpu" aria-pressed="true">CPU</button><button type="button" class="secondary" data-diffusion-device="gpu" aria-pressed="false">GPU</button></div>
+<p class="small" id="diffusion-device-active" role="status"></p></section>`;
 }
 
 export function bind(send) {
   const field = id => document.getElementById(id);
   document.querySelectorAll('[data-device]').forEach(button => button.onclick = () => send('PUT', '/api/admin/inference-device', { device: button.dataset.device }, 'Saved. A loaded model reloads on the selected device.'));
+  document.querySelectorAll('[data-diffusion-device]').forEach(button => button.onclick = () => send('PUT', '/api/admin/diffusion-device', { device: button.dataset.diffusionDevice }, 'Saved. A loaded image model reloads on the selected device.'));
   field('device-selftest').onclick = () => send('POST', '/api/admin/inference-device/selftest', {}, 'GPU self-test started. The model is unloaded while it runs.');
   return function paint(state) {
     const device = state.inferenceDevice;
@@ -24,6 +28,8 @@ export function bind(send) {
       button.setAttribute('aria-pressed', String(button.dataset.device.toUpperCase() === device.selected));
       button.disabled = gpu && !device.canSelectGpu && device.selected !== 'GPU';
     });
+    document.querySelectorAll('[data-diffusion-device]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.diffusionDevice === (state.diffusionDevice || 'cpu'))));
+    const diffusionActive = field('diffusion-device-active'); if (diffusionActive) diffusionActive.textContent = `Image device: ${(state.diffusionDevice || 'cpu').toUpperCase()}.`;
     field('device-active').textContent = state.runtimeReady ? `Running on the ${device.active} now.${device.fallbackReason ? ` ${device.fallbackReason}` : ''}` : 'No model is loaded.';
     field('device-gpu').textContent = device.gpuAvailable ? `GPU found: ${device.gpuDevice || 'OpenCL device'}${device.gpuDriver ? `, driver ${device.gpuDriver}` : ''}.` : (device.gpuReason || 'No GPU backend is available on this phone.');
     field('device-blocked').textContent = device.canSelectGpu ? '' : (device.gpuBlockedReason || '');
