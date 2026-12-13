@@ -14,6 +14,22 @@ import nodellm.core.LoadPlanner
  */
 internal fun ModelStorage.plannedLoad(id: String): () -> Unit {
     val model = registry.get(id); val preset = preset(id); val described = model.descriptor.forPreset(preset)
+    if (model.descriptor.isImageModel) {
+        val family = model.descriptor.imageFamily!!
+        val (minW, minH) = nodellm.gateway.ImageMemory.minimumSize(family)
+        val estimate = nodellm.gateway.ImageMemory.estimate(model.descriptor.bytes, family, minW, minH)
+        require(estimate <= availableRam() + releaseCredit(id)) {
+            "Not enough free RAM for this image model at ${minW}x${minH} (needs about ${estimate / (1024 * 1024)} MiB, ${availableRam() / (1024 * 1024)} MiB free). Unload the current model or choose a smaller quantization."
+        }
+        val threads = threadsOf(id, preset)
+        return { loadNotice = null
+            check(node.loadMarker.begin(model.fileName, System.currentTimeMillis())) { "Could not record the model load; nothing was loaded." }
+            try {
+                node.diffusionBackend.load(registry.file(id), model.id, model.displayName, family, threads.decode)
+                node.loadMarker.clearInterruptions()
+            } finally { node.loadMarker.end() }
+        }
+    }
     require((model.descriptor.contextLength ?: Long.MAX_VALUE) >= 128) { "This model declares a context length below 128 tokens and cannot be loaded." }
     // A saved KV format the model no longer supports falls back for this load only; the saved value stays.
     val format = KvFormatFilter.effective(preset.kvFormat, model.descriptor, preset.contextSize, availableRam() + releaseCredit(id), totalRam())

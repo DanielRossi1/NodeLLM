@@ -36,6 +36,17 @@ if(NOT LLAMA_SOURCE_DIR)
   message(FATAL_ERROR "Set LLAMA_SOURCE_DIR to the pinned llama.cpp source")
 endif()
 add_subdirectory(${LLAMA_SOURCE_DIR} llama-build)
+# Image generation: stable-diffusion.cpp is built standalone by tools/build-native.sh (its vendored ggml would
+# collide with llama's targets in one tree) and linked here as static archives; -Bsymbolic keeps its private
+# ggml copy from interposing libnodellm's symbols. Skipped when SD_SOURCE_DIR/SD_BUILD_DIR are not passed.
+if(SD_SOURCE_DIR AND SD_BUILD_DIR)
+  add_library(nodellm_sd SHARED diffusion-jni.cpp)
+  set_target_properties(nodellm_sd PROPERTIES OUTPUT_NAME nodellm-sd)
+  target_include_directories(nodellm_sd PRIVATE ${SD_SOURCE_DIR}/include)
+  file(GLOB_RECURSE sd_ggml_libs "${SD_BUILD_DIR}/ggml/src/libggml*.a")
+  target_link_libraries(nodellm_sd PRIVATE ${SD_BUILD_DIR}/libstable-diffusion.a ${sd_ggml_libs} ${OpenCL_LIBRARY} android log dl)
+  target_link_options(nodellm_sd PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-Bsymbolic")
+endif()
 include(template-sources.cmake)
 add_library(nodellm SHARED bridge.cpp bridge-generate.cpp generate-request-jni.cpp load-request-jni.cpp kv-memory-jni.cpp tokenize.cpp engine-memory.cpp cpu-backend.cpp log-install.cpp generation.cpp gpu-backend.cpp gpu-selftest.cpp gpu-selftest-jni.cpp ngram-draft.cpp suffix-index.cpp draft-selector.cpp mtp-draft.cpp speculative-decoder.cpp speculative-accept.cpp sampling.cpp visual-grammar.cpp thought-grammar.cpp structured-grammar.cpp grammar-after-sampling.cpp grammar-vocab.cpp grammar-drafter.cpp speculative-draft.cpp sampling-probe.cpp token-piece-probe.cpp prompt-template.cpp prompt-tokens.cpp prompt-controls.cpp prompt-count.cpp stream-plan.cpp page-faults.cpp generation-telemetry.cpp decode-meter.cpp stream-reader.cpp stream-ring.cpp stream-weights.cpp streaming-gguf.cpp streaming-setup.cpp streaming-callback.cpp streaming-jni.cpp tuning-jni.cpp runtime-signals-jni.cpp request-runtime.cpp compute-pool.cpp generation-abort.cpp prefix-snapshot-file.cpp prefix-snapshot-llama.cpp prefix-snapshot-engine.cpp prefix-snapshot-jni.cpp prompt-prefill.cpp step-checkpoint-engine.cpp batch-group.cpp batch-step-run.cpp batch-prefix.cpp batch-engine.cpp slot-run.cpp slot-jni.cpp projector-file.cpp vision-projector.cpp vision-projector-jni.cpp image-prompt.cpp image-eval.cpp image-cells.cpp image-text.cpp image-generation.cpp answer-loop.cpp ${NODE_TEMPLATE_SOURCES})
 target_compile_definitions(nodellm PRIVATE NODE_REUSE_CONTEXT=$<BOOL:${NODE_REUSE_CONTEXT}>)

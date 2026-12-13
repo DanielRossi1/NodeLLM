@@ -56,6 +56,15 @@ object NodePreferences {
         return edit.putBoolean(MCP_DISCOVERY_MIGRATED, true).commit()
     }
 
+    /** Image engine device: "cpu" (default) or "gpu" (OpenCL only after the on-device self-test passes). */
+    fun diffusionDevice(preferences: SharedPreferences): String =
+        preferences.getString("diffusion-device", "cpu")?.takeIf { it in setOf("cpu", "gpu") } ?: "cpu"
+
+    fun saveDiffusionDevice(preferences: SharedPreferences, device: String): Boolean {
+        require(device in setOf("cpu", "gpu")) { "Unknown diffusion device" }
+        return preferences.edit().putString("diffusion-device", device).commit()
+    }
+
     fun saveToolRules(preferences: SharedPreferences, rules: Map<String, Decision>): Boolean {
         val edit = preferences.edit()
         rules.forEach { (tool, decision) -> edit.putString(TOOL + tool, decision.name) }

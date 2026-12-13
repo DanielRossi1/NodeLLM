@@ -19,6 +19,24 @@ if [[ ! -f "$tools_dir/llama.cpp/CMakeLists.txt" ]]; then
   mv "$stage"/llama.cpp-* "$tools_dir/llama.cpp"; rm -rf "$stage"
 fi
 
+# stable-diffusion.cpp: GitHub archive of the pinned commit, plus its ggml submodule pin
+# (codeload zips do not include submodule contents), extracted to <tools>/stable-diffusion.cpp.
+sd_archive="$archives/stable-diffusion-$SDCPP_COMMIT.zip"
+fetch_verified "$SDCPP_REPO/$SDCPP_COMMIT" "$sd_archive" "$SDCPP_ZIP_SHA256"
+if [[ ! -f "$tools_dir/stable-diffusion.cpp/CMakeLists.txt" ]]; then
+  stage="$tools_dir/stable-diffusion-stage"; rm -rf "$stage"; mkdir -p "$stage"
+  unzip -q "$sd_archive" -d "$stage"
+  mv "$stage"/stable-diffusion.cpp-* "$tools_dir/stable-diffusion.cpp"; rm -rf "$stage"
+fi
+sd_ggml_archive="$archives/stable-diffusion-ggml-$SD_GGML_COMMIT.zip"
+fetch_verified "https://codeload.github.com/leejet/ggml/zip/$SD_GGML_COMMIT" "$sd_ggml_archive" "$SD_GGML_ZIP_SHA256"
+if [[ ! -f "$tools_dir/stable-diffusion.cpp/ggml/CMakeLists.txt" ]]; then
+  stage="$tools_dir/stable-diffusion-ggml-stage"; rm -rf "$stage"; mkdir -p "$stage"
+  unzip -q "$sd_ggml_archive" -d "$stage"
+  rm -rf "$tools_dir/stable-diffusion.cpp/ggml"; mkdir -p "$tools_dir/stable-diffusion.cpp/ggml"
+  mv "$stage"/ggml-*/* "$tools_dir/stable-diffusion.cpp/ggml/"; rm -rf "$stage"
+fi
+
 # QuickJS: official release archive, extracted to <tools>/quickjs-<version>.
 quickjs_archive="$archives/quickjs-$QUICKJS_VERSION.tar.xz"
 fetch_verified "https://bellard.org/quickjs/quickjs-$QUICKJS_VERSION.tar.xz" "$quickjs_archive" "$QUICKJS_SHA256"

@@ -70,7 +70,7 @@ class NodeRuntime(val context: Context) {
     val searchSecret = SearchSecret(context)
     val huggingFaceSecret = EncryptedSecret(context, "huggingface", "nodellm-hf-secret")
     val attachments=Attachments(AttachmentStore(java.io.File(context.filesDir,"attachments")),AndroidAttachmentPreparer(context) { modelStorage.vision.unavailable() })
-    val workspace = UserWorkspace(java.io.File(context.filesDir, "workspace"),attachments.store)
+    val diffusionBackend = NativeDiffusionBackend(context); val imageEngine = nodellm.gateway.ImageEngine(diffusionBackend, attachments, authorized = active); val workspace = UserWorkspace(java.io.File(context.filesDir, "workspace"),attachments.store) // single-file diffusion models (SD 1.x/SDXL), mutually exclusive with the text engine
     /** No packaged guides are shipped: their operational rules live in NodeInstructions.HARNESS. Learned user skills still use this registry. */
     val modelSkills = nodellm.gateway.ModelSkills(java.io.File(context.filesDir, "model-skills"))
     val skillOverrides = NodeSkillStores.overrides(context)
@@ -87,7 +87,7 @@ class NodeRuntime(val context: Context) {
     val conversationStore = ConversationStore(java.io.File(context.filesDir, "conversations"))
     val conversations = ConversationEngine(engine, toolBroker, active, conversationStore, timeoutMillis = 1_800_000)
     val modelTask = ModelTask()
-    val operations = NodeActivity({ !engine.idle() }, conversations::busy, toolBroker::busy,
+    val operations = NodeActivity({ !engine.idle() || !imageEngine.idle() }, conversations::busy, toolBroker::busy,
         { modelTask.state in setOf("IMPORTING", "LOADING") })
     val modelPresets = ModelPresets(java.io.File(context.filesDir,"model-presets"))
     val skills = SkillLibrary(java.io.File(context.filesDir, "skills"))
@@ -107,7 +107,7 @@ class NodeRuntime(val context: Context) {
     val gateway = Gateway(keys, engine, workspace = workspace,
         tools = toolBroker, conversations = conversations, skillContext = skillText, skills = skillRoutes,
         admin = AdminRoutes(keys, engine, queuePolicy, toolPolicy, control, userData, conversations),
-        attachments = attachments, activity = activity, prompts = prompts, knowledge = knowledge,
+        attachments = attachments, activity = activity, prompts = prompts, knowledge = knowledge, images = imageEngine,
         nodeInfo = { diagnostics.snapshot() })
     /** Set by the visible activity: opens the system file picker for a model. */
     @Volatile var modelPicker: (() -> Unit)? = null

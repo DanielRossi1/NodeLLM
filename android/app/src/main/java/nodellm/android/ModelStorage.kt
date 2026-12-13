@@ -10,7 +10,7 @@ class ModelStorage(internal val node: NodeRuntime) {
     val registry = nodellm.core.ModelRegistry(directory)
     val projectors = nodellm.core.ProjectorLinks(directory)
     internal val vision = VisionNode(node)
-    private val swap = nodellm.core.ModelSwap<String>(release = { node.backend.close() })
+    private val swap = nodellm.core.ModelSwap<String>(release = { node.backend.close(); node.diffusionBackend.close() })
     private val selection = ModelSelection(node)
     /** Unconfigured models size context and output from free RAM; the stored numbers only seed the editor. */
     fun fallbackPreset() = nodellm.core.ModelPreset(node.contextSize,node.threads,
@@ -118,7 +118,7 @@ class ModelStorage(internal val node: NodeRuntime) {
         node.operations.requireIdle()
         node.engine.reconfigure {
             check(node.preferences.edit().remove("model-file").remove("model-name").commit())
-            node.backend.close()
+            node.backend.close(); node.diffusionBackend.close()
         }
     }
     @Synchronized fun remove(id: String) {

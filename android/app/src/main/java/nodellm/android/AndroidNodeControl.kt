@@ -49,6 +49,7 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
             "parallelRequests" to field("parallelRequests") { ParallelRequestsSetting.read(node.preferences) },
             "parallelLanes" to field("parallelLanes") { node.backend.parallel.clients }, "parallelReason" to field("parallelReason") { node.backend.parallel.reason },
             "inferenceDevice" to field("inferenceDevice") { GpuDeviceView.snapshot(node, node.gpu.running || node.modelTask.state == "LOADING") },
+            "diffusionDevice" to field("diffusionDevice") { NodePreferences.diffusionDevice(node.preferences) },
             "readErrors" to failures)
     }
 
@@ -71,6 +72,14 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
         val chosen = nodellm.core.InferenceDevice.parse(device) ?: throw IllegalArgumentException("Unknown inference device")
         node.gpu.select(chosen)
         if (node.backend.models.isNotEmpty() && node.gpu.active != chosen) models.reload()
+    }
+
+    /** Saved for the next image-model load; a loaded image model reloads on the new device (self-test gated). */
+    override fun setDiffusionDevice(device: String) {
+        node.operations.requireIdle()
+        require(device in setOf("cpu", "gpu")) { "Unknown diffusion device" }
+        check(NodePreferences.saveDiffusionDevice(node.preferences, device)) { "Could not save." }
+        if (node.imageEngine.loaded != null) models.reload()
     }
 
     override fun runGpuSelfTest() {

@@ -100,6 +100,10 @@ class FixtureTuning {
 
 /** Warm-up is a background thread on the device; the storage checks only need the call to exist. */
 class FixturePrefixWarmup { fun afterLoad() {} }
+class FixtureDiffusionBackend {
+    fun load(file: File, id: String, name: String, family: String, threads: Int): Unit = error("Unexpected diffusion load")
+    fun close() {}
+}
 class ModelImport(node: NodeRuntime) {
     fun load(id: String, name: String, describe: (String) -> String): Unit = error("Unexpected model import/load")
 }
@@ -115,6 +119,7 @@ class NodeRuntime(root: File) : AutoCloseable {
     val context = FixtureContext(root)
     val preferences = FixturePreferences()
     val backend = NativeBackend()
+    val diffusionBackend = FixtureDiffusionBackend()
     val modelPresets = ModelPresets(File(root, "presets"))
     val engine = JobEngine(PriorityScheduler(QueuePolicy()), null)
     val operations = FixtureOperations()
