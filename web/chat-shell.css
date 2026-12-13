@@ -63,11 +63,14 @@ dialog[open]{animation:dialog-in .18s ease-out}
 @keyframes dialog-in{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 .toast{border:1px solid var(--line);box-shadow:var(--menu-shadow);animation:toast-in .18s ease-out}
 @keyframes toast-in{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
-/* Image template dock: compact prompt bar anchored at the bottom; generation settings live in a collapsible
-   panel above it, so the timeline (the only scroll surface when the panel is closed) keeps almost all height. */
+/* Image template dock: compact prompt bar anchored at the bottom; generation settings live in a compact
+   panel above it, open by default at about a third of the height and collapsible for a full-height timeline. */
 .image-dock{flex-shrink:0;width:100%;max-width:780px;margin:auto}
 .image-dock form{display:flex;flex-direction:column;gap:8px}
-.image-panel{display:flex;flex-direction:column;gap:8px;max-height:44dvh;overflow-y:auto;scrollbar-width:thin;padding:2px}
+.image-panel{display:flex;flex-direction:column;gap:8px;max-height:36dvh;overflow-y:auto;scrollbar-width:thin;padding:2px}
+.image-panel label{margin:0}
+.image-row{display:flex;gap:8px}
+.image-row select{flex:1;width:auto;min-width:0}
 .image-bar{display:flex;gap:8px;align-items:flex-end}
 .image-bar textarea{flex:1;width:auto;min-width:0}
 .image-bar button{flex-shrink:0}
@@ -77,7 +80,8 @@ dialog[open]{animation:dialog-in .18s ease-out}
 .image-status-row{display:flex;align-items:center;gap:10px}
 .image-status-row p{flex:1;margin:0;min-width:0}
 .image-status-row button{flex-shrink:0}
-.image-sliders{display:flex;flex-direction:column;gap:4px}
+.image-sliders{display:grid;grid-template-columns:1fr 1fr;gap:2px 16px}
+.image-slider-group{display:flex;flex-direction:column;gap:2px;min-width:0}
 #image-progress{width:100%;margin:0}
 .attachment-thumb.large{cursor:pointer}
 .image-viewer{width:min(680px,calc(100vw - 32px));padding:14px}
