@@ -47,9 +47,9 @@ assert.equal(dock.hidden, false, 'dock shown with an image model');
 const form = dock.findTag('form');
 assert.ok(form, 'template form mounted');
 assert.equal(dock.find('image-size').children.map(o => o.value).join(','), '512x512,512x768,768x512,768x768', 'SD1 sizes offered');
-assert.equal(dock.find('image-panel').hidden, true, 'settings panel starts collapsed so the timeline keeps the height');
-dock.find('image-options').onclick(); assert.equal(dock.find('image-panel').hidden, false, 'options toggle expands the settings panel');
-dock.find('image-options').onclick(); assert.equal(dock.find('image-panel').hidden, true, 'options toggle collapses it again');
+assert.equal(dock.find('image-panel').hidden, false, 'settings panel starts open so the settings stay visible');
+dock.find('image-options').onclick(); assert.equal(dock.find('image-panel').hidden, true, 'options toggle collapses the panel for a full-height timeline');
+dock.find('image-options').onclick(); assert.equal(dock.find('image-panel').hidden, false, 'options toggle expands it again');
 dock.find('image-prompt').value = 'a cat';
 form.onsubmit({ preventDefault() {} });
 await new Promise(resolve => setTimeout(resolve, 3200));
@@ -61,4 +61,4 @@ assert.match(dock.find('image-status').textContent, /seed 42/, 'status reports t
 generation.set({ imageModel: null });
 assert.equal(dock.hidden, true, 'dock hidden again when the image model unloads');
 cleanup();
-console.log('Image chat checks passed: template switch, collapsible settings panel, generate polling, exchange append, vary');
+console.log('Image chat checks passed: template switch, open-by-default settings panel, generate polling, exchange append, vary');
