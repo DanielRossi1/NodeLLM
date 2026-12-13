@@ -1,7 +1,7 @@
-// Chat template for image-generation models: prompt form docked in place of the text composer.
-// Shown only while a diffusion model is loaded; generation runs as a pollable job in the node queue.
+// Chat template for image-generation models: a compact prompt bar docked in place of the text composer,
+// with the generation settings in a collapsible panel above it, so the timeline keeps almost all the height
+// and stays the only scroll surface while the panel is closed. Shown only while a diffusion model is loaded.
 import * as generation from './image-generation.js';
-import { deliver } from './message-export.js';
 
 const SIZES = {
   sd1: ['512x512', '512x768', '768x512', '768x768'],
@@ -21,12 +21,10 @@ export function bind({ client, busy, appendExchange, appendError, record }) {
   const composer = document.querySelector('#composer');
   if (!composer?.parentElement || typeof composer.parentElement.insertBefore !== 'function') return () => {};
   const dock = element('section', null, 'image-dock');
-  dock.id = 'image-dock';
-  dock.hidden = true;
+  dock.id = 'image-dock'; dock.hidden = true;
   const form = document.createElement('form');
   const prompt = element('textarea');
-  prompt.id = 'image-prompt'; prompt.placeholder = 'Describe the image…'; prompt.rows = 3; prompt.maxLength = 1000;
-  prompt.setAttribute('aria-label', 'Image prompt');
+  prompt.id = 'image-prompt'; prompt.placeholder = 'Describe the image…'; prompt.rows = 2; prompt.maxLength = 1000; prompt.setAttribute('aria-label', 'Image prompt');
   const negative = element('input');
   negative.id = 'image-negative'; negative.placeholder = 'Negative prompt (optional)'; negative.maxLength = 1000;
   negative.setAttribute('aria-label', 'Negative prompt');
@@ -44,25 +42,43 @@ export function bind({ client, busy, appendExchange, appendError, record }) {
   const dice = element('button', 'Random seed', 'secondary'); dice.type = 'button';
   const generate = element('button', 'Generate image', 'primary'); generate.type = 'submit'; generate.id = 'image-generate';
   const cancel = element('button', 'Stop', 'secondary'); cancel.type = 'button'; cancel.hidden = true; cancel.id = 'image-cancel';
+  const vary = element('button', 'Vary', 'secondary'); vary.type = 'button'; vary.hidden = true; vary.id = 'image-vary';
+  const toggle = element('button', 'Options', 'secondary'); toggle.type = 'button'; toggle.id = 'image-options';
+  toggle.setAttribute('aria-expanded', 'false'); toggle.setAttribute('aria-controls', 'image-panel');
   const progress = element('progress'); progress.id = 'image-progress'; progress.max = 100; progress.value = 0;
   const status = element('p', '', 'small'); status.id = 'image-status'; status.setAttribute('role', 'status');
-  const preview = element('img'); preview.alt = 'Generated image'; preview.hidden = true; preview.id = 'image-preview';
-  const save = element('button', 'Save image', 'secondary'); save.type = 'button'; save.hidden = true;
-  const share = element('button', 'Share', 'secondary'); share.type = 'button'; share.hidden = true;
-  const vary = element('button', 'Vary', 'secondary'); vary.type = 'button'; vary.hidden = true;
-  const actions = element('div', null, 'page-actions');
-  actions.append(generate, cancel, save, share, vary);
+  const panel = element('div', null, 'image-panel'); panel.id = 'image-panel'; panel.hidden = true;
+  const bar = element('div', null, 'image-bar');
+  const statusRow = element('div', null, 'image-status-row');
   const sliders = element('div', null, 'image-sliders');
-  steps.oninput = () => { stepsOut.textContent = `Steps ${steps.value}`; };
-  cfg.oninput = () => { cfgOut.textContent = `CFG ${Number(cfg.value).toFixed(1)}`; };
+  const seedRow = element('div', null, 'image-seed-row');
+  steps.oninput = () => { stepsOut.textContent = `Steps ${steps.value}`; refreshSummary(); };
+  cfg.oninput = () => { cfgOut.textContent = `CFG ${Number(cfg.value).toFixed(1)}`; refreshSummary(); };
+  size.onchange = () => refreshSummary(); sampler.onchange = () => refreshSummary();
+  toggle.onclick = () => { panel.hidden = !panel.hidden; toggle.setAttribute('aria-expanded', String(!panel.hidden)); };
+  dice.onclick = () => { seed.value = ''; seed.focus(); };
+  vary.onclick = () => { if (lastImage) { seed.value = String(lastImage.seed + 1); form.requestSubmit(); } };
+  cancel.onclick = async () => {
+    if (!currentJob) return;
+    try { await client()(`/api/jobs/${currentJob}`, { method: 'DELETE' }); } catch { /* the poll observes the state */ }
+  };
+  seedRow.append(seed, dice);
   sliders.append(element('label', 'Steps'), steps, stepsOut, element('label', 'CFG scale'), cfg, cfgOut);
-  form.append(prompt, negative, size, sliders, sampler, seed, dice, actions, progress, status, preview);
+  panel.append(negative, size, sliders, sampler, seedRow);
+  bar.append(prompt, toggle, generate);
+  statusRow.append(status, cancel, vary);
+  form.append(panel, bar, progress, statusRow);
   dock.append(form);
   composer.parentElement.insertBefore(dock, composer);
 
-  let timer = null, currentJob = null, lastImage = null, previewUrl = null;
+  let timer = null, currentJob = null, lastImage = null, isRunning = false;
   const stopPolling = () => { if (timer) clearInterval(timer); timer = null; };
-  const setRunning = running => { cancel.hidden = !running; generate.disabled = running; };
+  const setRunning = running => { isRunning = running; cancel.hidden = !running; generate.disabled = running; };
+  function refreshSummary() {
+    if (isRunning) return;
+    const model = generation.imageModel();
+    if (model) status.textContent = `Image model: ${model.name || model.id} · ${size.value.replace('x', '×')} · ${steps.value} steps · CFG ${Number(cfg.value).toFixed(1)} · ${sampler.value}`;
+  }
   const params = () => {
     const [width, height] = size.value.split('x').map(Number);
     return {
@@ -72,29 +88,12 @@ export function bind({ client, busy, appendExchange, appendError, record }) {
       sampler: sampler.value, scheduler: 'auto',
     };
   };
-  const showPreview = (base64, caption) => {
-    // A blob URL, not a data URI: the node pages' CSP allows img-src blob: but not data:.
-    const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' })); preview.src = previewUrl;
-    preview.hidden = false; save.hidden = share.hidden = vary.hidden = false;
-    status.textContent = caption; preview.scrollIntoView?.({ block: 'nearest' });
-  };
-  const blobOf = () => fetch(preview.src).then(r => r.blob());
-  save.onclick = async () => { try { await deliver(await blobOf(), 'generated.png', false); } catch (e) { status.textContent = e.message; } };
-  share.onclick = async () => { try { await deliver(await blobOf(), 'generated.png', true); } catch (e) { status.textContent = e.message; } };
-  vary.onclick = () => { if (lastImage) { seed.value = String(lastImage.seed + 1); form.requestSubmit(); } };
-  dice.onclick = () => { seed.value = ''; seed.focus(); };
-  cancel.onclick = async () => {
-    if (!currentJob) return;
-    try { await client()(`/api/jobs/${currentJob}`, { method: 'DELETE' }); } catch { /* the poll observes the state */ }
-  };
   form.onsubmit = async event => {
     event.preventDefault();
     const wanted = params();
     if (!wanted.prompt) { status.textContent = 'Describe the image first.'; return; }
     if (busy()) { status.textContent = 'Wait for the current response to finish.'; return; }
-    setRunning(true); progress.value = 0; status.textContent = 'Starting…'; progress.scrollIntoView?.({ block: 'nearest' });
+    setRunning(true); progress.value = 0; status.textContent = 'Starting…';
     let job;
     try {
       const reply = await client()('/api/images/generate', { method: 'POST', body: JSON.stringify(wanted) });
@@ -115,14 +114,13 @@ export function bind({ client, busy, appendExchange, appendError, record }) {
         progress.value = Math.round((result.progress || 0) * 100);
         status.textContent = result.error || `Generating… ${Math.round((result.progress || 0) * 100)}%`;
         if (result.state === 'COMPLETED') {
-          const imageId = result.imageId;
-          const full = await client()(`/api/images/${imageId}`);
-          lastImage = { id: imageId, seed: result.seed, base64: full.base64, bytes: result.bytes || 0 };
-          showPreview(full.base64, `${result.width}×${result.height} · seed ${result.seed} · ${result.steps} steps`);
+          lastImage = { id: result.imageId, seed: result.seed };
+          vary.hidden = false;
           await finish(record('assistant', '', {
             complete: true,
-            attachments: [{ id: imageId, name: 'generated.png', bytes: result.bytes || 0, kind: 'image' }],
+            attachments: [{ id: result.imageId, name: 'generated.png', bytes: result.bytes || 0, kind: 'image' }],
           }));
+          status.textContent = `${result.width}×${result.height} · seed ${result.seed} · ${result.steps} steps`;
         } else if (['FAILED', 'INTERRUPTED', 'CANCELLED'].includes(result.state)) {
           await finish(record('error', result.error || 'Image generation was stopped.'));
           status.textContent = result.error || 'Image generation was stopped.';
@@ -142,9 +140,11 @@ export function bind({ client, busy, appendExchange, appendError, record }) {
     const defaults = DEFAULTS[family];
     steps.value = defaults.steps; stepsOut.textContent = `Steps ${defaults.steps}`;
     cfg.value = defaults.cfg; cfgOut.textContent = `CFG ${Number(defaults.cfg).toFixed(1)}`;
-    status.textContent = `Image model: ${model.name || model.id}`;
+    panel.hidden = true; toggle.setAttribute('aria-expanded', 'false');
+    vary.hidden = true; lastImage = null;
+    refreshSummary();
   };
   const unsubscribe = generation.subscribe(apply);
   apply(generation.imageModel());
-  return () => { unsubscribe(); stopPolling(); if (previewUrl) URL.revokeObjectURL(previewUrl); dock.remove(); };
+  return () => { unsubscribe(); stopPolling(); dock.remove(); };
 }

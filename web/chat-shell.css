@@ -63,13 +63,22 @@ dialog[open]{animation:dialog-in .18s ease-out}
 @keyframes dialog-in{from{opacity:0;transform:translateY(6px) scale(.98)}to{opacity:1;transform:none}}
 .toast{border:1px solid var(--line);box-shadow:var(--menu-shadow);animation:toast-in .18s ease-out}
 @keyframes toast-in{from{opacity:0;transform:translate(-50%,-6px)}to{opacity:1;transform:translate(-50%,0)}}
-/* Image template dock: scrolls inside the chat column so progress, status and preview stay reachable. */
-.image-dock{overflow-y:auto;min-height:0;flex-shrink:1;width:100%;max-width:780px;max-height:62dvh;margin:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent}
-.image-dock form{display:flex;flex-direction:column;gap:10px}
-.image-dock .page-actions{margin:4px 0}
+/* Image template dock: compact prompt bar anchored at the bottom; generation settings live in a collapsible
+   panel above it, so the timeline (the only scroll surface when the panel is closed) keeps almost all height. */
+.image-dock{flex-shrink:0;width:100%;max-width:780px;margin:auto}
+.image-dock form{display:flex;flex-direction:column;gap:8px}
+.image-panel{display:flex;flex-direction:column;gap:8px;max-height:44dvh;overflow-y:auto;scrollbar-width:thin;padding:2px}
+.image-bar{display:flex;gap:8px;align-items:flex-end}
+.image-bar textarea{flex:1;width:auto;min-width:0}
+.image-bar button{flex-shrink:0}
+.image-seed-row{display:flex;gap:8px}
+.image-seed-row input{flex:1;width:auto;min-width:0}
+.image-seed-row button{flex-shrink:0}
+.image-status-row{display:flex;align-items:center;gap:10px}
+.image-status-row p{flex:1;margin:0;min-width:0}
+.image-status-row button{flex-shrink:0}
 .image-sliders{display:flex;flex-direction:column;gap:4px}
-#image-progress{width:100%}
-#image-preview{max-width:100%;max-height:45dvh;object-fit:contain;margin:auto;border-radius:12px}
+#image-progress{width:100%;margin:0}
 .attachment-thumb.large{cursor:pointer}
 .image-viewer{width:min(680px,calc(100vw - 32px));padding:14px}
 .image-viewer img{display:block;width:100%;height:auto;max-height:70dvh;object-fit:contain;border-radius:10px}
