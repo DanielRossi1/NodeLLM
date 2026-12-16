@@ -66,12 +66,11 @@ fun main() {
         check((plan.getOrNull()?.streamed) == when (row.placement) { ContextChoice.Placement.RAM -> false; ContextChoice.Placement.STREAMED -> true; else -> null }) { "row ${row.context} vs plan" }
         check((row.reason != null) == plan.isFailure) { "reason ${row.context}" }
     }
-    // Automatic output (half the window) never takes the room of the fixed prompt: at the minimum window the answer still gets >= 256 tokens.
-    val low = LoadPlanner.Plan(2048, false, 1024, null)
-    val reserved = ContextChoice.withReservedOutput(low, fixed)
-    check(reserved.maximumTokens == 2048 - fixed - ContextChoice.SHORT_MESSAGE && reserved.maximumTokens!! >= ContextChoice.MINIMUM_OUTPUT) { "reserve $reserved" }
-    check(ContextChoice.withReservedOutput(LoadPlanner.Plan(2048, false, null, null), fixed).maximumTokens == null) { "manual keeps its own limit" }
-    check(ContextChoice.withReservedOutput(LoadPlanner.Plan(32768, true, 16384, null), fixed).maximumTokens == 16384)
+    // Automatic output never takes the room of the fixed prompt: the planner reserves it, and the minimum keeps a useful answer.
+    val lowPlan = LoadPlanner.plan(dense, format, 3500 * mib, total, null, true, 2048, false, fixed)
+    check(lowPlan.maximumTokens == ContextChoice.outputFor(lowPlan.context, fixed) && lowPlan.maximumTokens!! >= AutomaticLimits.MINIMUM_USEFUL_ANSWER) { "reserve $lowPlan" }
+    check(ContextChoice.outputFor(2048, fixed) == 2048 - fixed - ContextChoice.SHORT_MESSAGE && ContextChoice.outputFor(2048, 0) == 1024) { "output reserve" }
+    check(LoadPlanner.plan(dense, format, 3500 * mib, total, null, false, 2048, false, fixed).maximumTokens == null) { "manual keeps its own limit" }
     check(FixedPrompt.estimate(listOf("x".repeat(3500))) == FixedPrompt.TEMPLATE_TOKENS + 1000 && FixedPrompt.estimate(emptyList(), 2) == FixedPrompt.TEMPLATE_TOKENS + 2 * FixedPrompt.TOOL_TEMPLATE_TOKENS) { "fixed prompt estimate" }
     println("Context choice checks passed: range, minimum from the fixed prompt, steps, defaults for dense/mixture/huge, preview equals the planner")
 }

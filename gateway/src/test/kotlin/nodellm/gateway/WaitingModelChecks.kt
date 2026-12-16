@@ -28,6 +28,7 @@ fun waitingModelChecks() {
     var wanted = 0
     // The master is an identity of Role.MASTER; API keys always resolve to Role.USER.
     val engine = JobEngine(PriorityScheduler(QueuePolicy()), backend, { true }, modelWanted = { wanted++ }, queuesWithoutModel = true)
+    check(engine.millisSinceGenerationEnd() == null) { "no generation has ended yet" }
     val request = GenerationRequest.parse("""{"model":"test","prompt":"hi","parameters":{"maximumTokens":8}}""".toByteArray())
     try {
         val parked = engine.submit(waitingMaster, request)
@@ -41,6 +42,8 @@ fun waitingModelChecks() {
         waitUntil { engine.result(waitingMaster, parked.id)?.get("state") == JobState.COMPLETED }
         check(engine.result(waitingMaster, parked.id)?.get("output") == "loaded answer")
         check(engine.result(waitingMaster, parked.id)?.get("waitingForModel") == false)
+        // The thread sweep waits after a generation ends: the timestamp is set once a generation has finished.
+        check(engine.millisSinceGenerationEnd()?.let { it >= 0 } == true) { "a finished generation starts the quiet period" }
     } finally { engine.close() }
     // Timeout without any model: the request expires with the explicit no-model message, not a generic failure.
     var now = 0L

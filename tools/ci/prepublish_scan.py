@@ -2,7 +2,11 @@
 
 Findings matched by the reviewed allowlist (prepublish_allow.py) are listed separately with their reason
 and do not fail the scan. Unallowed findings and stale allowlist entries exit 1; a bad allowlist exits 2.
+
+With --history, every blob reachable from any ref is scanned with the same rules and no allowlist: the report holds
+counts and paths only, and any hit exits 1.
 """
+import argparse
 import bisect
 import re
 import sys
@@ -11,12 +15,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gitignore_walk import list_committable  # noqa: E402
+from prepublish_history import history_blobs  # noqa: E402
 from prepublish_allow import ALLOWLIST_PATH, Allowlist, is_self_exempt, load_allowlist  # noqa: E402
 
 LARGE_BYTES = 50 * 1024 * 1024
 CONTENT_PATTERNS = {
     "private-key": r"-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY",
     "github-token": r"gh[pousr]_[A-Za-z0-9]{30,}",
+    "github-fine-grained-pat": r"github_pat_[A-Za-z0-9_]{20,}",
+    "slack-token": r"xox[abposr]-[A-Za-z0-9-]{10,}",
+    "jwt": r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}",
+    # Placeholder words are skipped: a token containing example, xxxx, placeholder, dummy or redacted is documentation.
+    "bearer-token": r"[Bb]earer\s+(?![^\s\"'<>]*(?i:example|xxxx|placeholder|dummy|redacted))[A-Za-z0-9._~+/=-]{20,}",
     "huggingface-token": r"hf_[A-Za-z0-9]{30,}",
     "api-key-sk": r"sk-(?:ant-|proj-)?[A-Za-z0-9_-]{20,}",
     "aws-access-key": r"AKIA[0-9A-Z]{16}",
@@ -52,15 +62,23 @@ def is_binary(data: bytes) -> bool:
     return b"\x00" in data[:8192]
 
 
-def scan_file(root: Path, rel: str, findings: list[Finding], patterns: dict[str, re.Pattern]) -> None:
-    path = root / rel
-    size = path.stat().st_size
+def name_findings(rel: str, size: int, findings: list[Finding], ai_terms: re.Pattern | None) -> None:
+    """File-level rules: size, model-weight suffixes, sensitive names and (when configured) AI-trace names."""
+    if (ai_terms and ai_terms.search(rel)) or rel.startswith(UNPUBLISHED_DIR):  # file names are checked too
+        findings.append((rel, 0, "ai-trace", ""))
     if size > LARGE_BYTES:
         findings.append((rel, 0, "large-file-over-50MB", ""))
     if rel.lower().endswith(MODEL_SUFFIXES):
         findings.append((rel, 0, "model-weights-or-binary-model", ""))
     if SENSITIVE_NAMES.search(rel):
         findings.append((rel, 0, "sensitive-file-name", ""))
+
+
+def scan_file(root: Path, rel: str, findings: list[Finding], patterns: dict[str, re.Pattern],
+              ai_terms: re.Pattern | None) -> None:
+    path = root / rel
+    size = path.stat().st_size
+    name_findings(rel, size, findings, ai_terms)
     if size > LARGE_BYTES or size == 0:
         return
     data = path.read_bytes()
@@ -102,17 +120,48 @@ def write_report(output: Path, files: list[str], unallowed: list[Finding], allow
     output.write_text("\n".join(lines), encoding="utf-8")
 
 
+def write_history_report(output: Path, blobs: int, hits: list[Finding]) -> None:
+    counts = Counter(kind for _, _, kind, _ in hits)
+    lines = ["# Pre-publish history scan", "",
+             f"Blobs scanned: {blobs}. Hits: {len(hits)}.",
+             "Values are never printed: only path, line and finding type.", "",
+             "## Hits by type", "", "| Type | Count |", "| --- | --- |"]
+    lines += [f"| {kind} | {count} |" for kind, count in sorted(counts.items())]
+    lines += ["", "## Hits", "", "| Path | Line | Type |", "| --- | --- | --- |"]
+    lines += [f"| {rel} | {number or '-'} | {kind} |" for rel, number, kind, _ in hits] + [""]
+    output.write_text("\n".join(lines), encoding="utf-8")
+
+
+def run_history(root: Path, output: Path, ai_terms: re.Pattern | None) -> int:
+    patterns = dict(COMPILED, **({"ai-trace": ai_terms} if ai_terms else {}))
+    hits: list[Finding] = []
+    blob_count = 0
+    for rel, data in history_blobs(root, LARGE_BYTES):
+        blob_count += 1
+        name_findings(rel, len(data), hits, ai_terms)
+        if not is_binary(data):
+            scan_text(rel, data.decode("utf-8", errors="replace"), hits, patterns)
+    write_history_report(output, blob_count, hits)
+    print(f"prepublish-scan --history: {blob_count} blobs, {len(hits)} hits (values not printed) -> {output}")
+    return 1 if hits else 0
+
+
 def main() -> int:
-    root = Path(sys.argv[1]).resolve()
-    output = Path(sys.argv[2])
-    files = list_committable(root)
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("root", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--history", action="store_true", help="scan every blob reachable from any git ref")
+    arguments = parser.parse_args()
+    root = arguments.root.resolve()
+    output = arguments.output
     ai_terms = load_ai_terms(root)
+    if arguments.history:
+        return run_history(root, output, ai_terms)
+    files = list_committable(root)
     patterns = dict(COMPILED, **({"ai-trace": ai_terms} if ai_terms else {}))
     findings: list[Finding] = []
     for rel in files:
-        if (ai_terms and ai_terms.search(rel)) or rel.startswith(UNPUBLISHED_DIR):  # file names are checked too
-            findings.append((rel, 0, "ai-trace", ""))
-        scan_file(root, rel, findings, patterns)
+        scan_file(root, rel, findings, patterns, ai_terms)
     known_rules = set(CONTENT_PATTERNS) | {"ai-trace"} | set(FILE_RULES)
     try:
         allowlist = Allowlist(load_allowlist(root / ALLOWLIST_PATH, known_rules))

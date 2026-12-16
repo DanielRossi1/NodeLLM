@@ -21,7 +21,8 @@ void route(ggml_log_level level, const char *text, void *) {
     auto decision = log_filter::classify(level, text);
     if (!decision.keep) return;
 #ifdef __ANDROID__
-    __android_log_print(level >= GGML_LOG_LEVEL_WARN ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "NodeLLM-llama", "%s", decision.text.c_str());
+    const bool warning = level >= GGML_LOG_LEVEL_WARN && !decision.benign;
+    __android_log_print(warning ? ANDROID_LOG_WARN : ANDROID_LOG_INFO, "NodeLLM-llama", "%s", decision.text.c_str());
 #endif
     ring().push(std::move(decision.text));
 }

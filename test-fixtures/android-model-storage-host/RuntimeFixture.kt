@@ -4,6 +4,7 @@ package nodellm.android
 import java.io.File
 import nodellm.core.*
 import nodellm.gateway.JobEngine
+import nodellm.gateway.NodeActivity
 
 class FixturePreferences {
     val values = mutableMapOf<String, Any>()
@@ -39,11 +40,17 @@ class FixtureContext(val filesDir: File) : android.content.Context() {
         return type.cast(if (type == android.app.ActivityManager::class.java) manager else connectivity)
     }
 }
-class FixtureOperations { fun requireIdle(insideModelTask: Boolean = false) {} }
 class FixtureSecret { fun read(): String? = null }
-class FixtureTask { fun view() = mapOf("state" to "READY") }
+/** The model task of the product ModelTask: its state decides whether a load or an import is running. */
+class FixtureTask { var state = "READY"; fun view() = mapOf("state" to state) }
+/** Records prompt-cache cleanups with whether the model file still existed at that moment (the cleanup must run first). */
+class FixturePrefixCache {
+    val removals = mutableListOf<Pair<String, Boolean>>()
+    fun removeFilesOf(file: File): Int { removals += file.name to file.exists(); return 0 }
+}
 class NativeBackend {
     var mutationAttempts = 0
+    val prefix = FixturePrefixCache()
     var nativeLoads = 0
     var closes = 0
     /** Set by a check that exercises the successful native load; the loaded context is then recorded. */
@@ -101,6 +108,7 @@ class FixtureTuning {
 /** Warm-up is a background thread on the device; the storage checks only need the call to exist. */
 class FixturePrefixWarmup { fun afterLoad() {} }
 class FixtureDiffusionBackend {
+    val loaded: nodellm.gateway.ImageModelInfo? = null
     fun load(file: File, id: String, name: String, family: String, threads: Int): Unit = error("Unexpected diffusion load")
     fun close() {}
 }
@@ -122,7 +130,8 @@ class NodeRuntime(root: File) : AutoCloseable {
     val diffusionBackend = FixtureDiffusionBackend()
     val modelPresets = ModelPresets(File(root, "presets"))
     val engine = JobEngine(PriorityScheduler(QueuePolicy()), null)
-    val operations = FixtureOperations()
+    /** The same activity rules as the product: a load or import in the model task is busy, the other work is idle here. */
+    val operations = NodeActivity({ false }, { false }, { false }, { modelTask.state in setOf("IMPORTING", "LOADING") })
     val huggingFaceSecret = FixtureSecret()
     val modelTask = FixtureTask()
     val modelStorage = ModelStorage(this)

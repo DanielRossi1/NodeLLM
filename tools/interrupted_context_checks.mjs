@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {prepare} from '../web/chat-context.js';
-import {splitReasoning,update} from '../web/message-renderer.js';
+import {update} from '../web/message-renderer.js';
+import {splitReasoning} from '../web/message-reasoning-split.js';
 class Node{
   constructor(tag){this.tag=tag;this.dataset={};this.children=[];this.style={};}
   append(...children){this.children.push(...children);}

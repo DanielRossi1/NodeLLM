@@ -61,8 +61,8 @@ object CodeRunTool {
     /** Short model-facing notes per language; the full notes stay in [SandboxLanguage.note] for the admin view. */
     private val briefs = mapOf(
         "javascript" to "IEEE doubles; BigInt for exact integers.",
-        "python" to "Exact integers. Stdlib subset: math, cmath, json, re, collections, random, struct, binascii, heapq, io (StringIO), pytest, unittest. " +
-            "Files test_*.py or *_test.py run every test_ function and TestCase test method (pytest and unittest styles).",
+        "python" to "MicroPython 1.29. Exact integers. Stdlib subset: math, cmath, json, re, collections, random, struct, binascii, heapq, io (StringIO), pytest, unittest. " +
+            "Files test_*.py or *_test.py run every test_ function (pytest and unittest styles).",
         "lua" to "Lua 5.4 base, string, table, math, utf8, coroutine; no require, files or network.",
         "sql" to "SQLite, a new empty in-memory database per run; separate statements with ';'.")
 
@@ -70,11 +70,10 @@ object CodeRunTool {
      *  schema cannot express as one required set, so every argument is optional and the descriptions state the two forms. */
     fun schema(inWork: Boolean = false): ModelTool {
         val languages = listing()
-        val seconds = SandboxLanguages.all.first().limits.externalTimeoutMs / 1000
-        val description = "Sandboxed run: no files or network, print() for output, $seconds s limit. " +
-            (if (inWork) "Use EITHER code with language (inline snippet) OR path alone to run a saved Work project file (modules in the project are importable); never both. "
+        val description = "Sandboxed run: no files or network, print() for output. " +
+            (if (inWork) "Give code with language, or path alone to run a saved Work project file; never both. "
             else "Pass code with language. ") +
-            SandboxLanguages.available().joinToString(" ") { "${it.label}: ${briefs[it.id] ?: it.note}" }
+            SandboxLanguages.available().joinToString(" ") { "${it.label}: ${briefs[it.id] ?: it.note}" } + " " + limitSentence()
         val language = "Language id, one of: $languages. Required with code" +
             (if (inWork) "; with path the file extension selects it when left out." else ".")
         val more = listOfNotNull(
@@ -83,6 +82,13 @@ object CodeRunTool {
             "stdin" to "Leave empty: no language reads standard input yet.")
         return ModelTool(NAME, description, "code", "Source code, at most ${sourceLimits()}. Pass it with language, not with path.", more,
             optional = if (inWork) setOf("code", "language", "path", "stdin") else setOf("stdin"))
+    }
+
+    /** The run limits in words: the model reads them here, only when the tool is offered. */
+    fun limitSentence(): String {
+        val limits = SandboxLanguages.all.first().limits
+        return "Each run stops after ${limits.externalTimeoutMs / 1000} seconds, with ${limits.memoryBytes / (1024 * 1024)} MiB of memory, " +
+            "${limits.outputBytes / 1024} KiB of output and ${limits.sourceBytes / 1024} KiB of source."
     }
 
     /** The schema offered for [name], or null when the name is not the offered code tool. Earlier names are not offered. */

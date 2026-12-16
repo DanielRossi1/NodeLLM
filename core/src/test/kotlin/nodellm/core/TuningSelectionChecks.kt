@@ -6,13 +6,16 @@ private fun evidence(threads: Int, median: Double, accepted: Boolean = true) =
 
 fun main() {
     // Candidates run from the default downwards and never exceed four threads (no A55 cores in the sweep).
-    check(TuningCandidates.decode(topology(4)) == listOf(4, 3, 2) && TuningCandidates.batch(topology(4)) == listOf(4, 2))
-    check(TuningCandidates.decode(topology(8)) == listOf(4, 3, 2) && TuningCandidates.batch(topology(8)) == listOf(4, 2))
+    check(TuningCandidates.decode(topology(4)) == listOf(4, 3) && TuningCandidates.batch(topology(4)) == listOf(4, 2))
+    check(TuningCandidates.decode(topology(8)) == listOf(4, 3) && TuningCandidates.batch(topology(8)) == listOf(4, 2))
     check(TuningCandidates.decode(topology(3)) == listOf(3, 2) && TuningCandidates.batch(topology(3)) == listOf(3, 1))
     check(TuningCandidates.decode(topology(2)) == listOf(2) && TuningCandidates.batch(topology(2)) == listOf(2, 1))
     check(TuningCandidates.decode(topology(1)) == listOf(1) && TuningCandidates.batch(topology(1)) == listOf(1))
     val big = CpuTopology(listOf(CpuCluster(2_000_000, listOf(0, 1, 2, 3)), CpuCluster(1_000_000, listOf(4, 5, 6, 7))), 8, true)
-    check(TuningCandidates.decode(big) == listOf(4, 3, 2) && TuningCandidates.batch(big) == listOf(4, 2)) { "4+4 candidates" }
+    check(TuningCandidates.decode(big) == listOf(4, 3) && TuningCandidates.batch(big) == listOf(4, 2)) { "4+4 candidates" }
+    // Budget derivation: 16 benches x 20 s x 125 % = 400 s; the planned bench time (320 s) stays inside six minutes.
+    check(TuningPolicy.MAXIMUM_BENCHES == 16 && TuningPolicy.BUDGET_MILLIS == 400_000L) { "budget: ${TuningPolicy.BUDGET_MILLIS}" }
+    check(TuningPolicy.MAXIMUM_BENCHES * TuningPolicy.BENCH_MILLIS <= 6 * 60_000L) { "planned bench time within six minutes" }
     check(TuningCandidates.decode(topology(64)).first() == TuningPolicy.MAXIMUM_CANDIDATE_THREADS)
     // Unreadable sysfs: no sweep at all; the plan default is clamp(logicalCpus / 2, 1, 4), never 8 threads on the A55 cores.
     val unreadable = CpuTopologyClassifier.discover({ null }, 8)

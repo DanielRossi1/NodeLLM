@@ -1,6 +1,6 @@
 import {controls} from './model-cache.js';
 import * as threads from './model-threads.js';
-import { checkboxInput, checkboxRow } from './checkbox-row.js';
+import { presetToggle } from './checkbox-row.js';
 const fields = {contextSize:['Context (tokens)',128,1048576,1],threads:['CPU threads',1,32,1],maximumTokens:['Output limit (tokens)',1,1048575,1],
   temperature:['Temperature',0,2,'any'],topP:['Top p',.01,1,'any'],topK:['Top K (0 = disabled)',0,10000,1],minP:['Min p',0,1,'any'],
   repeatPenalty:['Repeat penalty',.1,2,'any'],repeatLastN:['Last generated tokens',0,8192,1],seed:['Seed (blank = random)',0,4294967294,1],
@@ -24,25 +24,26 @@ export function editor(root,id,client,active,isLoaded=()=>false,descriptor={},lo
         input.required = name !== 'seed'; input.value = (name in preset ? preset[name] : preset.generation[name]) ?? ''; inputs[name] = input;
         row.append(caption,input); grid.append(row);
       }
-      const automaticThreads = checkboxInput(`preset-${id}-automatic-threads`, !!preset.automaticThreads);
-      const threadsRow = checkboxRow(automaticThreads, 'Automatic threads: tune CPU threads on this phone (CPU threads below is the manual value)');
+      const threadsRow = presetToggle(id, 'automatic-threads', 'Automatic threads: tune CPU threads on this phone (CPU threads below is the manual value)', !!preset.automaticThreads);
+      const automaticThreads = threadsRow.querySelector('input');
       inputs.automaticThreads = automaticThreads;
       const threadStatus = document.createElement('div'); threadStatus.id = `preset-${id}-threads-status`; threadStatus.className = 'preset-threads';
       let tuning = null;
       const retune = async () => { await client('/api/admin/model/retune', {method:'POST', body:'{}'}); tuning = (await client('/api/admin/node')).threadTuning ?? null; renderThreads(); };
       const renderThreads = () => threads.render(threadStatus, isLoaded() ? tuning : null, automaticThreads.checked, isLoaded() ? retune : null);
       automaticThreads.addEventListener('change', renderThreads);
-      const automatic = checkboxInput(`preset-${id}-automatic`, !!preset.automatic);
-      const automaticRow = checkboxRow(automatic, 'Automatic context and output from free RAM');
+      const automaticRow = presetToggle(id, 'automatic', 'Automatic context and output from free RAM', !!preset.automatic);
+      const automatic = automaticRow.querySelector('input');
       inputs.automatic = automatic;
-      const streaming = checkboxInput(`preset-${id}-streaming`, !!preset.streaming);
-      const streamingRow = checkboxRow(streaming, 'Storage streaming: read weights from storage on demand (slow; RAM holds only KV cache)');
+      const streamingRow = presetToggle(id, 'streaming', 'Storage streaming: read weights from storage on demand (slow; RAM holds only KV cache)', !!preset.streaming);
+      const streaming = streamingRow.querySelector('input');
       inputs.streaming = streaming;const streamingNote=document.createElement('p');streamingNote.className='preset-note';streamingNote.textContent='Experimental. Dense models larger than RAM run very slowly; MoE models benefit most.';
       const advanced = document.createElement('details'), advancedTitle = document.createElement('summary'), batchGrid = document.createElement('div');
       advancedTitle.textContent = 'Advanced engine settings'; batchGrid.className = 'preset-grid'; advanced.append(advancedTitle, batchGrid);
-      const weightsInRam = checkboxInput(`preset-${id}-weights-in-ram`, !!preset.weightsInRam);
+      const weightsRow = presetToggle(id, 'weights-in-ram', 'Weights in RAM (no mmap): read every weight into app memory at load. Uses more RAM than mapped weights; takes effect at the next load. Not with storage streaming.', !!preset.weightsInRam);
+      const weightsInRam = weightsRow.querySelector('input');
       weightsInRam.disabled = !!preset.streaming; inputs.weightsInRam = weightsInRam;
-      advanced.append(checkboxRow(weightsInRam, 'Weights in RAM (no mmap): read every weight into app memory at load. Uses more RAM than mapped weights; takes effect at the next load. Not with storage streaming.'));
+      advanced.append(weightsRow);
       streaming.addEventListener('change', () => { weightsInRam.disabled = streaming.checked; if (streaming.checked) weightsInRam.checked = false; });
       for (const [name, caption, value] of [['batchSize', 'Prompt batch (tokens; 0 = automatic: 512 when streaming, otherwise 256)', preset.batchSize ?? 0],
         ['microBatchSize', 'Physical micro-batch (tokens; 0 = same as prompt batch)', preset.microBatchSize ?? 0]]) {

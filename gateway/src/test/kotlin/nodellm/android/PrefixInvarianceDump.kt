@@ -4,6 +4,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Base64
 import nodellm.core.*
+import nodellm.gateway.NativePrompt
 
 /**
  * Prints the real NativePrompt encodings of a warm-up and of a SHORT and a STANDARD turn that share one signature, one
@@ -17,7 +18,7 @@ fun main() {
     val warmTurn = listOf(ChatMessage("user", "Warm-up."))
     val shortTurn = listOf(ChatMessage("user", "Ciao"))
     val standardTurn = listOf(ChatMessage("user", "Spiega la differenza fra un compilatore e un interprete in dettaglio"))
-    val warm = PrefixSignature.decode(PrefixSignature.of(base, promptTokens = 1331, prefillMillis = 26_000).encode()).warmUpParameters()
+    val warm = PrefixSignature.decode(PrefixSignature.of(base, promptTokens = 1331, rate = PrefixRate(1024, 26_000)).encode()).warmUpParameters()
     val scenarios = listOf(
         Triple("warm", NativePrompt("SYSTEM", warm, now = now, turnMessages = warmTurn), warmTurn),
         Triple("short", NativePrompt("SYSTEM", base, now = now, turnMessages = shortTurn), shortTurn),

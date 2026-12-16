@@ -3,6 +3,8 @@ package nodellm.android
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.net.Uri
+import android.util.Log
+import android.webkit.ConsoleMessage
 import android.webkit.ValueCallback
 import android.webkit.WebView
 import android.webkit.RenderProcessGoneDetail
@@ -38,6 +40,11 @@ object LocalWebSurface {
             override fun onJsAlert(view: WebView, url: String, message: String, result: JsResult) = PageDialogs.alert(view, message, result)
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams) =
                 chooser?.invoke(callback, params) ?: false
+            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
+                WebConsoleLog.consoleLine(message.messageLevel().name, message.sourceId().orEmpty(), message.lineNumber(), message.message().orEmpty())
+                    ?.let { Log.w(WebConsoleLog.TAG, it) }
+                return false
+            }
         }
     }
 }

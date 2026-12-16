@@ -36,3 +36,24 @@ __pycache__/
 
 # Note di revisione locali
 BUG-HUNTING.txt
+
+# Secrets, signing material and model weights: never publish by accident (security audit 2026-12-13, W-2/6.1).
+*.p12
+*.pfx
+*.pem
+*.key
+google-services.json
+*.gguf
+*.bak
+backups/
+/models/
+
+# Local process documents, agent instructions and exchange directories: they stay on this machine and are
+# excluded by rule here (not only by a local .git/info/exclude, which does not travel with a clone).
+/AGENTS.md
+/AGENTE.md
+/.agente/
+/chat/
+scratchpad/
+/docs/piano-agente.md
+/docs/coordinamento.md

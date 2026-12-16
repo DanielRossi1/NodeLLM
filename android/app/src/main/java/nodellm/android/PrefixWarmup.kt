@@ -5,8 +5,9 @@ import android.util.Log
 import nodellm.core.FinishReason
 import nodellm.core.PrefixSignature
 import nodellm.core.PrefixWarmupChoice
-import nodellm.core.PrefixWarmupSource
 import nodellm.core.PrefixWarmupPolicy
+import nodellm.core.PrefixWarmupSchedule
+import nodellm.core.PrefixWarmupSource
 import nodellm.gateway.DefaultChatTools
 import nodellm.gateway.PersonalTurn
 
@@ -44,41 +45,70 @@ class PrefixWarmup(private val node: NodeRuntime) {
             ?: run { Log.i(TAG, "Prefix warm-up skipped: no model is loaded"); return }
         while (node.engine.switchingModel()) Thread.sleep(POLL_MILLIS) // the load that started this finishes first
         if (node.backend.handle != handle) { Log.i(TAG, "Prefix warm-up skipped: the model changed before it started"); return }
-        val started = SystemClock.elapsedRealtime()
         val (chat, source) = PrefixWarmupChoice.choose(node.backend.prefix.savedSignature(), current)
-        warmOne(handle, chat, source, started)
+        warmOne(handle, chat, source)
         val savedWork = node.backend.prefix.savedWorkSignatures()
         val work = PrefixWarmupChoice.chooseWork(savedWork, current)
         if (work == null) { Log.i(TAG, PrefixWarmupChoice.workSkipLine(savedWork.size)); return }
-        warmOne(handle, work, PrefixWarmupSource.SAVED, started, kind = WORK_KIND)
+        warmOne(handle, work, PrefixWarmupSource.SAVED, kind = WORK_KIND)
     }
 
-    private fun warmOne(handle: Long, signature: PrefixSignature, source: PrefixWarmupSource, started: Long, kind: String? = null) {
+    /**
+     * Runs the progressive warm-up of one signature: chunks of [PrefixWarmupSchedule.CHUNK_TOKENS], each saved by the engine.
+     * A stop (a queued request, a model change, a chunk over its rate-derived limit) keeps the chunks already saved.
+     */
+    private fun warmOne(handle: Long, signature: PrefixSignature, source: PrefixWarmupSource, kind: String? = null) {
         // The chat log lines keep their format; a Work warm-up is tagged so both kinds can be read apart in logcat.
         val tag = if (kind == null) "Prefix warm-up" else "Prefix warm-up kind=$kind"
-        Log.i(TAG, "Prefix warm-up signature: kind=${PrefixSignature.kindOf(signature.tools)} source=${source.name.lowercase()}")
+        Log.i(TAG, "Prefix warm-up signature: kind=${PrefixSignature.kindOf(signature.tools, signature.builtinTools, signature.externalServers)} source=${source.name.lowercase()}")
         val streamed = node.backend.loadedStreaming
-        if (!PrefixWarmupPolicy.allowed(streamed, signature.promptTokens, signature.prefillMillis)) {
-            Log.i(TAG, "$tag skipped: streamed model, prefill of ${signature.prefillMillis} ms (0 when not measured yet)")
+        if (!PrefixWarmupPolicy.allowed(streamed, signature.promptTokens, signature.rate)) {
+            Log.i(TAG, "$tag skipped: streamed model, rate ${signature.rate.tokens} tokens in ${signature.rate.millis} ms (not trusted or too slow)")
             return
         }
         if (node.backend.handle != handle) { Log.i(TAG, "$tag skipped: the model changed"); return }
         if (node.backend.requestWaiting()) { Log.i(TAG, "$tag skipped: a request is waiting"); return }
-        var stopped: String? = null
-        val report = node.backend.prefix.warm(signature) {
-            if (stopped == null) stopped = PrefixWarmupPolicy.stopReason(SystemClock.elapsedRealtime() - started,
-                node.backend.handle != handle, node.engine.switchingModel(), node.backend.requestWaiting())
-            stopped != null
+        val started = SystemClock.elapsedRealtime()
+        var last: PrefixCacheSupport.Report? = null
+        val result = PrefixWarmupSchedule.run(signature.promptTokens, signature.rate) { target, limit ->
+            val (chunk, report) = warmChunk(handle, signature, target, limit)
+            last = report ?: last
+            chunk
         }
-        if (report == null) { Log.i(TAG, "$tag skipped: no model is loaded"); return }
-        val timings = report.outcome.timings
-        val prefixSource = when (timings?.prefixSource) { 1 -> "ram"; 2 -> "disk"; 0 -> if (report.prefixTokens > 0) "built" else "none"; else -> "none" }
+        // The chunks that finished measured this device: the next warm-up of this model derives its limits from the stored rate.
+        if (result.rate != signature.rate) node.backend.prefix.recordWarmUpRate(signature, result.rate)
+        val timings = last?.outcome?.timings
+        val prefixSource = when (timings?.prefixSource) { 1 -> "ram"; 2 -> "disk"; 0 -> if (result.boundary > 0) "built" else "none"; else -> "none" }
         val elapsed = SystemClock.elapsedRealtime() - started
-        val cancelled = report.outcome.reason == FinishReason.CANCELLED
-        val result = if (cancelled) "stopped (${stopped ?: "cancelled"})" else "done"
-        if (kind == null) Log.i(TAG, "Prefix warm-up $result: planned ${report.prefixTokens} prefix tokens of ${report.promptTokens}, " +
+        if (result.stopped != null) { Log.i(TAG, "$tag ${PrefixWarmupPolicy.stoppedLine(result.stopped, result.boundary)} ms=$elapsed source=$prefixSource"); return }
+        if (kind == null) Log.i(TAG, "Prefix warm-up done: planned ${result.boundary} prefix tokens of ${last?.promptTokens ?: 0}, " +
             "source=$prefixSource, ms=$elapsed, reused=${timings?.reusedTokens ?: 0}")
-        else Log.i(TAG, "$tag $result tokens=${report.prefixTokens} ms=$elapsed source=$prefixSource reused=${timings?.reusedTokens ?: 0}")
+        else Log.i(TAG, "$tag done tokens=${result.boundary} ms=$elapsed source=$prefixSource reused=${timings?.reusedTokens ?: 0}")
+    }
+
+    /** One chunk under the inference lock; the stop reason is polled between batches. Null report when no model is loaded. */
+    private fun warmChunk(handle: Long, signature: PrefixSignature, target: Int, limit: Long):
+        Pair<PrefixWarmupSchedule.Chunk, PrefixCacheSupport.Report?> {
+        val started = SystemClock.elapsedRealtime()
+        var stopped: String? = null
+        var polls = 0
+        val report = node.backend.prefix.warm(signature, target) {
+            // The first poll comes before the chunk's first batch, so free RAM is judged once, before the chunk starts. A saved
+            // copy restored from disk decodes nothing and never polls, so a warm cache is not held back by memory.
+            if (stopped == null) stopped = PrefixWarmupPolicy.stopReason(SystemClock.elapsedRealtime() - started,
+                node.backend.handle != handle, node.engine.switchingModel(), node.backend.requestWaiting(), limit,
+                memoryLow = polls == 0 && PrefixWarmupPolicy.lowMemory(node.modelStorage.availableRam()))
+            polls++
+            stopped != null
+        } ?: return PrefixWarmupSchedule.Chunk(0, "no-model") to null
+        // The engine stopped the chunk for memory (KV growth guard): its prefix is not saved, so the chunk does not count as planned.
+        if (report.outcome.reason == FinishReason.LOW_MEMORY) return PrefixWarmupSchedule.Chunk(0, PrefixWarmupPolicy.LOW_MEMORY) to report
+        val cancelled = report.outcome.reason == FinishReason.CANCELLED
+        Log.i(TAG, "Prefix warm-up chunk target=$target limit=${limit}ms planned=${report.prefixTokens} " +
+            "ms=${SystemClock.elapsedRealtime() - started} cancelled=$cancelled")
+        val timings = report.outcome.timings
+        return PrefixWarmupSchedule.Chunk(report.prefixTokens, if (cancelled) stopped ?: "cancelled" else null,
+            timings?.reusedTokens ?: 0, timings?.prefillMs ?: 0) to report
     }
 
     private companion object {

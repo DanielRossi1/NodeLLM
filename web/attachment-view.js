@@ -1,6 +1,7 @@
 import {thumb, imageBlob} from './attachment-image.js';
 import {deliver} from './message-export.js';
 import {openDialog} from './dialog-open.js';
+import {onUserReset} from './api.js';
 const size = bytes => `${(bytes / 1024).toLocaleString('en', {maximumFractionDigits: 1})} KiB`;
 const status = file => file.reason || ({UPLOADING: 'Loading…', PREPARING: 'Preparing…', READY: file.usable ? 'Ready' : 'Unusable', FAILED: 'Error'})[file.state];
 /** The composer's draft row: a thumbnail for each prepared image, a status line and a remove button (text via textContent only). */
@@ -15,7 +16,11 @@ export function paint(root, files, remove) {
     row.append(info, button); root.append(row);
   }
 }
-let viewer = null, viewerImage = null, viewerNote = null, viewerBlob = null, viewerUrl = null, viewerFile = null;
+let viewer = null, viewerImage = null, viewerNote = null, viewerBlob = null, viewerUrl = null, viewerFile = null, viewerRequest = 0;
+/** Drops the open image and invalidates any load still in flight, so a late reply cannot show or save the wrong picture. */
+function releaseViewer() { viewerRequest++; viewerBlob = null; viewerFile = null; if (viewerUrl) URL.revokeObjectURL(viewerUrl); viewerUrl = null; }
+/** Sign-out or another key: an open picture of the previous user is closed and its blob revoked, so it cannot be saved or shared by the next user. */
+onUserReset(() => { if (viewer?.open) viewer.close(); releaseViewer(); viewerImage?.removeAttribute?.('src'); });
 /** Full-size view of a sent image with Save/Share, so generated and attached pictures stay reachable after the chat is reopened. */
 function openViewer(file) {
   if (!viewer) {
@@ -35,16 +40,16 @@ function openViewer(file) {
     save.onclick = act(false); share.onclick = act(true); close.onclick = () => viewer.close();
     actions.append(save, share, close);
     viewer.append(viewerImage, actions, viewerNote);
+    viewer.addEventListener('close', releaseViewer);
     document.body.append(viewer);
   }
-  viewerFile = file;
   viewerImage.alt = `Image ${file.name}`;
-  viewerNote.textContent = 'Loading…'; viewerBlob = null;
+  viewerNote.textContent = 'Loading…'; releaseViewer(); viewerFile = file;
+  const request = viewerRequest;
   imageBlob(file.id).then(blob => {
-    viewerBlob = blob;
-    if (viewerUrl) URL.revokeObjectURL(viewerUrl);
-    viewerUrl = URL.createObjectURL(blob); viewerImage.src = viewerUrl; viewerNote.textContent = '';
-  }, error => { viewerNote.textContent = error.message || 'Image unavailable.'; });
+    if (request !== viewerRequest) return;
+    viewerBlob = blob; viewerUrl = URL.createObjectURL(blob); viewerImage.src = viewerUrl; viewerNote.textContent = '';
+  }, error => { if (request === viewerRequest) viewerNote.textContent = error.message || 'Image unavailable.'; });
   openDialog(viewer);
 }
 /** Attachments of a sent message: image thumbnails from the stored reference, chips for documents. */

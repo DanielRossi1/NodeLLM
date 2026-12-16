@@ -1,141 +1,154 @@
 #!/usr/bin/env bash
 # Web, Node and Python-fixture host checks. Sourced by tools/check.sh (same shell, same order, same environment).
-for source in web/*.js; do node --check "$source"; done
-node tools/dialog_placement_checks.mjs
-node tools/menu_place_checks.mjs
-node tools/dialog_open_checks.mjs
-node tools/a11y_hidden_checks.mjs
-node tools/work_context_checks.mjs
-node tools/message_timings_checks.mjs
-node tools/work_layout_checks.mjs
-node tools/work_run_checks.mjs && node tools/project_archive_checks.mjs && node tools/work_session_checks.mjs && node --experimental-vm-modules tools/work_switch_checks.mjs
-node tools/file_viewer_checks.mjs
-node tools/tool_detail_snapshot_checks.mjs
-node tools/skill_selection_checks.mjs
-node tools/approval_outcome_checks.mjs
-node tools/sandbox_languages_checks.mjs
-node tools/code_highlight_checks.mjs
-node tools/file_tree_checks.mjs
-node tools/file_list_checks.mjs
-node tools/file_editor_checks.mjs
-node tools/chart_checks.mjs
-node tools/visual_contract_checks.mjs
-node tools/visual_json_checks.mjs
-node tools/root_object_closure_checks.mjs
-node tools/visual_json_syntax_checks.mjs
-node tools/diagram_checks.mjs
-node tools/preview_port_checks.mjs
-node tools/html_preview_checks.mjs
-node tools/api_body_preview_checks.mjs
-node tools/unexecuted_call_checks.mjs
-python3 tools/web_asset_serving_checks.py
-python3 tools/html_preview_browser_checks.py
-node tools/attachment_lifecycle_checks.mjs
-node --experimental-vm-modules tools/image_attachment_checks.mjs
-node tools/image_ui_eval_checks.mjs
-node tools/image_chat_checks.mjs
-node tools/node_skills_ui_checks.mjs
-node tools/project_memory_ui_checks.mjs
-node tools/message_export_checks.mjs
-node tools/model_notice_checks.mjs
-node tools/model_threads_checks.mjs
-node tools/checkbox_row_checks.mjs
-node tools/model_library_checks.mjs
-node tools/model_context_checks.mjs
-node --experimental-vm-modules tools/model_preset_refresh_checks.mjs
-node tools/model_download_checks.mjs
-node tools/model_variant_limit_checks.mjs
-node tools/hub_estimate_checks.mjs
-node tools/model_projector_checks.mjs
-node tools/model_memory_checks.mjs
-node tools/model_credit_checks.mjs
-node tools/model_budget_checks.mjs
-node tools/theme_checks.mjs
-node tools/theme_sync_checks.mjs
-node tools/theme_picker_checks.mjs
-node tools/theme_tokens_checks.mjs
-node tools/user_question_checks.mjs
-node tools/model_cache_checks.mjs
-node tools/model_kv_format_checks.mjs
-node tools/model_runtime_checks.mjs
-node tools/parallel_settings_checks.mjs
-node tools/inference_device_checks.mjs
-node tools/continue_checks.mjs
-node tools/continuation_fallback_checks.mjs
-node tools/activity_checks.mjs
-node tools/remembered_access_checks.mjs
-node tools/qr_access_checks.mjs
-node --experimental-vm-modules tools/handoff_bootstrap_checks.mjs
-node tools/english_checks.mjs
-node tools/rendering_checks.mjs
-node tools/content_block_checks.mjs
-node tools/math_checks.mjs
-node tools/reasoning_checks.mjs
-node tools/reasoning_split_checks.mjs
-node tools/reasoning_block_checks.mjs
-node tools/reasoning_flag_checks.mjs
-node tools/pre_admission_stop_checks.mjs
-node tools/admission_checks.mjs
-node tools/chat_admission_checks.mjs
-node tools/live_session_leak_checks.mjs
-node tools/web_checks.mjs
-node tools/web_chat_checks.mjs
-node tools/chat_draft_checks.mjs
-node --experimental-vm-modules tools/navigation_draft_checks.mjs
-node tools/back_navigation_checks.mjs
-node tools/work_back_checks.mjs
-node tools/preset_revision_checks.mjs
-node tools/job_recovery_checks.mjs
-node tools/job_native_recovery_checks.mjs
-node tools/job_coalesce_checks.mjs
-node --experimental-vm-modules tools/job_watch_end_checks.mjs
-node --experimental-vm-modules tools/conversation_output_checks.mjs
-node tools/chat_recovery_checks.mjs
-node tools/chat_run_terminal_checks.mjs
-node --experimental-vm-modules tools/chat_follow_checks.mjs
-node tools/chat_save_limit_checks.mjs
-node tools/checkpoint_checks.mjs
-node tools/interrupted_context_checks.mjs
-node tools/history_checks.mjs
-node tools/workspace_integrity_checks.mjs
-node tools/history_search_checks.mjs
-node tools/chat_list_scope_checks.mjs
-node tools/history_body_checks.mjs
-node tools/history_title_checks.mjs
-node tools/history_transfer_checks.mjs
-node tools/chat_archive_checks.mjs
-node tools/chat_action_checks.mjs
-node tools/message_hold_checks.mjs
-node tools/project_hold_checks.mjs
-node tools/history_removal_checks.mjs
-node tools/history_off_removal_checks.mjs
-node tools/message_window_checks.mjs
-node tools/tool_checks.mjs
-node tools/tool_card_checks.mjs
-node tools/timeline_follow_checks.mjs
-node tools/diff_checks.mjs
-node tools/tool_change_checks.mjs
-node tools/project_move_checks.mjs
-node tools/tool_delete_undo_checks.mjs
-node tools/deleted_files_checks.mjs
-node tools/admin_keys_checks.mjs
-node tools/admin_identity_checks.mjs
-node tools/attachment_upload_checks.mjs
-node tools/prompt_library_checks.mjs
-node tools/tool_controls_checks.mjs
-node tools/project_tool_checks.mjs
-node --experimental-global-webcrypto tools/approval_undo_checks.mjs
-node tools/native_checks.mjs
-node tools/native_bootstrap_checks.mjs
-node tools/workspace_checks.mjs
-node tools/asset_import_checks.mjs
-node tools/license_checks.mjs
-node tools/status_hardware_checks.mjs
-node tools/waiting_model_checks.mjs
-python3 -I tools/instrument_guard_checks.py
-node tools/status_poll_checks.mjs
-python3 tools/model_fixture_checks.py
-python3 tools/gguf_checks.py
-bash tools/check-templates.sh
-node tools/terminal_settle_checks.mjs
-node tools/keyboard_viewport_checks.mjs
+web_failed=; for source in web/*.js; do node --check "$source" || web_failed=1; done
+node tools/dialog_placement_checks.mjs || web_failed=1
+node tools/menu_place_checks.mjs || web_failed=1
+node tools/dialog_open_checks.mjs || web_failed=1
+node tools/a11y_hidden_checks.mjs || web_failed=1
+node tools/work_context_checks.mjs || web_failed=1
+node tools/message_timings_checks.mjs || web_failed=1
+node tools/work_layout_checks.mjs || web_failed=1
+node tools/work_run_checks.mjs || web_failed=1; node tools/project_archive_checks.mjs || web_failed=1; node tools/work_session_checks.mjs || web_failed=1; node --experimental-vm-modules tools/work_switch_checks.mjs || web_failed=1
+node tools/file_viewer_checks.mjs || web_failed=1
+node tools/tool_detail_snapshot_checks.mjs || web_failed=1
+node tools/skill_selection_checks.mjs || web_failed=1
+node tools/approval_outcome_checks.mjs || web_failed=1
+node tools/sandbox_languages_checks.mjs || web_failed=1
+node tools/code_highlight_checks.mjs || web_failed=1
+node tools/file_tree_checks.mjs || web_failed=1
+node tools/file_list_checks.mjs || web_failed=1
+node tools/file_editor_checks.mjs || web_failed=1
+node tools/chart_checks.mjs || web_failed=1
+node tools/visual_contract_checks.mjs || web_failed=1
+node tools/visual_json_checks.mjs || web_failed=1
+node tools/root_object_closure_checks.mjs || web_failed=1
+node tools/visual_json_syntax_checks.mjs || web_failed=1
+node tools/diagram_checks.mjs || web_failed=1
+node tools/preview_port_checks.mjs || web_failed=1
+node tools/html_preview_checks.mjs || web_failed=1; node tools/sandbox_frame_csp_checks.mjs || web_failed=1
+node tools/api_body_preview_checks.mjs || web_failed=1
+node tools/unexecuted_call_checks.mjs || web_failed=1
+python3 tools/web_asset_serving_checks.py || web_failed=1
+python3 tools/html_preview_browser_checks.py || web_failed=1
+node tools/attachment_lifecycle_checks.mjs || web_failed=1
+node --experimental-vm-modules tools/image_attachment_checks.mjs || web_failed=1
+node tools/image_ui_eval_checks.mjs || web_failed=1
+node tools/image_chat_checks.mjs || web_failed=1
+node tools/image_back_to_text_checks.mjs || web_failed=1
+node tools/image_empty_state_checks.mjs || web_failed=1
+node tools/image_chat_race_checks.mjs || web_failed=1
+node tools/image_recovery_checks.mjs || web_failed=1
+node tools/node_skills_ui_checks.mjs || web_failed=1
+node tools/project_memory_ui_checks.mjs || web_failed=1
+node tools/message_export_checks.mjs || web_failed=1
+node tools/model_notice_checks.mjs || web_failed=1
+node tools/model_threads_checks.mjs || web_failed=1
+node tools/preset_toggle_checks.mjs || web_failed=1
+node tools/model_library_checks.mjs || web_failed=1
+node tools/model_context_checks.mjs || web_failed=1
+node --experimental-vm-modules tools/model_preset_refresh_checks.mjs || web_failed=1
+node tools/model_download_checks.mjs || web_failed=1
+node tools/model_page_download_checks.mjs || web_failed=1
+node tools/model_variant_limit_checks.mjs || web_failed=1
+node tools/hub_estimate_checks.mjs || web_failed=1
+node tools/model_projector_checks.mjs || web_failed=1
+node tools/model_memory_checks.mjs || web_failed=1
+node tools/model_credit_checks.mjs || web_failed=1
+node tools/model_budget_checks.mjs || web_failed=1
+node tools/theme_checks.mjs || web_failed=1
+node tools/theme_sync_checks.mjs || web_failed=1
+node tools/theme_picker_checks.mjs || web_failed=1
+node tools/theme_tokens_checks.mjs || web_failed=1
+node tools/design_tokens_checks.mjs || web_failed=1
+node tools/touch_target_checks.mjs || web_failed=1
+node tools/css_interaction_checks.mjs || web_failed=1
+node tools/user_question_checks.mjs || web_failed=1
+node tools/model_cache_checks.mjs || web_failed=1
+node tools/model_kv_format_checks.mjs || web_failed=1
+node tools/model_runtime_checks.mjs || web_failed=1
+node tools/parallel_settings_checks.mjs || web_failed=1
+node tools/inference_device_checks.mjs || web_failed=1
+node tools/continue_checks.mjs || web_failed=1
+node tools/continuation_fallback_checks.mjs || web_failed=1
+node tools/activity_checks.mjs || web_failed=1
+node tools/remembered_access_checks.mjs || web_failed=1; node tools/user_reset_checks.mjs || web_failed=1
+node tools/qr_access_checks.mjs || web_failed=1
+node --experimental-vm-modules tools/handoff_bootstrap_checks.mjs || web_failed=1
+node tools/english_checks.mjs || web_failed=1
+node tools/rendering_checks.mjs || web_failed=1
+node tools/content_block_checks.mjs || web_failed=1
+node tools/math_checks.mjs || web_failed=1; node tools/markdown_redos_checks.mjs || web_failed=1; node tools/markdown_blocks_checks.mjs || web_failed=1
+node tools/markdown_link_checks.mjs || web_failed=1
+node tools/reasoning_checks.mjs || web_failed=1
+node tools/reasoning_split_checks.mjs || web_failed=1
+node tools/reasoning_block_checks.mjs || web_failed=1
+node tools/reasoning_flag_checks.mjs || web_failed=1
+node tools/pre_admission_stop_checks.mjs || web_failed=1
+node tools/admission_checks.mjs || web_failed=1
+node tools/chat_admission_checks.mjs || web_failed=1
+node tools/live_session_leak_checks.mjs || web_failed=1
+node tools/web_checks.mjs || web_failed=1
+node tools/web_chat_checks.mjs || web_failed=1
+node tools/chat_draft_checks.mjs || web_failed=1
+node --experimental-vm-modules tools/navigation_draft_checks.mjs || web_failed=1
+node tools/back_navigation_checks.mjs || web_failed=1
+node tools/work_back_checks.mjs || web_failed=1
+node tools/preset_revision_checks.mjs || web_failed=1
+node tools/job_recovery_checks.mjs || web_failed=1
+node tools/job_native_recovery_checks.mjs || web_failed=1
+node tools/job_coalesce_checks.mjs || web_failed=1
+node --experimental-vm-modules tools/job_watch_end_checks.mjs || web_failed=1
+node --experimental-vm-modules tools/conversation_output_checks.mjs || web_failed=1
+node tools/chat_recovery_checks.mjs || web_failed=1
+node tools/chat_run_terminal_checks.mjs || web_failed=1
+node --experimental-vm-modules tools/chat_follow_checks.mjs || web_failed=1
+node tools/chat_save_limit_checks.mjs || web_failed=1
+node tools/checkpoint_checks.mjs || web_failed=1
+node tools/interrupted_context_checks.mjs || web_failed=1
+node tools/history_checks.mjs || web_failed=1
+node tools/workspace_integrity_checks.mjs || web_failed=1
+node tools/history_search_checks.mjs || web_failed=1
+node tools/history_kind_checks.mjs || web_failed=1; node --experimental-vm-modules tools/history_kind_paths_checks.mjs || web_failed=1
+node tools/chat_list_scope_checks.mjs || web_failed=1
+node tools/history_body_checks.mjs || web_failed=1
+node tools/history_title_checks.mjs || web_failed=1
+node tools/history_transfer_checks.mjs || web_failed=1
+node tools/chat_archive_checks.mjs || web_failed=1
+node tools/chat_action_checks.mjs || web_failed=1
+node tools/message_hold_checks.mjs || web_failed=1
+node tools/project_hold_checks.mjs || web_failed=1
+node tools/history_removal_checks.mjs || web_failed=1
+node tools/history_off_removal_checks.mjs || web_failed=1
+node tools/message_window_checks.mjs || web_failed=1
+node tools/tool_checks.mjs || web_failed=1
+node tools/tool_card_checks.mjs || web_failed=1
+node tools/tool_approval_text_checks.mjs || web_failed=1
+node tools/timeline_follow_checks.mjs || web_failed=1
+node tools/diff_checks.mjs || web_failed=1
+node tools/tool_change_checks.mjs || web_failed=1
+node tools/project_move_checks.mjs || web_failed=1
+node tools/tool_delete_undo_checks.mjs || web_failed=1
+node tools/deleted_files_checks.mjs || web_failed=1
+node tools/admin_keys_checks.mjs || web_failed=1
+node tools/admin_identity_checks.mjs || web_failed=1
+node tools/attachment_upload_checks.mjs || web_failed=1
+node tools/prompt_library_checks.mjs || web_failed=1
+node tools/tool_controls_checks.mjs || web_failed=1
+node tools/mcp_admin_ui_checks.mjs || web_failed=1
+node tools/toggle_switch_checks.mjs || web_failed=1
+node tools/project_tool_checks.mjs || web_failed=1
+node --experimental-global-webcrypto tools/approval_undo_checks.mjs || web_failed=1
+node tools/native_checks.mjs || web_failed=1
+node tools/native_bootstrap_checks.mjs || web_failed=1
+node tools/workspace_checks.mjs || web_failed=1
+node tools/asset_import_checks.mjs || web_failed=1
+node tools/license_checks.mjs || web_failed=1
+node tools/status_hardware_checks.mjs || web_failed=1
+node tools/waiting_model_checks.mjs || web_failed=1
+python3 -I tools/instrument_guard_checks.py || web_failed=1
+node tools/status_poll_checks.mjs || web_failed=1
+python3 tools/model_fixture_checks.py || web_failed=1
+python3 tools/gguf_checks.py || web_failed=1
+bash tools/check-templates.sh || web_failed=1
+node tools/terminal_settle_checks.mjs || web_failed=1
+node tools/keyboard_viewport_checks.mjs || web_failed=1; node tools/poll_backoff_checks.mjs || web_failed=1; node tools/code_run_card_checks.mjs || web_failed=1; [ -z "${web_failed:-}" ]

@@ -1,11 +1,9 @@
 #include "prefix-snapshot-engine.hpp"
 #include "prefix-boundary.hpp"
 #include "engine.hpp"
-#include "prefix-snapshot-file.hpp"
 #include "prefix-snapshot-llama.hpp"
 #include "step-checkpoint-engine.hpp"
 #include "llama-log.hpp"
-#include "kv-clear.hpp"
 #include "prompt-tokens.hpp"
 #include <algorithm>
 #include <stdexcept>
@@ -16,12 +14,6 @@ std::string prefix_key(const Engine &engine, const std::string &owner) {
     return owner + "|" + std::to_string(engine.kv.type_k) + "/" + std::to_string(engine.kv.type_v) + "/" + (engine.kv.flash ? "f" : "u") + "|" + std::to_string(engine.context_size) + "|" +
            std::to_string(engine.batch_size) + "|" + std::to_string(engine.micro_batch_size);
 }
-
-namespace {
-std::vector<int32_t> leading(const std::vector<llama_token> &tokens, size_t count) {
-    return std::vector<int32_t>(tokens.begin(), tokens.begin() + static_cast<std::ptrdiff_t>(count));
-}
-} // namespace
 
 size_t system_prefix_tokens(Engine &engine, const std::vector<std::string> &roles, const std::vector<std::string> &contents,
                             const std::string &tools, bool thinking, const std::vector<llama_token> &tokens) {
@@ -69,17 +61,34 @@ RestoreResult restore_prefix(Engine &engine, llama_context *context, const std::
 namespace {
 PrefixPlan plan_stable_prefix(Engine &engine, llama_context *context, const std::string &owner,
                               const std::vector<std::string> &roles, const std::vector<std::string> &contents,
-                              const std::string &tools, bool thinking, const std::vector<llama_token> &tokens, size_t reused) {
+                              const std::string &tools, bool thinking, const std::vector<llama_token> &tokens, size_t reused,
+                              size_t until) {
     PrefixPlan plan;
     plan.reused = reused;
     if (owner.empty()) return plan;
-    plan.boundary = system_prefix_tokens(engine, roles, contents, tools, thinking, tokens);
-    if (plan.boundary <= reused || !snapshot_allowed(engine, plan.boundary)) return plan;
+    const size_t stable = system_prefix_tokens(engine, roles, contents, tools, thinking, tokens);
+    // A saved copy of the whole stable prefix serves a warm-up chunk at once (the warm cache); otherwise the chunk ends at its target.
+    if (until > 0 && until < stable && stable > reused && snapshot_allowed(engine, stable)) {
+        const auto whole = restore_prefix(engine, context, owner, tokens, stable, reused);
+        if (whole.source != PrefixSource::None) {
+            plan.boundary = stable; plan.source = whole.source; plan.reused = whole.reused; plan.disk_issue = whole.disk_issue;
+            return plan;
+        }
+        reused = whole.reused; plan.disk_issue = whole.disk_issue;
+    }
+    plan.boundary = until > 0 && until < stable ? until : stable;
+    if (plan.boundary <= reused) return plan;
+    if (!snapshot_allowed(engine, plan.boundary)) { // a warm-up chunk that cannot be saved reports 0 (PrefixWarmupSchedule)
+        if (until > 0) plan.boundary = 0;
+        return plan;
+    }
+    // The longest saved copy whose exact tokens start this prompt wins (RAM or disk), up to the boundary: the stable prefix itself,
+    // a warm-up chunk, or the shared head of an earlier prompt that a changed system message left behind.
     const auto restored = restore_prefix(engine, context, owner, tokens, plan.boundary, reused);
     plan.source = restored.source;
     plan.reused = restored.reused;
-    plan.disk_issue = restored.disk_issue;
-    plan.capture = plan.source == PrefixSource::None;
+    if (!restored.disk_issue.empty()) plan.disk_issue = restored.disk_issue;
+    plan.capture = plan.reused < plan.boundary; // the rest of the prefix is decoded now and saved at its end
     return plan;
 }
 
@@ -94,32 +103,10 @@ std::string prefix_reuse_line(PrefixReuseMode mode, const PrefixPlan &plan) {
 
 PrefixPlan plan_prefix(Engine &engine, llama_context *context, const std::string &owner,
                        const std::vector<std::string> &roles, const std::vector<std::string> &contents,
-                       const std::string &tools, bool thinking, const std::vector<llama_token> &tokens, size_t reused) {
+                       const std::string &tools, bool thinking, const std::vector<llama_token> &tokens, size_t reused, size_t until) {
     if (const size_t step = restore_step_checkpoint(engine, context, owner, tokens)) reused = step; // exact-state only
-    const auto plan = plan_stable_prefix(engine, context, owner, roles, contents, tools, thinking, tokens, reused);
+    const auto plan = plan_stable_prefix(engine, context, owner, roles, contents, tools, thinking, tokens, reused, until);
     if (!plan.disk_issue.empty()) record_native_log("Prefix snapshot on disk ignored: " + plan.disk_issue);
     if (!owner.empty()) record_native_log(prefix_reuse_line(prefix_reuse_mode(engine), plan));
     return plan;
-}
-
-void save_prefix(Engine &engine, llama_context *context, const std::string &owner,
-                 const std::vector<llama_token> &tokens, size_t boundary) {
-    auto &cache = engine.prefix;
-    const std::string key = prefix_key(engine, owner);
-    const auto prefix = leading(tokens, boundary);
-    if (!cache.directory.empty()) { // disk tier: serialized straight into the mapped file, the page cache is the RAM tier
-        const auto path = prefix_file_path(cache.directory, cache.model_tag, key, prefix);
-        if (const size_t written = save_sequence_file(context, path, key, prefix)) {
-            ++cache.disk_saves;
-            prune_prefix_files(cache.directory, kPrefixDiskBytes, path);
-            record_native_log(prefix_save_line_mapped(prefix.size(), written));
-            return;
-        }
-        record_native_log("Prefix snapshot disk write failed: " + path);
-    }
-    PrefixSnapshot snapshot{key, prefix, capture_sequence(context)}; // no disk (or it failed): bounded RAM copy
-    if (snapshot.state.empty()) { record_native_log("Prefix snapshot not saved: the context exported no state"); return; }
-    const size_t bytes = snapshot.state.size();
-    const bool in_ram = cache.memory.put(std::move(snapshot));
-    record_native_log(prefix_save_line(prefix.size(), bytes, in_ram, false, kPrefixMemoryBytes));
 }

@@ -14,6 +14,7 @@ import nodellm.gateway.JsonDepth
 import nodellm.gateway.RequestBodyLimits
 import nodellm.gateway.awaitUpdate
 import nodellm.gateway.Reply
+import nodellm.core.ChannelWork
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 

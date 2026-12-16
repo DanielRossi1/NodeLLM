@@ -4,7 +4,6 @@ import com.google.gson.JsonParser
 import java.io.File
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import nodellm.android.NativePrompt
 import nodellm.android.PrefixSignatureFiles
 import nodellm.core.*
 
@@ -28,11 +27,11 @@ fun main() {
     // "alt" is off by default for this user: the real turn and the warm-up must both leave it out of the index.
     val routes = SkillRoutes(skills, learned, SkillOverrides(OwnedRecords(null, "skill copies", SkillOverrides.LIMITS)),
         ChatSkillStore(OwnedRecords(null, "chat selections", ChatSkillStore.LIMITS)), { _, _ -> true }, { setOf("alt") })
-    val policy = ToolPolicy(mapOf(BuiltinSkills.NAME to Decision.ALLOW, ModelSkills.CREATE to Decision.ASK, UserQuestion.NAME to Decision.ALLOW))
+    val policy = ToolPolicy(mapOf(BuiltinSkills.NAME to Decision.ALLOW, ModelSkills.CREATE to Decision.ASK, UserQuestion.NAME to Decision.ALLOW, MathTool.NAME to Decision.ALLOW))
     val broker = ToolBroker(policy, object : ToolExecutor {
         override fun definitions() = emptyList<ToolDefinition>()
         override fun execute(tool: String, arguments: Map<String, String>, cancelled: () -> Boolean) = ToolExecution("")
-    }, authorized, skills = skills, nodeTools = listOf(learned.CreateTool({ emptySet() })))
+    }, authorized, skills = skills, nodeTools = listOf(learned.CreateTool({ emptySet() }), MathTool))
     val captured = mutableListOf<Pair<List<ChatMessage>, GenerationParameters>>()
     val model = ModelCapabilities("fixture", true, tools = true, toolProtocol = ToolProtocols.MINICPM_XML)
     val jobs = JobEngine(PriorityScheduler(QueuePolicy()), object : InferenceBackend {
@@ -61,7 +60,7 @@ fun main() {
     val tag = PrefixCacheTag.of("MiniCPM5", "1", "2")
     /** What the phone reads at warm-up: the chat signature file of this model, if any. */
     fun savedChat(): PrefixSignature? = PrefixSignatureFiles.chatFile(root, tag)?.let { PrefixSignature.decode(it.readText()) }
-    val current = { PrefixSignature.of(PersonalTurn.defaultMaster(workspace, master, { routes.index(it, routes.selection(it, null, usable = true)) }, DefaultChatTools.offered(broker, master, model), ToolProtocols.MINICPM_XML), 0, 0) }
+    val current = { PrefixSignature.of(PersonalTurn.defaultMaster(workspace, master, { routes.index(it, routes.selection(it, null, usable = true)) }, DefaultChatTools.offered(broker, master, model), ToolProtocols.MINICPM_XML), 0) }
     try {
         val (messages, real) = realTurn("\"skills.read\",\"user.ask\"")
         val expected = system(real, messages)
@@ -73,7 +72,7 @@ fun main() {
         check(system(fresh.first.warmUpParameters(), listOf(ChatMessage("user", "Warm-up."))) == expected) { "fresh install: warm-up system prefix differs from the real chat" }
 
         // 2. After a chat turn: the saved chat signature is written, read back from its file and replayed.
-        val chatSignature = PrefixSignature.of(real, promptTokens = 1380, prefillMillis = 18_000)
+        val chatSignature = PrefixSignature.of(real, promptTokens = 1380, rate = PrefixRate(1024, 18_000))
         PrefixSignatureFiles.file(root, tag, PrefixSignature.CHAT).writeText(chatSignature.encode())
         val afterChat = PrefixWarmupChoice.choose(savedChat(), current())
         check(afterChat.second == PrefixWarmupSource.SAVED) { "a matching saved chat signature is replayed" }
@@ -83,7 +82,7 @@ fun main() {
         val work = real.copy(tools = real.tools + ModelTool("code.run", "Run code.", "code", "Code."))
         val workKind = PrefixSignature.kindOf(work.tools)
         check(workKind.startsWith("tools-")) { "a Work tool set has its own kind" }
-        val workSignature = PrefixSignature.of(work, 2632, 835)
+        val workSignature = PrefixSignature.of(work, 2632, PrefixRate(1024, 835))
         PrefixSignatureFiles.chatFile(root, tag)?.delete()
         PrefixSignatureFiles.file(root, tag, workKind).writeText(workSignature.encode())
         check(system(workSignature.warmUpParameters(), listOf(ChatMessage("user", "Warm-up."))) != expected) { "the Work prefix really differs (the bug)" }
@@ -96,7 +95,7 @@ fun main() {
         check(PrefixWarmupChoice.choose(workSignature, current()).second == PrefixWarmupSource.SYNTHESIZED) { "a Work signature is never replayed for chat" }
 
         // 4. A stale saved chat signature (instructions changed since its turn) is not replayed.
-        val stale = PrefixSignature.of(real.copy(personalInstructions = "Old instructions."), 1380, 18_000)
+        val stale = PrefixSignature.of(real.copy(personalInstructions = "Old instructions."), 1380, PrefixRate(1024, 18_000))
         check(PrefixWarmupChoice.choose(stale, current()).second == PrefixWarmupSource.SYNTHESIZED) { "a stale signature is not replayed" }
         check(system(PrefixWarmupChoice.choose(stale, current()).first.warmUpParameters(), listOf(ChatMessage("user", "Warm-up."))) == expected) { "stale: warm-up system prefix differs from the real chat" }
     } finally { conversations.close(); broker.close(); jobs.close(); root.deleteRecursively() }

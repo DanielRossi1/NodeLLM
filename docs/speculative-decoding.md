@@ -40,7 +40,7 @@ Measured by the authors, mean accepted tokens per step (tau) and speedup:
   a fraction of a memory-bound pass, so it cannot pay on a 2B model.
 - EAGLE-3 up to 6.5x is a peak GPU claim; independent reports 2.5-4.8x.
   Needs a trained head for our exact model: none exists for Qwen3.5-2B.
-- MTP: DeepSeek-V3 reports 85-90% acceptance of the 2nd token (1.8x TPS).
+- MTP: a published large-model report gives 85-90% acceptance of the 2nd token (1.8x TPS).
   Qwen3.5-2B config declares `mtp_num_hidden_layers: 1`; a community extraction
   of the official head is 116 MiB BF16 (15 tensors). One head chains only 1
   draft well: reused recursively, acceptance falls (FastMTP paper). A

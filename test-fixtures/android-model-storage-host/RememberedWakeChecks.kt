@@ -31,7 +31,7 @@ fun main(args: Array<String>) {
         fixture(name).let { (node, record) -> node.use {
             node.preferences.values["model-file"] = record.fileName
             node.exitHistory.exits = exits
-            repeat(priorInterruptions) { node.loadMarker.noteInterruption(record.fileName) }
+            repeat(priorInterruptions) { node.loadMarker.begin(record.fileName, 0L); node.loadMarker.takeInterrupted(record.fileName) }
             node.loadMarker.begin(record.fileName, 1_000L)
             val restored = node.modelStorage.restore()
             RestoreAfterLoad(restored, node.backend.nativeLoads, node.modelStorage.loadNotice, node.loadMarker.interrupted(), node.loadMarker.interruptions(record.fileName))

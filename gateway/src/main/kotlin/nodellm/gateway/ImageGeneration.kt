@@ -1,6 +1,6 @@
 package nodellm.gateway
 
-/** One text-to-image request; the same shape serves the chat template and the OpenAI-compatible endpoint. */
+/** One text-to-image request; the same shape serves the chat template and the standard images endpoint. */
 data class ImageGenerationRequest(
     val prompt: String,
     val negativePrompt: String = "",
@@ -15,9 +15,10 @@ data class ImageGenerationRequest(
     fun validate() {
         require(prompt.isNotBlank() && prompt.length <= 1000 && '\u0000' !in prompt) { "A prompt of 1 to 1000 characters is required." }
         require(negativePrompt.length <= 1000 && '\u0000' !in negativePrompt) { "The negative prompt is too long." }
-        require(width in 64..1024 && height in 64..1024 && width % 8 == 0 && height % 8 == 0) { "Width and height must be multiples of 8 between 64 and 1024." }
+        require(width in 64..1024 && height in 64..1024 && width % 64 == 0 && height % 64 == 0) { "Width and height must be multiples of 64 between 64 and 1024." }
         require(steps in 1..50) { "Steps must be between 1 and 50." }
         require(cfgScale.isFinite() && cfgScale in 1.0..30.0) { "CFG scale must be between 1 and 30." }
+        require(seed >= -1) { "Seed must be -1 (random) or a non-negative integer." }
         require(sampler in SAMPLERS) { "Unknown sampler: $sampler" }
         require(scheduler in SCHEDULERS) { "Unknown scheduler: $scheduler" }
     }

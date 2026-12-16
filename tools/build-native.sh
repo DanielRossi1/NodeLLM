@@ -17,9 +17,10 @@ opencl_loader="$PWD/.tools/opencl/OpenCL-ICD-Loader-$opencl_version"
 # The host make is pinned explicitly: CMake otherwise probes for gmake, which may be absent (e.g. /usr/bin/make only).
 host_make="$(command -v make || true)"
 [[ -n "$host_make" ]] || { echo "build-native: 'make' non trovato nel PATH host" >&2; exit 1; }
+path_remap="-ffile-prefix-map=$PWD=. -fdebug-prefix-map=$PWD=."  # repository root -> "." (no absolute paths in binaries)
 cmake -S "$opencl_loader" -B build/opencl-icd -DCMAKE_MAKE_PROGRAM="$host_make" \
   -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
-  -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release -DOPENCL_ICD_LOADER_HEADERS_DIR="$opencl_headers" -DBUILD_TESTING=OFF >/dev/null
+  -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release -DOPENCL_ICD_LOADER_HEADERS_DIR="$opencl_headers" -DBUILD_TESTING=OFF -DCMAKE_C_FLAGS="$path_remap" -DCMAKE_CXX_FLAGS="$path_remap" >/dev/null
 cmake --build build/opencl-icd --parallel "${BUILD_JOBS:-4}" --target OpenCL >/dev/null
 # stable-diffusion.cpp standalone build (own vendored ggml; see native/CMakeLists.txt). CPU NEON + OpenCL.
 sd_source="$PWD/.tools/stable-diffusion.cpp"
@@ -27,7 +28,7 @@ sd_source="$PWD/.tools/stable-diffusion.cpp"
 cmake -S "$sd_source" -B build/stable-diffusion -DCMAKE_MAKE_PROGRAM="$host_make" \
   -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-28 \
   -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_C_FLAGS="-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE" -DCMAKE_CXX_FLAGS="-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE" \
+  -DCMAKE_C_FLAGS="-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE $path_remap" -DCMAKE_CXX_FLAGS="-D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE $path_remap" \
   -DSD_BUILD_EXAMPLES=OFF -DSD_OPENSSL=OFF -DSD_WEBP=OFF -DSD_WEBM=OFF -DSD_BUILD_PCH=OFF -DSD_OPENCL=ON \
   -DGGML_OPENMP=OFF -DGGML_OPENCL_TARGET_VERSION=200 -DGGML_CPU_ARM_ARCH=armv8.2-a+dotprod+fp16 -DOpenCL_INCLUDE_DIR="$opencl_headers" -DOpenCL_LIBRARY="$PWD/build/opencl-icd/libOpenCL.so" >/dev/null
 cmake --build build/stable-diffusion --parallel "${BUILD_JOBS:-4}" --target stable-diffusion >/dev/null

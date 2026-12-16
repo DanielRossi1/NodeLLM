@@ -1,5 +1,8 @@
 import * as native from './native.js';
+import { onUserReset } from './api.js';
 let run=null,client=null,admitting=false,generation=0;
+// Local only: a run of the previous user is forgotten without a DELETE under the old key; polls then find no run and stop.
+onUserReset(()=>{generation++;admitting=false;run=null;client=null;});
 export const busy=()=>admitting||!!run&&!['COMPLETED','FAILED','CANCELLED'].includes(run.state);
 export function clear(){generation++;admitting=false;if(run&&!['COMPLETED','FAILED','CANCELLED'].includes(run.state))client?.(`/api/tools/runs/${run.id}`,{method:'DELETE'}).catch(()=>{});run=null;client=null;}
 // Stdout and stderr are shown apart when the run reports them; older results show their plain output.
@@ -22,7 +25,14 @@ export function bind(root,request){
  if(!/\.[A-Za-z0-9]+$/.test(path))throw Error('Run needs a file with a language extension that the node runs.');
    if(!code.trim()||new TextEncoder().encode(code).length>32768)throw Error('Run requires 1–32 KiB of code.');
    const captured=generation;admitting=true;
-   try{const accepted=await request('/api/tools/runs',{method:'POST',body:JSON.stringify({tool:'code.run',arguments:{code,path}})});if(captured!==generation){await request(`/api/tools/runs/${accepted.id}`,{method:'DELETE'});return;}client=request;run=accepted;paint();if(!terminal())timer=setTimeout(poll,100);}
+   try{
+     const accepted=await request('/api/tools/runs',{method:'POST',body:JSON.stringify({tool:'code.run',arguments:{code,path}})}).catch(error=>{if(captured!==generation)return null;throw error;});
+     // A run whose reply arrives after the user changed is cancelled with the credential captured at start. After sign-out the
+     // guarded client refuses that DELETE, so the run then ends at the node's time limit: the failure is not shown to the new user.
+     if(captured!==generation){if(accepted)request(`/api/tools/runs/${accepted.id}`,{method:'DELETE'}).catch(()=>{});return;}
+     if(!accepted)return;
+     client=request;run=accepted;paint();if(!terminal())timer=setTimeout(poll,100);
+   }
    finally{if(captured===generation)admitting=false;}
  },dispose(){active=false;clearTimeout(timer);}};
 }

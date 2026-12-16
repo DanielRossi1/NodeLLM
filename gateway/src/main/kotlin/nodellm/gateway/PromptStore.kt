@@ -1,34 +1,34 @@
 package nodellm.gateway
 
-import nodellm.core.AtomicWrite
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
-import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
+import nodellm.core.RecordStore
 
 /** The preset changed after the client read it: the request would not get the parameters it showed. */
 class PresetChanged : IllegalStateException("The preset has changed: reload it before sending.")
 
-/** Personal prompt library: one atomically replaced file per identity, never shared between users. */
-class PromptStore(private val root: File? = null) {
+/** Personal prompt library: one atomically replaced record per identity, never shared between users. */
+class PromptStore internal constructor(private val records: RecordStore?) {
     private val memory = mutableMapOf<String, JsonArray>()
     private val gson = Gson()
     companion object { const val ITEMS = 100; const val BYTES = 262_144 }
 
-    private fun file(user: String) = root?.resolve(MessageDigest.getInstance("SHA-256").digest(user.toByteArray())
-        .joinToString("") { "%02x".format(it.toInt() and 255) } + ".json")
-    private fun read(user: String): JsonArray = file(user)?.let { file ->
-        if (!file.exists()) JsonArray() else { check(file.length() <= BYTES) { "Prompt library exceeds its limit" }; gson.fromJson(file.readText(), JsonArray::class.java) }
-    } ?: memory[user]?.deepCopy() ?: JsonArray()
+    private fun read(user: String): JsonArray {
+        val store = records ?: return memory[user]?.deepCopy() ?: JsonArray()
+        val name = ownerRecordName(user)
+        val size = store.length(name) ?: return JsonArray()
+        check(size <= BYTES) { "Prompt library exceeds its limit" }
+        val bytes = checkNotNull(store.read(name)) { "Prompt library is missing" }
+        return gson.fromJson(String(bytes, Charsets.UTF_8), JsonArray::class.java)
+    }
     private fun write(user: String, items: JsonArray) {
         val bytes = items.toString().toByteArray()
         require(bytes.size <= BYTES) { "The prompt library exceeds ${BYTES / 1024} KiB." }
-        val target = file(user) ?: run { memory[user] = items.deepCopy(); return }
-        check(target.parentFile.isDirectory || target.parentFile.mkdirs()) { "Could not create the prompt library." }
-        val partial = target.resolveSibling(target.name + ".partial")
-        AtomicWrite.write(target, bytes, "Could not save the prompt library.", partial)
+        val store = records ?: run { memory[user] = items.deepCopy(); return }
+        check(store.create()) { "Could not create the prompt library." }
+        store.writeAtomic(ownerRecordName(user), bytes, "Could not save the prompt library.")
     }
 
     @Synchronized fun list(user: String): List<JsonObject> = read(user).map { it.asJsonObject }.sortedByDescending { it["updatedAt"].asLong }
@@ -54,7 +54,10 @@ class PromptStore(private val root: File? = null) {
         return item
     }
 
-    @Synchronized fun purge(user: String) { file(user)?.let { check(!it.exists() || it.delete()) }; memory.remove(user) }
+    @Synchronized fun purge(user: String) {
+        records?.let { store -> val name = ownerRecordName(user); check(!store.exists(name) || store.delete(name)) }
+        memory.remove(user)
+    }
 
     @Synchronized fun delete(user: String, id: String): Boolean {
         val items = read(user)

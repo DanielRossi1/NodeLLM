@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
-import {controller,dismissed} from '../web/user-question.js';
+import {controller} from '../web/user-question.js';
+import {render} from '../web/message-tool.js';
+import {finish} from '../web/chat-recovery.js';
+import {ConversationSession} from '../web/conversation-session.js';
 class Element{
  constructor(tag){this.tag=tag;this.children=[];this.value='';this.attrs={};}
  append(...items){for(const child of items){child.parent=this;this.children.push(child);}}
@@ -32,11 +35,31 @@ await ui.open('two');form=body.all().find(node=>node.tag==='form');
 assert.equal(form.querySelectorAll('input').length,3,'Server-normalized choices render even when the model uses relaxed array syntax');
 form.querySelector('input').onchange();const free=form.querySelector('textarea');free.value='A custom answer';free.oninput();
 await form.onsubmit({preventDefault(){}});assert.equal(JSON.parse(calls.at(-1)[1].body).answer,'A custom answer');
-await ui.open('three');const count=calls.length;assert.equal(dismissed('three'),false);body.all().find(node=>node.textContent==='Not now').onclick();assert.equal(calls.length,count);assert.equal(dismissed('three'),true,'Not now marks the card as dismissed');
-active=false;await ui.open('ignored');assert.equal(calls.length,count);ui.dispose();
+await ui.open('three');const count=calls.length;
+await body.all().find(node=>node.textContent==='Not now').onclick();
+assert.equal(calls.at(-1)[0],'/api/tools/runs/three','Not now is an explicit skip sent to the node');assert.equal(calls.at(-1)[1].method,'DELETE');
+assert.equal(calls.length,count+1,'Not now sends exactly one request');assert.equal(body.children.length,0,'Not now closes the card');
+ui.update({state:'WAITING_USER',activeTool:'three'});await Promise.resolve();await Promise.resolve();
+assert.equal(body.children.length,0,'A skipped question is not reopened while the node still reports it');
+active=false;await ui.open('ignored');assert.equal(calls.length,count+1,'An inactive session opens nothing');ui.dispose();
 let resolve;const late=controller(()=>new Promise(done=>resolve=done),()=>true);
 const pending=late.open('late');late.dispose();resolve(question);await pending;assert.equal(body.children.length,0,'A late response cannot reopen a question after logout/disposal');
-console.log('Question UI passed: three literal options, free text, explicit submit only, dismiss, inactive and late-session guards');
+// Escape is the same explicit skip as Not now: a closed native dialog must never leave the turn waiting silently.
+const escapeUi=controller(client,()=>true);await escapeUi.open('escape');form=body.all().find(node=>node.tag==='form');
+const dialogNode=body.all().find(node=>node.tag==='dialog');await dialogNode.oncancel({preventDefault(){}});
+assert.equal(calls.at(-1)[0],'/api/tools/runs/escape');assert.equal(calls.at(-1)[1].method,'DELETE');escapeUi.dispose();
+// A failed skip keeps the card and tells the person why.
+const failing=controller(async(path,options)=>{if(options?.method==='DELETE')throw Error('Skip refused');return structuredClone(question);},()=>true);
+await failing.open('refused');await body.all().find(node=>node.textContent==='Not now').onclick();
+assert.equal(body.children.length,1,'A refused skip keeps the question open');
+assert.equal(body.all().find(node=>node.className==='error small').textContent,'Skip refused');
+assert.equal(body.all().find(node=>node.textContent==='Not now').disabled,false,'Controls are enabled again after a refused skip');
+failing.dispose();body.children.length=0;
+// A skipped question reads as skipped in the chat card; a waiting one reads as waiting.
+const cardLabel=(run)=>{const card=new Element('div');render(card,{toolRunId:'reopen',toolDetails:{name:'user.ask',state:run.state,approval:'AUTHORIZED',output:run.output??'',arguments:{question:'Pick one',choices:'["a","b","c"]'}}},null);return card.all().find(node=>node.className==='tool-state')?.textContent;};
+assert.equal(cardLabel({state:'WAITING_INPUT'}),'Waiting for your answer');
+assert.equal(cardLabel({state:'CANCELLED',output:'Tool cancelled, denied or expired: no result is available.'}),'Not answered');
+console.log('Question UI passed: three literal options, free text, explicit submit only, skip, inactive and late-session guards');
 
 // A transient fetch must not permanently suppress the three-choice question.
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
@@ -52,3 +75,15 @@ let release;const stale=controller(()=>new Promise(done=>release=done),()=>true)
 const obsolete=stale.open('obsolete');stale.update({state:'COMPLETED'});release(question);await obsolete;
 assert.equal(body.children.length,0,'A completed run cannot reopen an old pending question');stale.dispose();
 console.log('Question recovery passed: retry transient read and discard completed-run responses');
+
+// A pending question only waits for the person: the session says so, and the turn ends normally once the node finishes it.
+const sequence=[{id:'c1',state:'WAITING_USER',activeTool:'q1'},{id:'c1',state:'RUNNING',activeTool:null},{id:'c1',state:'COMPLETED',output:'Done'}];
+const waiting=new ConversationSession(async path=>path.startsWith('/api/tools/runs/')?structuredClone(question):structuredClone(sequence.shift()),'c1');
+const seen=[];await waiting.follow(run=>seen.push([run.state,waiting.waitingForUser]),()=>true);
+assert.deepEqual(seen,[['WAITING_USER',true],['RUNNING',false],['COMPLETED',false]],'Only a WAITING_USER run marks the session as waiting for the person');
+assert.equal(waiting.waitingForUser,false);
+// Stop during a pending question settles as cancelled, not as an empty reply.
+const answer={type:'assistant',text:'',runId:'c2',complete:false,outputStarted:false};const messages=[answer];
+finish(messages,answer,{state:'CANCELLED',output:'',error:''});
+assert.equal(answer.type,'error');assert.match(answer.text,/cancelled/i);assert.doesNotMatch(answer.text,/ended without text/i,'A stopped run is not reported as an empty response');
+console.log('Question skip and pending-session checks passed');

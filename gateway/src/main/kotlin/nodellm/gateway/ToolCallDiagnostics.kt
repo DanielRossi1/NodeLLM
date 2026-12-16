@@ -8,32 +8,14 @@ data class ToolParseDiagnostic(val protocol: String?, val reason: String, val le
 object ToolCallDiagnostics {
     const val HEAD_CODE_POINTS = 2048
     const val TAIL_CHARACTERS = 512
-    const val EXCERPT_HEAD = 400
-    const val EXCERPT_TAIL = 200
     /** Receives one line per refused call or skipped call-block grammar (logcat on the phone); the default keeps host checks silent. */
     @Volatile var sink: (String) -> Unit = {}
-    /** Receives a bounded, escaped excerpt of each refused call. The Android app connects it in debug builds only. */
-    @Volatile var excerptSink: (String) -> Unit = {}
 
     fun refused(protocol: String?, raw: String, reason: String): ToolParseDiagnostic {
         val diagnostic = ToolParseDiagnostic(protocol, reason.take(512), raw.length, raw.takeCodePoints(HEAD_CODE_POINTS),
             raw.takeLast(TAIL_CHARACTERS))
         sink("Tool call refused: protocol=${protocol ?: "none"} length=${raw.length} reason=${diagnostic.reason}")
-        excerptSink("Tool call excerpt: protocol=${protocol ?: "none"} length=${raw.length} text=\"${excerpt(raw)}\"")
         return diagnostic
-    }
-
-    /** The first [EXCERPT_HEAD] and last [EXCERPT_TAIL] characters; control characters are escaped so one call is one line. */
-    fun excerpt(raw: String): String {
-        val text = if (raw.length <= EXCERPT_HEAD + EXCERPT_TAIL) raw else raw.take(EXCERPT_HEAD) + " ... " + raw.takeLast(EXCERPT_TAIL)
-        return escape(text)
-    }
-
-    /** Control characters escaped as \\uXXXX so that one excerpt is always one log line. */
-    fun escape(text: String): String = buildString {
-        for (char in text) {
-            if (char < ' ' || char == '\u007f') append("\\u%04x".format(char.code)) else append(char)
-        }
     }
 
     /** Receives one line per rejected tool call: tool, argument field names and the reason. Values never appear. Debug builds only. */

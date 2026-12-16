@@ -62,8 +62,8 @@ fun main() {
         check(DeepResearch.expand(listOf("code.run"), setOf("code.run")) == null)
         check(runCatching { DeepResearch.expand(listOf("deep.research"), setOf("deep.research")) }.exceptionOrNull() is ToolUnavailable)
         // skills.create is offered next to the skill reader only when the turn asks to save one or the master allows it (see SkillSaveRequestChecks).
-        check(ConversationRoutes.automatic(listOf("skills.read"), false, false, true) == listOf("skills.create"))
-        check(ConversationRoutes.automatic(listOf("skills.read"), false, false, false).isEmpty())
+        check(ConversationRoutes.automatic(listOf("skills.read"), false, false, true) == listOf("skills.create", MathTool.NAME))
+        check(ConversationRoutes.automatic(listOf("skills.read"), false, false, false) == listOf(MathTool.NAME))
         check(ConversationRoutes.automatic(listOf("code.run"), true, true, false) == listOf("chat.search", "knowledge.search") && ConversationRoutes.automatic(emptyList(), true, true, true).isEmpty())
         check(ReasoningText.strip("<think>\nlong plan\n</think>\n\nAnswer") == "Answer" && ReasoningText.strip("Plain") == "Plain" && ReasoningText.strip("<think>cut") == "")
     } finally { root.deleteRecursively() }

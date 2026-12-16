@@ -18,7 +18,7 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
             return Reply.error(415, "JSON_REQUIRED", "JSON is required.")
         return try {
             clients.handle(master, method, path, body) ?: ModelAdminRoutes(control).handle(method, path, body) ?: SkillAdminRoutes(control.skillLibrary, control) { control.builtinSkills }.handle(method, path, body) ?:
-                McpAdminRoutes(control.mcpServers).handle(method, path, body) ?: SandboxAdminRoutes.handle(method, path, body) ?: node(master, method, path, body)
+                McpAdminRoutes(control.mcpServers, control::requestServicePermission).handle(method, path, body) ?: SandboxAdminRoutes.handle(method, path, body) ?: node(master, method, path, body)
         } catch (error: ModelDataUnavailable) { Reply.error(503,"MODEL_STORAGE_UNAVAILABLE",error.message ?: "Model storage is unavailable.") }
         catch (error: NodeBusy) { Reply.error(409, "NODE_BUSY", error.message ?: "The node is busy.") }
         catch (error: UsageLimit) { Reply.error(400, "INVALID_SETTINGS", error.message ?: "Invalid settings.") }
@@ -78,9 +78,7 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
             control.setHuggingFaceKey(JsonFields(body, setOf("secret")).string("secret", 512).trim()); saved()
         }
         path == "/api/admin/model-limit" && method == "PUT" -> {
-            val data = JsonInput.objectFrom(body)
-            require(data.keySet() == setOf("maximumBytes") && data.get("maximumBytes").isJsonPrimitive && data.get("maximumBytes").asJsonPrimitive.isNumber)
-            control.setModelLimit(data.get("maximumBytes").asBigDecimal.longValueExact()); saved()
+            control.setModelLimit(JsonFields(body, setOf("maximumBytes")).long("maximumBytes")); saved()
         }
         path == "/api/admin/model/retune" && method == "POST" -> { JsonFields(body, emptySet()); Reply.json(202, control.retuneThreads()) }
         path == "/api/admin/model/pick" && method == "POST" -> { JsonFields(body, emptySet()); control.pickModel(); Reply.json(202, mapOf("opened" to true)) }
@@ -100,6 +98,6 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
     private fun saved() = Reply.json(200, mapOf("saved" to true))
 
     companion object {
-        val managedTools = listOf("web.search", "web.fetch", *BrowserTool.NAMES.toTypedArray(), UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME, "web.images", CodeRunTool.NAME, ProjectWriteTool.NAME, ProjectWriteTool.READ, ProjectEditTool.NAME, ProjectDeleteTool.NAME, ProjectMoveTool.NAME, ProjectListTool.NAME, ChatSearchTool.NAME, KnowledgeSearchTool.NAME, ChartTool.NAME, DiagramTool.NAME, ModelSkills.CREATE, BuiltinSkills.NAME, "deep.research", "mcp.tools", "mcp.call", "skills.run")
+        val managedTools = listOf("web.search", "web.fetch", *BrowserTool.NAMES.toTypedArray(), UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME, "web.images", CodeRunTool.NAME, ProjectWriteTool.NAME, ProjectWriteTool.READ, ProjectEditTool.NAME, ProjectDeleteTool.NAME, ProjectMoveTool.NAME, ProjectListTool.NAME, ChatSearchTool.NAME, KnowledgeSearchTool.NAME, ChartTool.NAME, DiagramTool.NAME, MathTool.NAME, ModelSkills.CREATE, BuiltinSkills.NAME, "deep.research", "mcp.tools", "mcp.call", "skills.run")
     }
 }

@@ -1,9 +1,7 @@
 package nodellm.gateway
 
-import nodellm.core.AtomicWrite
 import com.google.gson.Gson
-import java.io.File
-import java.security.MessageDigest
+import nodellm.core.RecordStore
 
 /** Only measured usage aggregates: no prompts, outputs, client keys or per-request identifiers. */
 data class ActivitySample(val model: String, val source: String, val input: Long?, val output: Long?,
@@ -12,32 +10,33 @@ data class ActivityBucket(val day: Long, val model: String, val source: String, 
                           val input: Long = 0, val output: Long = 0, val unknown: Long = 0,
                           val durationMs: Long = 0, val firstTextMs: Long = 0, val firstTextSamples: Long = 0)
 internal data class ActivityRecord(val startedAt: Long, val buckets: List<ActivityBucket>, val incomplete: Boolean = false)
-class ActivityStore(private val root: File? = null, private val now: () -> Long = System::currentTimeMillis) {
+class ActivityStore internal constructor(private val records: RecordStore?, private val now: () -> Long) {
     private val gson = Gson()
     private val memory = mutableMapOf<String, ActivityRecord>()
     private val failures = mutableSetOf<String>()
-    companion object { const val DAYS = 365; const val MAX_BUCKETS = 4096 }
-    private fun file(user: String): File? = root?.resolve(MessageDigest.getInstance("SHA-256").digest(user.toByteArray())
-        .joinToString("") { "%02x".format(it.toInt() and 255) } + ".json")
+    companion object { const val DAYS = 365; const val MAX_BUCKETS = 4096; private const val MAX_BYTES = 4_194_304 }
     private fun read(user: String): ActivityRecord {
-        val file = file(user) ?: return memory[user] ?: ActivityRecord(now(), emptyList())
-        if (!file.exists()) return ActivityRecord(now(), emptyList())
-        check(file.length() <= 4L shl 20) { "Activity storage exceeds its limit" }
-        return gson.fromJson(file.readText(), ActivityRecord::class.java).also { value ->
+        val store = records ?: return memory[user] ?: ActivityRecord(now(), emptyList())
+        val name = ownerRecordName(user)
+        val size = store.length(name) ?: return ActivityRecord(now(), emptyList())
+        check(size <= MAX_BYTES) { "Activity storage exceeds its limit" }
+        val text = String(checkNotNull(store.read(name)) { "Activity storage is missing" }, Charsets.UTF_8)
+        return gson.fromJson(text, ActivityRecord::class.java).also { value ->
             check(value.startedAt >= 0 && value.buckets.size <= MAX_BUCKETS)
             value.buckets.forEach { check(it.day >= 0 && it.model.length <= 256 && it.source in setOf("chat","api") &&
                 listOf(it.requests,it.input,it.output,it.unknown,it.durationMs,it.firstTextMs,it.firstTextSamples).all { n -> n >= 0 }) }
         }
     }
     @Synchronized fun purge(user: String) {
-        file(user)?.let { file -> for (target in listOf(file, File(file.parentFile, file.name + ".partial"))) check(!target.exists() || target.delete()) }
+        records?.let { store -> val name = ownerRecordName(user)
+            for (target in listOf(name, "$name.partial")) check(!store.exists(target) || store.delete(target)) }
         memory.remove(user); failures.remove(user)
     }
     private fun write(user: String, value: ActivityRecord) {
-        val file = file(user) ?: run { memory[user] = value; return }
-        check(file.parentFile.isDirectory || file.parentFile.mkdirs())
-        val bytes = gson.toJson(value).toByteArray();check(bytes.size <= 4 shl 20)
-        AtomicWrite.write(file, bytes, "Cannot commit activity storage")
+        val store = records ?: run { memory[user] = value; return }
+        check(store.create())
+        val bytes = gson.toJson(value).toByteArray();check(bytes.size <= MAX_BYTES)
+        store.writeAtomic(ownerRecordName(user), bytes, "Cannot commit activity storage")
     }
     @Synchronized fun record(user: String, sample: ActivitySample) {
         try {

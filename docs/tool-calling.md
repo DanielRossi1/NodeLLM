@@ -63,6 +63,10 @@ Design for a later change: add `structuredGrammarTriggers` next to `structuredGr
 without the reasoning wrapper; host test with the local Qwen3-0.6B GGUF that every offered call is accepted and a truncated call is
 rejected; device check on the phone before it becomes the default.
 
+## Decision rubric and tool wording (host only)
+
+The first action (search, ask, compute or answer) follows one rubric in the stable prompt, and the tool descriptions for web.search, web.fetch and user.ask are the proposed wording in `tools/tool-choice-cases.json`. Each capability block of the harness (code, data, documents, charts, project files, skills.create, web sources) is sent only when its tool is offered; the prefix snapshot kind follows the exact tool set. A turn tail hint covers a URL in the latest message (when web.fetch is offered) and an explicit "web is off" note. user.ask is not offered again after one question in a run. Host checks: `DecisionRubricChecks`, `HarnessGatingChecks`, `TurnHintsChecks`, `ToolChoiceSchemaChecks`, `UserQuestionOfferChecks`. Not measured on the device: the first-action accuracy (`tools/tool_choice_eval.py --live`) and the token count with the device tokenizer.
+
 ## Limits
 
 - Typed grammar rules are checked structurally on the host (`TypedGrammarChecks`). The GBNF is not executed on the host, so runtime

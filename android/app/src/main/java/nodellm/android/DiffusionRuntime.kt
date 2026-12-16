@@ -26,8 +26,6 @@ object DiffusionRuntime {
 
     external fun nativeLoad(path: String, threads: Int, backend: String): Long
     external fun nativeFree(handle: Long)
-    external fun nativeSupportsImage(handle: Long): Boolean
-    external fun nativeVersionName(handle: Long): String
     external fun nativeDevices(): String
     external fun nativeCancel(handle: Long)
     external fun nativeGenerate(

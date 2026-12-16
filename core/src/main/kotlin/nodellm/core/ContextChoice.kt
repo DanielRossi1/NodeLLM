@@ -59,10 +59,6 @@ object ContextChoice {
     fun outputFor(context: Int, fixedPromptTokens: Int, wanted: Int = context / 2): Int =
         maxOf(1, minOf(wanted, context - fixedPromptTokens - SHORT_MESSAGE))
 
-    /** Automatic plans halve the window for the answer; that never takes the room the fixed prompt and one short message need. */
-    fun withReservedOutput(plan: LoadPlanner.Plan, fixedPromptTokens: Int): LoadPlanner.Plan =
-        plan.maximumTokens?.let { plan.copy(maximumTokens = outputFor(plan.context, fixedPromptTokens, it)) } ?: plan
-
     fun table(descriptor: ModelDescriptor, format: KvFormat, available: Long, total: Long, loaded: AutomaticLimits.Loaded?,
               fixedPromptTokens: Int, saved: Int? = null, streaming: Boolean = false): Choice {
         val trained = maximum(descriptor); val min = minimum(descriptor, fixedPromptTokens)

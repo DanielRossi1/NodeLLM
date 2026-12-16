@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {render,openPreset} from '../web/model-library.js';
+import {apply as applyFit} from '../web/model-fit.js';
 class Element {
   children=[];dataset={};attributes={};textContent='';open=false;isConnected=true;
   constructor(tag){this.tagName=tag;this.listeners={};}
@@ -78,6 +79,28 @@ render(kindList,{active:null,models:[a,draw]},{...options,kindFilter:'image'});a
 render(kindList,{active:null,models:[a,draw]},{...options,kindFilter:'text'});assert.deepEqual(kindIds(),['other'],'Text filter keeps only classic text models');
 render(kindList,{active:null,models:[a,draw]},options);assert.deepEqual(kindIds(),['other','draw'],'No filter keeps every model');
 render(kindList,{active:null,models:[a]},{...options,kindFilter:'image'});assert(kindList.children.some(node=>/No image-generation models/.test(node.textContent||'')),'An empty image filter says so');
+// Image rows: the size and family, no text-GGUF wording and no RAM-estimate section; the verdict line comes from the library payload only.
+{
+  const imageList=new Element('div'),sdModel={...a,id:'sd15',displayName:'SD 1.5',bytes:2*2**30,descriptor:{...descriptor,quantization:'GGUF type not declared',imageFamily:'sd1'}};
+  render(imageList,{active:null,models:[sdModel],memory:{sd15:{fit:'LIKELY_FITS'}}},options);
+  const imageRow=imageList.children[0],all=descendants(imageRow),texts=all.map(node=>node.textContent).filter(Boolean).join(' | ');
+  assert(all.some(node=>node.textContent==='Image model · 2.00 GiB · SD1'),'Image rows read: Image model · size · SD1');
+  assert.doesNotMatch(texts,/GGUF type|RAM fit|Calculating/,'Image rows never show text-model RAM or GGUF wording');
+  assert(!all.some(node=>node.className==='model-ram-details'),'Image rows have no memory-estimate section');
+  const fitNode=all.find(node=>node.dataset?.fitLabel!==undefined);imageRow.querySelector=()=>fitNode;
+  const estimated=(memory,extra={})=>{applyFit(imageRow,memory,extra);return {text:fitNode.textContent,state:imageRow.dataset.fit};};
+  const GIB=2**30;
+  assert.deepEqual(estimated({fit:'LIKELY_FITS',estimatedRequiredBytes:Math.round(1.5*GIB),imageWidth:512,imageHeight:512,basis:'ESTIMATE'}),
+    {text:'Estimated RAM at 512×512: 1.50 GiB · Likely to fit',state:'LIKELY_FITS'},'A positive image estimate shows its canvas, number and verdict');
+  assert.deepEqual(estimated({fit:'INSUFFICIENT',estimatedRequiredBytes:3*GIB,imageWidth:1024,imageHeight:1024,basis:'ESTIMATE'}),
+    {text:'Estimated RAM at 1024×1024: 3.00 GiB · Not enough',state:'INSUFFICIENT'},'An insufficient estimate is shaded through its state');
+  assert.deepEqual(estimated({fit:'UNKNOWN',estimatedRequiredBytes:null,imageWidth:null,imageHeight:null,reason:'There is no RAM estimate for image family "future".'}),
+    {text:'Estimated RAM unknown · Cannot determine · There is no RAM estimate for image family "future".',state:'UNKNOWN'},'Unknown shows no number, with its reason');
+  assert.deepEqual(estimated(undefined),{text:'Cannot determine · no RAM estimate in the library',state:'UNKNOWN'},'A missing payload entry shows no number');
+  assert.deepEqual(estimated({fit:'LIKELY_FITS',estimatedRequiredBytes:GIB,imageWidth:512,imageHeight:512},{loaded:true}),{text:'Already loaded',state:'LOADED'},'The loaded image row says so');
+  const textRow=(()=>{const list=new Element('div');render(list,{active:null,models:[a]},options);return list.children[0];})();
+  assert(descendants(textRow).some(node=>node.className==='model-ram-details'),'Text rows keep their memory estimate');
+}
 render(kindList,{active:null,models:[draw]},{...options,kindFilter:'text'});assert(kindList.children.some(node=>/No text models/.test(node.textContent||'')),'An empty text filter says so');
 console.log('Model library checks passed: summary/load separation, active first, literal names, lazy preset, confirmed deletion, busy and empty states, edits and focus kept across re-render, orphan cleanup');
 // Context slider beside Load: its choice is sent with Load, an impossible window disables Load, and a loaded row shows measured numbers.

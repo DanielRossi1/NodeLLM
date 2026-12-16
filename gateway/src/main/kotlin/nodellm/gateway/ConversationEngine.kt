@@ -12,7 +12,11 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
                          /** Whether a Work project still exists for its owner; a deleted project stops its runs. */
                          internal var projectAlive: (Identity, String) -> Boolean = { _, _ -> true },
                          /** Writes one retained snapshot; outside the engine lock, so listing never waits for serialization or fsync. */
-                         internal val writer: (String, String, Map<String, Any?>) -> Unit = { user, id, data -> store.save(user, id, data) }) : AutoCloseable {
+                         internal val writer: (String, String, Map<String, Any?>) -> Unit = { user, id, data -> store.save(user, id, data) },
+                         /** The built-in tools switched on now; read once per run at submit, and named in the prompt only when mcp.call is offered. */
+                         private val builtinHints: () -> List<BuiltinToolHint> = { emptyList() },
+                         /** The enabled external MCP server names, read once per run at submit beside the built-in switches. */
+                         private val externalHints: () -> List<String> = { emptyList() }) : AutoCloseable {
     internal val lock = Any(); private val writes = Any()
     internal val runs = linkedMapOf<String, ConversationRun>()
     private val workers = Executors.newFixedThreadPool(4) { task -> Thread(task, "nodellm-conversation").apply { isDaemon = true } }
@@ -50,6 +54,8 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
         val run = ConversationRun(identity, request.copy(model = model?.id ?: request.model), schemas, stepLimit, timeoutMillis, retained, project, chat,
             (calls ?: ConversationGuards.DEFAULT_CALLS).coerceIn(1, ConversationGuards.MAXIMUM_CALLS), model?.toolProtocol ?: ToolProtocols.MINICPM_XML, typedUrls, ConversationBudget.runTokens(request.parameters.maximumTokens, stepLimit, project != null), previous?.let { facts(identity, it) } ?: RunFacts.EMPTY, selectedSkills)
         run.reasoningPrefilled = ReasoningStart.prefilled(jobs.models, run.request)
+        run.builtinTools = builtinHints()
+        run.externalServers = externalHints()
         run.event("admitted")
         if (retained) store.admit(identity.userId, run.id, run.view(), runs.values.filter(::outstanding).map { it.id }.toSet())
         runs[run.id] = run

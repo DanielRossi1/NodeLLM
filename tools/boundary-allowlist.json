@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "files": {
+    "core/src/main/kotlin/nodellm/core/AtomicWrite.kt": [
+      "java.io.File",
+      "java.nio.file.Files",
+      "java.nio.file.StandardCopyOption",
+      "java.nio.file.StandardOpenOption"
+    ],
+    "core/src/main/kotlin/nodellm/core/GgufMetadata.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/ModelData.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/ModelDescriptor.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/ModelDescriptorRefresh.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/ModelPresets.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/ModelRegistry.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/ProjectorLinks.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/SkillLibrary.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/SkillRegistryInvalid.kt": [
+      "java.io.File"
+    ],
+    "core/src/main/kotlin/nodellm/core/TuningCache.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/AttachmentSniffer.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/AttachmentStore.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/Attachments.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/BoundedText.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/BuiltinSettingsFile.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/CaptureFolder.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/DocumentText.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/FileRecordStore.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/HttpMcpTransport.kt": [
+      "java.net.HttpURLConnection",
+      "java.net.URL"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/ImageExif.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/ImageHeader.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/KnowledgeBase.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/McpEndpoint.kt": [
+      "java.net.URI"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/McpReads.kt": [
+      "java.net.URI"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/McpRegistryFile.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/McpServers.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/ModelSkills.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/OwnedRecords.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/ProjectHistoryRoutes.kt": [
+      "java.net.URLDecoder"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/PublicAddress.kt": [
+      "java.net.InetAddress"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/PublicHttps.kt": [
+      "java.net.InetAddress",
+      "java.net.InetSocketAddress",
+      "java.net.Socket"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/PublicHttpsUrls.kt": [
+      "java.net.URI",
+      "java.net.URLEncoder"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/UserWorkspace.kt": [
+      "java.io.File"
+    ],
+    "gateway/src/main/kotlin/nodellm/gateway/WorkspaceRecordStore.kt": [
+      "java.io.File"
+    ]
+  }
+}

@@ -17,7 +17,7 @@ internal object ConversationParameters {
         val closing = run.toolsClosed || run.calls >= run.maximumCalls || run.steps + 1 >= run.maximumSteps ||
             reserved && run.remainingTokens() < ReasoningBudget.TOOL_CALL_RESERVE
         val format = if (run.responseCorrections > 0) VisualOutputFormat.forRequest(run.request.messages.lastOrNull { it.role == "user" }?.content ?: "") else VisualOutputFormat.NONE
-        val available = if (closing || format != VisualOutputFormat.NONE) emptyList() else run.schemas.filterNot { it.name == UserQuestion.NAME && run.questionsAsked > 0 }
+        val available = if (closing || format != VisualOutputFormat.NONE) emptyList() else UserQuestion.offeredAfter(run.schemas, run.questionsAsked)
         val context = buildList {
             if (run.responseCorrections > 0) add("Correct the response format now. Complete the user's original task with the data already supplied. " +
                 "Do not offer a menu of unrelated work or ask about ordinary preferences. For an indispensable missing fact use user.ask with question and choices, " +
@@ -40,10 +40,12 @@ internal object ConversationParameters {
         val blocked = closedCalls || TurnComplexity.blocksToolCalls(run.turnWeight, available.isNotEmpty())
         val (structured, structuredKind) = structuredGrammar(run, grammar, format, blocked)
         return ToolCallInstructions.apply(base.copy(maximumTokens = step, tools = available, turnNotes = notes,
-            latestUserReply = run.questionReply, turnWeight = run.turnWeight, visualOutputFormat = format, reasoningReserve = reserve, reasoningStage = if (grammar.isNotEmpty()) ReasoningStage.FORCED_CALL else stage(run),
+            latestUserReply = run.questionReply, questionAsked = run.questionsAsked > 0, turnWeight = run.turnWeight, visualOutputFormat = format, reasoningReserve = reserve, reasoningStage = if (grammar.isNotEmpty()) ReasoningStage.FORCED_CALL else stage(run),
             // Thinking off ("low") changes the rendered template, so it is set only after a cut inside the reasoning, never for the forced call.
             thinkingEffort = if (run.progress.reasoningOff) "low" else base.thinkingEffort, structuredGrammar = structured, structuredGrammarKind = structuredKind,
-            nodeClock = run.nodeClock, callsBlocked = closedCalls), run.protocol)
+            nodeClock = run.nodeClock, callsBlocked = closedCalls,
+            builtinTools = if (available.any { it.name == McpCallTool.NAME }) run.builtinTools else emptyList(),
+            externalServers = if (available.any { it.name == McpCallTool.NAME } && available.any { it.name == McpFindTool.NAME }) run.externalServers else emptyList()), run.protocol)
     }
 
     /**

@@ -1,22 +1,7 @@
-// Checkbox rows for the preset editor: the visible text is the label's content and is bound with htmlFor, so assistive
-// technology announces it. Text is written with textContent only.
+// Preset on/off rows: a toggle switch whose id is scoped to the model, so each preset's switches are unique on the page.
+import { toggleSwitch } from './toggle-switch.js';
 
-/** Checkbox input with an explicit id; [id] must be unique in the page. */
-export function checkboxInput(id, checked) {
-  const input = document.createElement('input');
-  input.type = 'checkbox';
-  input.id = id;
-  input.checked = checked;
-  return input;
-}
-
-/** Row that wraps [input] with its [text] as the accessible name, plus the given class. */
-export function checkboxRow(input, text, className = 'preset-automatic') {
-  const row = document.createElement('label');
-  const caption = document.createElement('span');
-  row.className = className;
-  row.htmlFor = input.id;
-  caption.textContent = text;
-  row.append(input, caption);
-  return row;
+/** Returns the switch row for preset setting [name] of model [modelId]; the switch is `row.querySelector('input')`. */
+export function presetToggle(modelId, name, text, checked) {
+  return toggleSwitch({ id: `preset-${modelId}-${name}`, label: text, checked });
 }

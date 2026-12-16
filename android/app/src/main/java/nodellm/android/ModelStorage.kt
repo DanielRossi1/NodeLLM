@@ -43,7 +43,11 @@ class ModelStorage(internal val node: NodeRuntime) {
     internal fun releaseCredit(id: String?): Long = loadedEngine(id ?: "")?.releasedBytes ?: 0L
     /** The resident engine as the planners credit it (its KV, and its weights when [id] replaces it); null when nothing is loaded. */
     internal fun loadedEngine(id: String, active: nodellm.core.LocalModel? = activeRecord()): AutomaticLimits.Loaded? {
-        if (node.backend.models.isEmpty()) return null
+        if (node.backend.models.isEmpty()) {
+            // A loaded diffusion engine holds no text KV, but releasing it returns its weights like any other engine.
+            node.diffusionBackend.loaded ?: return null
+            return AutomaticLimits.Loaded(active?.id == id, 0L, false, active?.descriptor?.bytes ?: 0L, false)
+        }
         // One snapshot for every share: KV, weights and residency must come from the same capture.
         val snapshot = node.backend.memorySnapshot; val streamed = node.backend.loadedStreaming; val kvFormat = node.backend.loadedKv
         val kv = releasableKv(snapshot)
@@ -89,7 +93,7 @@ class ModelStorage(internal val node: NodeRuntime) {
         }
         if (verdict != null) android.util.Log.i("NodeLLM", "restore retries ${file.name}: the interrupted load was not caused by memory")
         node.operations.requireIdle(insideModelTask = true)
-        node.engine.reconfigure { swap.replace(entry.id, null) { plannedLoad(it) }; node.remembered.remember(entry.fileName) }
+        node.engine.reconfigure { swap.replace(entry.id, null) { plannedLoad(it) }; node.remembered.remember(entry.fileName); node.remembered.rememberText(entry) }
         return true
     }
 
@@ -102,11 +106,12 @@ class ModelStorage(internal val node: NodeRuntime) {
         node.engine.reconfigure {
             val previous = activeId()?.let { registry.get(it) }
             val rememberedBefore = node.remembered.fileName()
+            val textBefore = node.remembered.textFileName()
             swap.replace(id, previous?.id) { plannedLoad(it) }
             if (selection.store(model)) return@reconfigure
             // The new model is resident but its choice was not stored: the previous model is loaded again, and the choice follows it.
-            val restored = if (previous == null) { node.backend.close(); false } else runCatching { swap.replace(previous.id, null) { plannedLoad(it) } }.isSuccess
-            val choiceRestored = selection.restore(previous.takeIf { restored }, rememberedBefore, model)
+            val restored = if (previous == null) { node.backend.close(); node.diffusionBackend.close(); false } else runCatching { swap.replace(previous.id, null) { plannedLoad(it) } }.isSuccess
+            val choiceRestored = selection.restore(previous.takeIf { restored }, rememberedBefore, textBefore, model)
             error(when {
                 !restored -> "Selection was not saved: no model is loaded; choose a model again."
                 choiceRestored -> "Selection was not saved: the previous model was restored"
@@ -121,10 +126,11 @@ class ModelStorage(internal val node: NodeRuntime) {
             node.backend.close(); node.diffusionBackend.close()
         }
     }
-    @Synchronized fun remove(id: String) {
-        check(id != activeId()) { "Unload the model from memory first" }
-        check(vision.status?.takeIf { it.attached }?.let { projectors.get(it.modelId)?.projectorId } != id) { "Unload the model that uses this projector first" }
+    /** The chokepoint for every removal: busy work and the resident-model rules are checked before any file or preference changes. */
+    @Synchronized fun remove(id: String, downloadState: String?) {
+        nodellm.gateway.ModelRemoval.requireRemovable(id, activeId(), vision.status?.takeIf { it.attached }?.let { projectors.get(it.modelId)?.projectorId }, downloadState, node.operations)
         registry.list().find { it.id == id }?.let { node.remembered.forget(it.fileName) }
+        node.backend.prefix.removeFilesOf(registry.file(id)) // before the file goes: its tag is derived from it
         registry.remove(id); node.modelPresets.remove(id); projectors.forget(id)
     }
     private fun currentFile(): File? {

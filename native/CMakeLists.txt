@@ -32,6 +32,13 @@ set(GGML_OPENCL_USE_ADRENO_KERNELS ON CACHE BOOL "" FORCE)
 set(GGML_OPENCL_TARGET_VERSION 200 CACHE STRING "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+# Path remapping: debug info and __FILE__ would otherwise store the build host's absolute paths (the checkout under the
+# home directory, and the .tools copies inside it). Mapping the repository root to "." changes no code generation.
+# Set before add_subdirectory so the llama.cpp and ggml targets inherit it.
+get_filename_component(NODELLM_REPO_ROOT "${CMAKE_SOURCE_DIR}/.." ABSOLUTE)
+set(NODELLM_PATH_REMAP "-ffile-prefix-map=${NODELLM_REPO_ROOT}=. -fdebug-prefix-map=${NODELLM_REPO_ROOT}=.")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${NODELLM_PATH_REMAP}")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${NODELLM_PATH_REMAP}")
 if(NOT LLAMA_SOURCE_DIR)
   message(FATAL_ERROR "Set LLAMA_SOURCE_DIR to the pinned llama.cpp source")
 endif()

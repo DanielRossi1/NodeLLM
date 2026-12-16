@@ -62,10 +62,14 @@ for (const [id, values] of byId) {
     const distance = rgbDistance(first, second);
     if (distance < 30) failures.push(`${id}: series-${i} and series-${i + offset + 1} are too close (${distance.toFixed(0)} RGB units, needs 30)`);
   }));
-  for (const surface of ['bg', 'panel']) {
-    const ratio = contrast(values.get('focus'), values.get(surface));
-    report.push({ id, pair: `focus on ${surface}`, ratio });
-    if (ratio < 3) failures.push(`${id}: focus ring on ${surface} is ${ratio.toFixed(2)}:1, needs 3:1`);
+  // Control borders and focus rings are non-text graphics (WCAG 1.4.11) on every surface a control can sit on.
+  const CONTROL_SURFACES = ['bg', 'panel', 'soft'];
+  for (const [label, token] of [['control line', 'control-line'], ['focus ring', 'focus']]) {
+    for (const surface of CONTROL_SURFACES) {
+      const ratio = contrast(values.get(token), values.get(surface));
+      report.push({ id, pair: `${token} on ${surface}`, ratio });
+      if (ratio < 3) failures.push(`${id}: ${label} (--${token}) on ${surface} is ${ratio.toFixed(2)}:1, needs 3:1`);
+    }
   }
 }
 assert.deepEqual(failures, [], 'contrast failures');

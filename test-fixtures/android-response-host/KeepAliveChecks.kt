@@ -7,18 +7,23 @@ import java.net.InetAddress
 import java.net.SocketException
 import java.lang.reflect.InvocationTargetException
 
-private fun connection(server:AndroidServer,raw:String):Map<String,Any> {
-    val wire=ByteArrayOutputStream()
+/** Runs the raw requests through NanoHTTPD; "unread" counts the bytes left on the input after the first reply. */
+internal fun connection(server:AndroidServer,raw:String):Map<String,Any> {
+    val wire=ByteArrayOutputStream();val input=raw.byteInputStream();var unread=0
     val type=Class.forName("fi.iki.elonen.NanoHTTPD\$HTTPSession")
     val constructor=type.getDeclaredConstructor(NanoHTTPD::class.java,NanoHTTPD.TempFileManager::class.java,
         java.io.InputStream::class.java,java.io.OutputStream::class.java,InetAddress::class.java)
     constructor.isAccessible=true
-    val session=constructor.newInstance(server,NanoHTTPD.DefaultTempFileManager(),raw.byteInputStream(),wire,InetAddress.getLoopbackAddress())
+    val session=constructor.newInstance(server,NanoHTTPD.DefaultTempFileManager(),input,wire,InetAddress.getLoopbackAddress())
     val execute=type.getMethod("execute");execute.isAccessible=true
-    for(round in 1..5){try{execute.invoke(session)}catch(e:InvocationTargetException){if(e.cause is SocketException)break else throw e}}
+    for(round in 1..5){
+        val closed=try{execute.invoke(session);false}catch(e:InvocationTargetException){if(e.cause is SocketException)true else throw e}
+        if(round==1)unread=input.available()
+        if(closed)break
+    }
     val text=wire.toString(Charsets.ISO_8859_1.name())
     return mapOf("statuses" to Regex("HTTP/1\\.1 \\d{3}").findAll(text).map {it.value}.toList(),
-        "closed" to text.lowercase().contains("connection: close"))
+        "closed" to text.lowercase().contains("connection: close"), "unread" to unread)
 }
 fun keepAliveChecks(){
     val server=AndroidServer(NodeRuntime());val rows=linkedMapOf<String,Any>()
@@ -32,6 +37,7 @@ fun keepAliveChecks(){
             rows[name]=actual+mapOf("passed" to (actual["statuses"]==expected&&actual["closed"]==closed),"expected" to expected)
         }
         checkCase("unauthenticated",request("POST","/api/jobs","Host: $host",next),listOf(401),true)
+        checkCase("encoded-api-prefix-decoded",request("POST","/%61pi/jobs","Host: $host",next),listOf(401),true)
         checkCase("host",request("POST","/api/jobs","Host: evil.invalid:1",next),listOf(403),true)
         checkCase("origin",request("POST","/api/jobs","Host: $host\r\nOrigin: https://evil.invalid",next),listOf(403),true)
         checkCase("static-method",request("PUT","/index.html","Host: $host",next),listOf(404),true)
@@ -52,6 +58,6 @@ fun keepAliveChecks(){
         checkCase("zero-body-rejected",request("POST","/api/jobs","Host: $host","")+next,listOf(401,200),false)
         checkCase("successful-static-bodiless","GET /index.html HTTP/1.1\r\nHost: $host\r\n\r\n"+next,listOf(200,200),false)
         check(rows.values.all {(it as Map<*,*>)["passed"]==true}) { Gson().toJson(rows) }
-        println("Keep-alive checks passed: 18 cases, over-limit bodies get 413 and close, unread bodies close; fully read or absent bodies preserve framing")
+        println("Keep-alive checks passed: 19 cases, over-limit bodies get 413 and close, unread bodies close; fully read or absent bodies preserve framing")
     }finally{server.stop()}
 }

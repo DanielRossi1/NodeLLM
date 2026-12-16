@@ -13,13 +13,13 @@ import * as timelineView from './message-timeline.js';
 import * as draft from './chat-draft.js';
 import * as recovery from './chat-recovery.js';
 import {follow as followResponse} from './chat-follow.js';
-import * as continuation from './chat-continue.js';import {withSaveLimit} from './save-limit.js';import {confirmAction} from './confirm-dialog.js';import * as imageGeneration from './image-generation.js';import * as imageChat from './image-chat.js';
-let messages = [], activeSession = null, submitting = false, opening = false, version = 0,timeline=null,pendingTools=new Set(),animatedMessages=new WeakSet();
-export const busy=()=>!!activeSession || submitting || opening;
+import * as continuation from './chat-continue.js';import {withSaveLimit} from './save-limit.js';import {confirmAction} from './confirm-dialog.js';import * as imageGeneration from './image-generation.js';import * as imageChat from './image-chat.js';import {paintEmptyState} from './chat-empty-state.js';import {replaceIn} from './image-run.js';import {paintKind} from './chat-kind-view.js';
+let resumeImages = async () => {}, messages = [], activeSession = null, submitting = false, opening = false, version = 0,timeline=null,pendingTools=new Set(),animatedMessages=new WeakSet(),imageGenerating=false;
+export const busy=()=>!!activeSession || submitting || opening || imageGenerating; /* A question waiting for the person does not hold navigation: the turn stays on the node and reattaches when the chat is reopened. */const questionWaiting=()=>activeSession instanceof ConversationSession && activeSession.waitingForUser && !activeSession.cancelRequested;export const navigationLocked=()=>busy() && !questionWaiting(); /* Sign-out, key change or revoked key: the open chat is cleared at once; its requests end quietly, because the guarded client refuses them. */ api.onUserReset(() => { imageGenerating = false; clear(false).catch(error => { if (error?.code !== 'SESSION_ENDED') globalThis.console?.error?.('Chat reset failed', error); }); });
 const record=(type,text,fields={})=>({type,text,createdAt:Date.now(),...fields});
-export async function appendImageExchange(prompt,assistant){messages.push(record('user',prompt));messages.push(assistant);paint();await persist();}
-export async function appendImageError(prompt,text){messages.push(record('user',prompt));messages.push(record('error',text));paint();await persist();}
-export async function reset() { await clear(false); } async function clear(openingChat) {
+async function beginImage(prompt,placeholder){messages.push(record('user',prompt),placeholder);paint();await persist();} /* An image exchange never joins a text chat: a non-empty text chat is saved and an image chat is started instead. */ export async function startImage(){if(!historyStore.claim('image',!messages.length)){await persist();await reset('image');}}
+async function replaceImage(target,replacement=target){if(!replaceIn(messages,target,replacement))return;paint();await persist();}
+export async function reset(kind=imageGeneration.imageModel()?'image':'text') { if(questionWaiting())activeSession.detached=true; await clear(false); historyStore.claim(kind,true); } async function clear(openingChat) {
   const session = activeSession, captured=++version; historyStore.reset();draft.clear();tools.resetSkills(); activeSession = null; submitting = false; opening=openingChat;messages = []; paint();
   await attachments.reset();
   if (session) await session.cancel();
@@ -27,14 +27,16 @@ export async function reset() { await clear(false); } async function clear(openi
 }
 export async function discardAllowed(){return !(draft.pending()||attachments.pending())||await confirmAction({title:'Discard unsent message?',text:'Discard the unsent chat message and its attached documents?',confirmLabel:'Discard'});}
 export async function open(id,beforeOpen=()=>{}) {
-  if(busy())throw new Error('Stop or wait for the response before switching chats.');
+  if(navigationLocked())throw new Error('Stop or wait for the response before switching chats.');
   if(!await discardAllowed())return false;
+  // Leaving a chat that waits for an answer keeps its run on the node; reopening the chat shows the question again.
+  if(questionWaiting())activeSession.detached=true;
   beforeOpen();return restore(id);
 }
 async function restore(id) {
   const captured=await clear(true);if(captured!==version)return;
   try { const restored=await historyStore.load(id);if(captured!==version || !restored)return;messages=restored;await tools.restoreSkills(id);
-  paint();
+  paint();resumeImages(messages);
   const pending = recovery.pending(messages);
   if (pending) {
     const toolRun=!!pending.runId || pending.admissionKind==='conversation';
@@ -57,7 +59,7 @@ function noteSaveFailure(error) {
   const notice=record('error',text);Object.defineProperty(notice,'historyNotice',{value:true});messages.push(notice);paint();
 }
 export function paint() {
-  const toggle=document.querySelector('#history-toggle');if(toggle)toggle.disabled=busy();document.querySelectorAll?.('[data-chat-mode]')?.forEach(b=>b.disabled=busy()); const imageMode=!!imageGeneration.imageModel();document.querySelector('#composer')?.toggleAttribute?.('hidden',imageMode);document.querySelector('#chat-mode')?.toggleAttribute?.('hidden',imageMode);
+  const toggle=document.querySelector('#history-toggle');if(toggle)toggle.disabled=navigationLocked();document.querySelectorAll?.('[data-chat-mode]')?.forEach(b=>b.disabled=busy()); const imageMode=!!imageGeneration.imageModel();paintKind({kind:historyStore.chatKind(),imageMode});document.querySelector('#chat-mode')?.toggleAttribute?.('hidden',imageMode);paintEmptyState();
   const list = document.querySelector('#messages'); if (!list) return;
   pendingTools=new Set(messages.filter(message=>message.type==='tool' && !message.complete).map(message=>message.runId));
   const scroll = document.querySelector('#chat-scroll');
@@ -77,7 +79,7 @@ export function paint() {
 }
 function draw(element,message,index){element.hidden=message.type==='assistant' && message.outputStarted===false && pendingTools.has(message.runId);const fresh=!animatedMessages.has(message);if(fresh)animatedMessages.add(message);element.className=`message ${message.type}${fresh||element.classList?.contains('enter')?' enter':''}${element.classList?.contains?.('holding')?' holding':''}`;messageRenderer.update(element,message,message.approvalCall && activeSession instanceof ConversationSession && activeSession.id===message.runId && !activeSession.cancelRequested ? (id,allow)=>activeSession.approve(id,allow,message.approvalCall) : null);actions.update(element,message,index,busy());continuation.update(element,message,index,busy());}
 export function bind(openLogin) {
-  const draftCleanup=draft.bind(); const imageCleanup=imageChat.bind({client:()=>api.sessionClient(),busy,appendExchange:appendImageExchange,appendError:appendImageError,record}); const imageModelCleanup=imageGeneration.subscribe(()=>paint());
+  const draftCleanup=draft.bind(); const image=imageChat.bind({client:()=>api.sessionClient(),busy,chatToken:()=>version,record,beginImage,replaceImage,startImage,onRunning:run=>{imageGenerating=run;paint();}}); resumeImages=image.resume; const imageModelCleanup=imageGeneration.subscribe(()=>paint());
   const cleanup = tools.bind();
   const attachmentCleanup=attachments.bind(paint);
   const actionCleanup=actions.bind(()=>({messages,busy:busy()}),branch);
@@ -98,14 +100,14 @@ export function bind(openLogin) {
     catch (error) { session.cancelRequested = false; messages.push(record('error',error.message)); }
     paint();
   };
-  paint(); return()=>{draftCleanup();imageCleanup();imageModelCleanup();cleanup();attachmentCleanup();actionCleanup();continueCleanup();timeline?.dispose();timeline=null;window.removeEventListener?.('nodellm:chat-deleted',deleted);window.removeEventListener?.('nodellm:chats-cleared',cleared);};
+  paint(); return()=>{draftCleanup();image.cleanup();imageModelCleanup();cleanup();attachmentCleanup();actionCleanup();continueCleanup();timeline?.dispose();timeline=null;window.removeEventListener?.('nodellm:chat-deleted',deleted);window.removeEventListener?.('nodellm:chats-cleared',cleared);};
 }
 const follow=(session,answer,captured,toolRun)=>followResponse(session,answer,{messages,toolRun,active:()=>captured===version,persist,paint});
 async function submit(event,openLogin) {
   event.preventDefault(); if (!api.connected()) { openLogin(); return; }
   if (busy()) return;
   const input = document.querySelector('#prompt'), text = input.value.trim(); if (!text) return;
-  if(!attachments.ready())return;
+  if(!attachments.ready())return;if(!historyStore.claim('text',!messages.length)){document.querySelector('#message-actions-note').textContent='This is an image chat. Load a text model to chat here.';return;}
   let extra;try{extra=draft.request(tools.chosen());}catch(error){document.querySelector('#message-actions-note').textContent=error.message;return;}
   const files=attachments.take();
   const previous = historyStore.contextEdited()?null:context.previousRun(messages);

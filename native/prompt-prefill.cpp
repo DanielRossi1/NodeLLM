@@ -3,6 +3,7 @@
 #include "engine-mtp.hpp"
 #include "step-checkpoint-engine.hpp"
 #include "prompt-batch.hpp"
+#include "prefix-snapshot-save.hpp"
 #include <stdexcept>
 
 PrefillPass prefill_prompt(Engine &engine, llama_context *context, const std::vector<llama_token> &tokens, size_t reused, size_t end,
@@ -19,8 +20,9 @@ PrefillPass prefill_prompt(Engine &engine, llama_context *context, const std::ve
     // Free RAM is checked before every chunk: a lazily filled KV cache grows with the prompt (kv-growth-guard.hpp).
     KvGrowthGuard growth(kv_bytes_per_token(context));
     const auto stoppable = [&] { return cancelled() || !growth.allows(chunk); };
-    const auto settled = [&](PrefillPass pass) { pass.low_memory = growth.stopped(); return pass; };
-    auto save = [&](size_t offset) { save_prefix(engine, context, step.owner, tokens, offset); };
+    bool prefix_saved = true; // a skipped save (low memory) is reported to the caller, see PrefillPass::prefix_skipped
+    const auto settled = [&](PrefillPass pass) { pass.low_memory = growth.stopped(); pass.prefix_skipped = !prefix_saved; return pass; };
+    auto save = [&](size_t offset) { if (!save_prefix(engine, context, step.owner, tokens, offset)) prefix_saved = false; };
     // The checkpoint is taken where the stable system prefix (if captured now) is already behind it; at the end of the prompt
     // the whole prompt is prefilled first and the state is kept before the answer is decoded.
     const size_t at = step_checkpoint_boundary(engine, step, tokens, reused);

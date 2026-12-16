@@ -4,6 +4,8 @@ import * as api from './api.js';
 let catalog = [], chosen = null, chatId = null, selectionRevision = 0, catalogRevision = 0, visible = false, saveChain = Promise.resolve();
 const client = () => api.sessionClient();
 const listeners = new Set();
+// Another user's catalog and per-chat selections are dropped; late replies from the old credential are refused by the client.
+api.onUserReset(() => { catalog = []; chosen = null; chatId = null; visible = false; selectionRevision++; catalogRevision++; repaint(); });
 /** The sheet re-renders when the selection or the catalog changes. Returns the unsubscribe. */
 export const subscribe = listener => { listeners.add(listener); return () => listeners.delete(listener); };
 
@@ -13,7 +15,7 @@ export const selectionOf = (list, picked) => list.filter(skill => picked ? picke
 export const bulkSelection = (list, on) => new Set(on ? list.map(skill => skill.name) : []);
 const effective = () => selectionOf(catalog, chosen);
 export const request = () => effective();
-export const summary = () => visible ? `${effective().length} of ${catalog.length} on` : '';
+export const summary = () => !visible ? '' : catalog.length ? `${effective().length} of ${catalog.length} on` : 'No skills yet';
 /** The guides offered to this chat, each with its current state; the sheet renders from this. */
 export const entries = () => { const on = new Set(effective()); return catalog.map(skill => ({ ...skill, on: on.has(skill.name) })); };
 
@@ -49,8 +51,9 @@ export function setAll(on) { chosen = bulkSelection(catalog, on); changed(); }
 function changed() {
   repaint();
   if (!chatId) return;
-  const id = chatId, skills = effective();
-  saveChain = saveChain.then(() => client()(`/api/chats/${id}/skills`, { method: 'PUT', body: JSON.stringify({ skills }) })).catch(() => {});
+  // The credential is captured now: a save queued before sign-out is refused, never sent with the next user's key.
+  const id = chatId, skills = effective(), send = client();
+  saveChain = saveChain.then(() => send(`/api/chats/${id}/skills`, { method: 'PUT', body: JSON.stringify({ skills }) })).catch(() => {});
 }
 
 /** Binds the Skills entry in the + menu; the returned cleanup drops any request still in flight. */

@@ -21,7 +21,7 @@ internal class ChatBranchRoutes(private val storage: UserWorkspace, private val 
                 Reply.json(201,storage.fork(user,id,fields.long("expectedVersion"),fields.int("index"),fields.string("mode",16),text))
             }
             parts[1]=="family" && method=="DELETE" -> {
-                storage.family(user,id).forEach { runs.removeChat(storage,user,it.get("id").asString) }
+                runs.removeChats(storage,user,storage.family(user,id).map { it.get("id").asString })
                 Reply.json(200,mapOf("deleted" to true))
             }
             parts[1]=="family" && method=="PATCH" -> {

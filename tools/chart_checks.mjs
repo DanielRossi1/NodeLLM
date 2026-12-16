@@ -57,6 +57,14 @@ for(const [open,close] of [['~~~chart','~~~'],['````CHART','````'],['```chart js
 }
 const streaming=new Node('div');render(streaming,'```chart\n'+JSON.stringify(bar));
 assert.equal(streaming.find('figure').length,0,'A visual block must be complete before it becomes an artifact');
+// A model may write a valid chart as a json fence (follow-up turns carry no chart tool): it draws; invalid json stays code.
+const jsonFence=new Node('div');render(jsonFence,'Ecco:\n```json\n'+JSON.stringify(bar)+'\n```');
+assert.equal(jsonFence.find('figure').length,1,'a valid chart in a json fence renders as a chart');
+const jsonBroken=new Node('div');render(jsonBroken,'```json\n{"type":"line","x":["A"],"series":[{"name":"n","values":[1,2]}]}\n```');
+assert.equal(jsonBroken.find('figure').length,0,'a json fence that is not a valid chart stays code');
+assert.ok(jsonBroken.textContent.includes('"values"'),'the invalid json remains visible');
+const jsonNote=new Node('div');render(jsonNote,'```json\n{"name":"Ada","age":36}\n```');
+assert.equal(jsonNote.find('figure').length,0,'ordinary json data is not drawn');
 console.log('Visual fence checks passed: tildes, longer delimiters, case, json annotation and streaming boundary');
 const alternateXY={type:'line',title:'Temperatura (°C)',x:['Lunedì','Martedì','Mercoledì','Giovedì'],y:[18,21,17,19],unit:'°C'};
 const normalizedXY=parse(JSON.stringify(alternateXY));assert.deepEqual(normalizedXY.series[0].values,alternateXY.y);

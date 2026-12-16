@@ -1,5 +1,6 @@
 // Personal prompt library in the Profile. Texts and titles are data: always rendered with textContent.
 import { confirmAction } from './confirm-dialog.js';
+import * as api from './api.js';
 const efforts = { '': 'Use profile setting', auto: 'Auto', low: 'Low', medium: 'Medium', high: 'High' };
 const visible = ['temperature', 'maximumTokens', 'thinkingEffort'];
 // Second panel of the Personalization section: the Profile keeps its four standard sections.
@@ -50,6 +51,8 @@ export function use(item) {
 
 export function bind(client, status) {
   let active = true, editing = null, editingParameters = null;
+  // Sign-out or another key: a late reply of the previous user is not shown; the page is rebuilt for the next user.
+  const unregister = api.onUserReset(() => { active = false; editing = null; editingParameters = null; });
   const field = id => document.getElementById(id);
   const reset = () => { editing = null; editingParameters = null; field('prompt-form').reset(); field('prompt-save').textContent = 'Save prompt'; field('prompt-cancel').hidden = true; };
   const parameters = () => mergeParameters(editingParameters, { temperature: field('prompt-temperature').value,
@@ -79,5 +82,5 @@ export function bind(client, status) {
     } catch (error) { status(error.message); }
   }
   refresh();
-  return () => { active = false; };
+  return () => { active = false; unregister(); };
 }

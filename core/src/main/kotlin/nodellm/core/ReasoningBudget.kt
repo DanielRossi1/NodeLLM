@@ -8,7 +8,9 @@ package nodellm.core
  * A [TurnWeight.SHORT] turn gets a third of the cap (at least [SHORT_FLOOR]): a greeting or small talk rarely needs more.
  */
 object ReasoningBudget {
-    private val caps = mapOf("low" to 512, "medium" to 1024, "high" to 1536, "auto" to 1536)
+    /** Cap of the lowest effort: also the smallest answer automatic windows keep (see [AutomaticLimits.MINIMUM_USEFUL_ANSWER]). */
+    const val LOWEST_CAP = 512
+    private val caps = mapOf("low" to LOWEST_CAP, "medium" to 1024, "high" to 1536, "auto" to 1536)
     const val SHORT_FLOOR = 192
 
     /** Room a complete tool call needs after reasoning; the answer reserve is raised to it when a step may call tools. */

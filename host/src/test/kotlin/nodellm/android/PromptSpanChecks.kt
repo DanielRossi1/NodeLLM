@@ -1,5 +1,7 @@
 package nodellm.android
 
+import nodellm.core.PromptSpans
+
 /** Reserved span and sentinel characters never enter a prompt from text; the system message frames untrusted parts. */
 fun main() {
     val open = PromptSpans.OPEN

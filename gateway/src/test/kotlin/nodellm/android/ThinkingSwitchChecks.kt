@@ -1,6 +1,7 @@
 package nodellm.android
 
 import nodellm.core.*
+import nodellm.gateway.NativePrompt
 
 /** SHORT turns switch the reasoning block off (except effort high); the stable system bytes never change with the switch. */
 fun main() {

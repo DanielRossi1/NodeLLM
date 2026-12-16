@@ -13,7 +13,8 @@ class EngineTrim(private val backend: NativeBackend, private val idle: () -> Boo
     private val worker = Executors.newSingleThreadExecutor(BackgroundThreads.factory("nodellm-trim"))
 
     fun onTrimMemory(androidLevel: Int) {
-        val level = TrimPolicy.levelFor(androidLevel, idle()) ?: return
+        val level = TrimPolicy.levelFor(androidLevel, idle())
+        if (level == null) { Log.i("NodeLLM", "Memory trim skipped (Android level $androidLevel): nothing to release"); return }
         worker.execute {
             // A request may have arrived while this trim waited for the monitor: a HARD trim then steps down to SOFT.
             val applied = if (level == nodellm.core.TrimLevel.HARD && !idle()) nodellm.core.TrimLevel.SOFT else level

@@ -28,7 +28,7 @@ internal object ConversationPresentation {
      *  with the reason, so a retry never starts without room for a call. A fourth malformed attempt in a row also fails the run ([ConversationRun.MAX_ARGUMENT_CORRECTIONS]). */
     fun parse(run: ConversationRun, raw: String, reason: FinishReason, toolsOpen: Boolean, update: (ConversationRun.() -> Unit) -> Unit): ModelTurn? = try {
         val blocked = TurnComplexity.blocksToolCalls(run.turnWeight, toolsOpen)
-        val turn = ToolCallParsers.parse(run.protocol, raw, run.reasoningPrefilled).let { ShortTurnCalls.refuse(it, blocked) }
+        val turn = ToolCallParsers.parse(run.protocol, raw, run.reasoningPrefilled, ToolCallIds.turn(run.id, run.steps)).let { ShortTurnCalls.refuse(it, blocked) }
         // Call markup left as text would become the final answer while the tool never ran: outside a blocked turn it is malformed.
         if (turn.refusals.isNotEmpty()) update { recordParseFailure(ToolCallDiagnostics.refused(run.protocol, raw, turn.refusals.first())) }
         if (turn.calls.isEmpty() && UnparsedCall.mentions(turn.text)) {
@@ -73,7 +73,7 @@ internal object ConversationPresentation {
     }
     fun question(run: ConversationRun, turn: ModelTurn, reason: FinishReason): ModelTurn {
         if (reason != FinishReason.STOP || run.questionsAsked > 0 || run.schemas.none { it.name == UserQuestion.NAME }) return turn
-        val call = QuestionPresentation.parse(turn.text, allowDataFallback = true) ?: return turn
+        val call = QuestionPresentation.parse(turn.text, allowDataFallback = true, scope = ToolCallIds.turn(run.id, run.steps)) ?: return turn
         return turn.copy(text = "", calls = listOf(call))
     }
 }

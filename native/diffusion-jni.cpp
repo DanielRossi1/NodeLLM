@@ -32,6 +32,8 @@ void onProgress(const sd_generation_progress_t* progress, void* userdata) {
         attached = true;
     }
     env->CallVoidMethod(sink->callback, sink->method, (jint)progress->completed, (jint)progress->total);
+    // A Java exception from the callback must not stay pending on the native generation thread.
+    if (env->ExceptionCheck()) env->ExceptionClear();
     if (attached) sink->vm->DetachCurrentThread();
 }
 void onLog(sd_log_level_t level, const char* text, void*) {
@@ -62,15 +64,8 @@ JNIEXPORT jlong JNICALL Java_nodellm_android_DiffusionRuntime_nativeLoad(JNIEnv*
     }
     return reinterpret_cast<jlong>(ctx);
 }
-JNIEXPORT jboolean JNICALL Java_nodellm_android_DiffusionRuntime_nativeSupportsImage(JNIEnv*, jobject, jlong handle) {
-    return handle && sd_ctx_supports_image_generation(reinterpret_cast<const sd_ctx_t*>(handle)) ? JNI_TRUE : JNI_FALSE;
-}
 JNIEXPORT void JNICALL Java_nodellm_android_DiffusionRuntime_nativeFree(JNIEnv*, jobject, jlong handle) {
     if (handle) sd_ctx_free(reinterpret_cast<sd_ctx_t*>(handle));
-}
-JNIEXPORT jstring JNICALL Java_nodellm_android_DiffusionRuntime_nativeVersionName(JNIEnv* env, jobject, jlong handle) {
-    const char* name = handle ? sd_get_model_version_name(reinterpret_cast<const sd_ctx_t*>(handle)) : "Unknown";
-    return env->NewStringUTF(name ? name : "Unknown");
 }
 JNIEXPORT jstring JNICALL Java_nodellm_android_DiffusionRuntime_nativeDevices(JNIEnv* env, jobject) {
     size_t need = sd_list_devices(nullptr, 0);
@@ -120,12 +115,11 @@ JNIEXPORT jbyteArray JNICALL Java_nodellm_android_DiffusionRuntime_nativeGenerat
             sd_ctx_set_progress_callback(ctx, onProgress, &sink, &options);
         }
         status = sd_generate_image(ctx, opt, &result);
-        if (useProgress && sink.callback) {
-            sd_ctx_set_progress_callback(ctx, nullptr, nullptr, nullptr);
-            env->DeleteGlobalRef(sink.callback);
-        }
+        if (useProgress && sink.callback) sd_ctx_set_progress_callback(ctx, nullptr, nullptr, nullptr);
     }
     sd_opt_free(opt);
+    // Released on every path, including an option that failed before generation started.
+    if (sink.callback) env->DeleteGlobalRef(sink.callback);
     if (status == SD_STATUS_CANCELLED) { sd_result_free(result); return nullptr; }
     if (status != SD_STATUS_OK || !result) {
         sd_result_free(result);

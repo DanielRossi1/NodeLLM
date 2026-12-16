@@ -4,8 +4,8 @@ import { readFileSync } from 'node:fs';
 
 globalThis.document = { querySelector: () => null, createElement: () => ({}) };
 globalThis.window = { addEventListener() {}, removeEventListener() {} };
-const { selectionOf, bulkSelection, refresh, restore, toggle, request: skillRequest } = await import('../web/skill-selection.js');
-const { markup: sheetMarkup } = await import('../web/skill-sheet.js');
+const { selectionOf, bulkSelection, refresh, restore, toggle, summary, request: skillRequest } = await import('../web/skill-selection.js');
+const { markup: sheetMarkup, rowsKey } = await import('../web/skill-sheet.js');
 const { markup: libraryMarkup } = await import('../web/skills-library.js');
 
 const catalog = [
@@ -29,10 +29,11 @@ assert.doesNotMatch(sheet, /<script|<img/i, 'the sheet template holds no node da
 assert.match(libraryMarkup(), /id="skill-editor"/, 'the Skills page has its editor');
 // Restore and saves against a stubbed node: the saved selection applies, and rapid toggles persist in order.
 const putOrder = [], putReleases = [];
+let listed = catalog;
 globalThis.fetch = (path, options = {}) => {
   const reply = data => Promise.resolve({ ok: true, status: 200, json: async () => data, headers: { get: () => null } });
   if (path === '/api/session') return reply({});
-  if (path === '/api/skills') return reply({ skills: catalog });
+  if (path === '/api/skills') return reply({ skills: listed });
   if (options.method === 'PUT') {
     putOrder.push(JSON.parse(options.body).skills);
     return new Promise(resolve => putReleases.push(() => resolve({ ok: true, status: 200, json: async () => ({}), headers: { get: () => null } })));
@@ -55,4 +56,25 @@ assert.deepEqual(putOrder, [['charts', 'code'], ['code']], 'PUTs persist in togg
 const chatSource = readFileSync(new URL('../web/chat.js', import.meta.url), 'utf8');
 assert.match(chatSource, /await tools\.restoreSkills\(id\)/, 'chat opening waits for the saved selection');
 assert.match(chatSource, /contains\?\.\('holding'\)\?' holding'/, 'redraw keeps the hold feedback');
+// A save queued before sign-out is never sent with the next user's key: the credential is captured when the toggle happens.
+const plainFetch = globalThis.fetch, putAuth = [];
+globalThis.fetch = (path, options = {}) => { if (options.method === 'PUT') putAuth.push(options.headers?.Authorization); return plainFetch(path, options); };
+await restore('chat-1');
+toggle('charts', true);
+toggle('budget-notes', false);
+await tick();
+assert.equal(putAuth.length, 1, 'the first save of user one is in flight');
+api.disconnect();
+await api.connect('test-secret-two');
+while (putReleases.length) { putReleases.shift()(); await tick(); }
+await tick();
+assert.deepEqual(putAuth, ['Bearer test-secret'], 'a save queued before sign-out is refused, not sent with the next key');
+globalThis.fetch = plainFetch;
+// Rows keep their identity under toggles: only a changed guide list rebuilds them (the focused checkbox survives a toggle).
+assert.equal(rowsKey([{ name: 'a', on: true, description: 'd' }]), rowsKey([{ name: 'a', on: false, description: 'd' }]), 'a toggle keeps the rows');
+assert.notEqual(rowsKey([{ name: 'a', on: true }]), rowsKey([{ name: 'a', on: true }, { name: 'b', on: false }]), 'a new guide rebuilds the rows');
+// An empty node catalog reads as 'No skills yet', not '0 of 0 on', and the sheet says why it is empty.
+listed = []; await refresh(true);
+assert.equal(summary(), 'No skills yet', 'an empty catalog has no count');
+assert.match(sheetMarkup(), /This node has no skills yet\. Skills appear here when they are added or created\./, 'the sheet explains the empty catalog');
 console.log('Skill selection checks passed: default and saved selections, All/None, sheet markup and Skills page link');

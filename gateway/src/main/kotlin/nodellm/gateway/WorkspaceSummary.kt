@@ -22,6 +22,7 @@ internal object WorkspaceSummary {
     fun manifest(id: String, data: JsonObject) {
         require(HistoryFormat.uuid(data, "id") == id)
         number(data, "version")
+        ChatKind.validate(data)
         val refs = data.get("refs"); val sizes = data.get("sizes")
         require(refs != null && refs.isJsonArray && sizes != null && sizes.isJsonArray)
         require(refs.asJsonArray.size() == sizes.asJsonArray.size() && refs.asJsonArray.size() <= 2048)
@@ -31,8 +32,7 @@ internal object WorkspaceSummary {
             require(key.startsWith(prefix) && UUID.fromString(key.removePrefix(prefix)).toString() == key.removePrefix(prefix))
         }
         require(sizes.asJsonArray.sumOf {
-            require(it.isJsonPrimitive && it.asJsonPrimitive.isNumber)
-            it.asBigDecimal.longValueExact().also { size -> require(size in 1..524288) }
+            WholeNumber.long(it, "sizes").also { size -> require(size in 1..524288) }
         } <= 5L shl 20)
     }
     fun chat(id: String, data: JsonObject) {
@@ -40,6 +40,7 @@ internal object WorkspaceSummary {
         require(HistoryFormat.text(data, "title", 120).isNotEmpty()) // Preserve legacy automatic multiline titles.
         number(data, "updatedAt", 253402300799999L)
         HistoryFormat.flag(data, "archived")
+        ChatKind.validate(data)
         for (key in listOf("familyId", "parentId", "projectId")) optional(data, key) { HistoryFormat.uuid(data, key) }
         optional(data, "branchCreatedAt") { number(data, "branchCreatedAt", 253402300799999L) }
         optional(data, "forkIndex") { number(data, "forkIndex", 2047, 0) }

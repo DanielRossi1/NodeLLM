@@ -13,6 +13,8 @@ function load(id, client) {
   }
   return entry;
 }
+/** Sign-out or another key: every preview is revoked, including one still loading, so no image of the previous user stays addressable. */
+api.onUserReset(() => { for (const entry of entries.values()) entry.promise.then(URL.revokeObjectURL, () => {}); entries.clear(); });
 /** Drops a preview when its attachment is removed from the draft. */
 export function forget(id) { const entry = entries.get(id); entries.delete(id); entry?.promise.then(URL.revokeObjectURL, () => {}); }
 /** A thumbnail element for image [file]; text-only data goes in by textContent and alt, never as markup. */

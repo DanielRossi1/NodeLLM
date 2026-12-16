@@ -1,13 +1,15 @@
 import * as api from './api.js';
 import * as nodeSkills from './node-skills-ui.js';
 import { confirmAction } from './confirm-dialog.js';
+import { toggleSwitch } from './toggle-switch.js';
 const create = (tag,text) => { const node = document.createElement(tag); if (text != null) node.textContent = text; return node; };
 export function bind() {
   let active = true, editing = null, revision = 0;
   const root = document.querySelector('#skills-editor'), client = api.sessionClient();
-  root.innerHTML = `<div class="page-actions"><button id="skills-refresh" class="secondary" type="button">Refresh skills</button></div><div id="skill-list"></div><form id="skill-form"><h3 id="skill-title">Add skill</h3><label for="skill-name">Name</label><input id="skill-name" maxlength="64" required><label for="skill-source">Source</label><input id="skill-source" maxlength="256" required placeholder="Author or source URL"><label for="skill-content">Instructions</label><textarea id="skill-content" maxlength="1536" rows="6" required></textarea><label><input id="skill-enabled" type="checkbox" checked> Available to the model</label><p class="muted small">Enabled skills share a 1536-character limit. Tool permissions are controlled by the node.</p><div class="page-actions"><button class="primary" type="submit">Save skill</button><button id="skill-reset" class="secondary" type="button" hidden>Cancel edit</button></div><p id="skill-status" role="status"></p></form>`;
+  root.innerHTML = `<div class="page-actions"><button id="skills-refresh" class="secondary" type="button">Refresh skills</button></div><div id="skill-list"></div><form id="skill-form"><h3 id="skill-title">Add skill</h3><label for="skill-name">Name</label><input id="skill-name" maxlength="64" required><label for="skill-source">Source</label><input id="skill-source" maxlength="256" required placeholder="Author or source URL"><label for="skill-content">Instructions</label><textarea id="skill-content" maxlength="1536" rows="6" required></textarea><div id="skill-enabled-slot"></div><p class="muted small">Enabled skills share a 1536-character limit. Tool permissions are controlled by the node.</p><div class="page-actions"><button class="primary" type="submit">Save skill</button><button id="skill-reset" class="secondary" type="button" hidden>Cancel edit</button></div><p id="skill-status" role="status"></p></form>`;
   const field = id => root.querySelector(`#${id}`), status = text => { if (active) field('skill-status').textContent = text; };
-  const reset = () => { editing = null; field('skill-form').reset(); field('skill-title').textContent = 'Add skill'; field('skill-reset').hidden = true; };
+  field('skill-enabled-slot').replaceWith(toggleSwitch({ id: 'skill-enabled', label: 'Available to the model', checked: true }));
+  const reset = () => { editing = null; field('skill-form').reset(); field('skill-enabled').checked = true; field('skill-title').textContent = 'Add skill'; field('skill-reset').hidden = true; };
   field('skill-reset').onclick = reset;
   field('skills-refresh').onclick = () => refresh();
   async function refresh() {

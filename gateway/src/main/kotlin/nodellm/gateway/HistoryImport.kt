@@ -42,7 +42,7 @@ internal class HistoryImport(private val workspace: UserWorkspace,private val ar
                     source.get("parentId")?.asString?.let { addProperty("parentId",chatIds.getValue(it)) }
                     listOf("forkIndex","branchMode","contextEdited").forEach { key -> source.get(key)?.let { add(key,it) } }
                     source.get("projectId")?.asString?.let { addProperty("projectId",projectIds.getValue(it)) }
-                }
+                }.also { ChatKind.stampSaved(it,source,null,HistoryFormat.rows(source,"messages",2048).asSequence()) }
                 archive.create(user,source.get("title").asString,id,HistoryFormat.rows(source,"messages",2048),branch)
                 val meta=read(user,"$id.meta")?:error("Import metadata unavailable")
                 listOf("updatedAt","branchCreatedAt","archived").forEach { meta.add(it,source.get(it)) }

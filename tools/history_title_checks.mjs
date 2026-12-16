@@ -33,7 +33,7 @@ assert.equal(changes.length,1);assert.equal(dialog.open,false);
 await controller.open(item,client,anchor);failure=409;input.value='Conflict';await form.onsubmit({preventDefault(){}});
 assert.ok(dialog.open && status.textContent.includes('title has changed'));assert.equal(changes.length,1);failure=0;controller.cancel();
 await controller.open(item,client,anchor);user='bruno';await api.connect('bruno-key');const before=calls.filter(c=>c.method==='POST').length;input.value='Wrong owner';await form.onsubmit({preventDefault(){}});
-assert.equal(calls.filter(c=>c.method==='POST').length,before);assert.ok(status.textContent.includes('user has changed'));controller.cancel();
+assert.equal(calls.filter(c=>c.method==='POST').length,before,'A rename never reaches another user');assert.equal(dialog.open,false,'A user change closes the rename at once');controller.cancel();
 user='anna';await api.connect('anna-key');resolveActor={};const pending=controller.open(item,client,anchor);await tick();controller.cancel();resolveActor.resolve({userId:'anna',role:'USER'});await pending;assert.equal(dialog.open,false);resolveActor=null;
 await controller.open(item,client,anchor);resolveRename={};input.value='Late commit';const sending=form.onsubmit({preventDefault(){}});await tick();controller.cancel();resolveRename.resolve({id:'owned',title:'Late commit'});await sending;assert.equal(changes.length,1);resolveRename=null;
 await controller.open(item,client,anchor);input.value='\n';await form.onsubmit({preventDefault(){}});assert.ok(status.textContent.includes('Enter'));input.value='a\nb';await form.onsubmit({preventDefault(){}});assert.ok(status.textContent.includes('single-line'));

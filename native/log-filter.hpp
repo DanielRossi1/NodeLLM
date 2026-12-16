@@ -1,5 +1,6 @@
 #pragma once
 // Decides which llama.cpp/ggml log lines are kept for diagnostics and logcat. Pure C++ (host-tested in log-tests.cpp).
+#include "abort-signal.hpp"
 #include <ggml.h>
 #include <string>
 
@@ -11,6 +12,7 @@ constexpr size_t kMaxLineBytes = 240;
 struct Decision {
     bool keep;
     std::string text;  // sanitized, bounded, printable ASCII only
+    bool benign = false;  // kept as INFO: a graph that a cancel stopped, reported by llama at ERROR
 };
 
 /** Load-time information worth showing; everything else at INFO (and all DEBUG/CONT lines) is dropped. */
@@ -33,11 +35,22 @@ inline std::string sanitize(const std::string &raw) {
     return text;
 }
 
-/** WARN and ERROR are always kept; INFO only when informative; DEBUG and CONT never. */
+/** llama.cpp logs an ERROR for each graph an abort callback stopped: ggml status ABORTED (1) and llama_decode/encode returning 2. */
+inline bool abort_echo(const std::string &text) {
+    static const char *const echoes[] = {"compute status: 1", "graph_compute_async failed with error 1", "failed to decode, ret = 2",
+                                         "failed to encode, ret = 2"};
+    for (const char *echo : echoes)
+        if (text.find(echo) != std::string::npos) return true;
+    return false;
+}
+
+/** WARN and ERROR are always kept, except a cancel's own abort echo, which is kept at INFO; INFO only when informative; DEBUG and CONT never. */
 inline Decision classify(ggml_log_level level, const char *raw) {
     if (!raw) return {false, ""};
     const std::string original(raw);
     const bool severe = level == GGML_LOG_LEVEL_WARN || level == GGML_LOG_LEVEL_ERROR;
+    if (severe && AbortSignal::graph_stopped.load(std::memory_order_relaxed) && abort_echo(original))
+        return {true, "Graph stopped by a cancel request (not an error): " + sanitize(original), true};
     const bool keep = severe || (level == GGML_LOG_LEVEL_INFO && informative(original));
     return {keep, keep ? sanitize(original) : std::string()};
 }

@@ -1,7 +1,6 @@
 package nodellm.gateway
 
 import nodellm.core.ChatMessage
-import java.net.URI
 
 /**
  * Exfiltration guard for web.fetch. A URL is fetched without approval only when its normalized form was typed by the user
@@ -18,15 +17,15 @@ internal object FetchProvenance {
     /**
      * Canonical form compared with the fetch: https only, lowercase host, default port and fragment dropped, path and query
      * kept exactly. Credentials are refused, so `https://data@trusted.host/` never matches `https://trusted.host/`.
-     * The canonical string must pass [PublicHttps.validate], the same check the fetch applies, or the URL is not trusted.
+     * The canonical string must pass [PublicHttpsUrls.isValid], the same check the fetch applies, or the URL is not trusted.
      */
     fun normalize(url: String): String? {
-        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return null
+        val uri = PublicHttpsUrls.parts(url.trim()) ?: return null
         if (uri.scheme?.lowercase() != "https" || uri.rawUserInfo != null) return null
         val host = uri.host?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
         if (uri.port != -1 && uri.port != 443) return null
         val canonical = "https://$host" + uri.rawPath.orEmpty().ifEmpty { "/" } + uri.rawQuery?.let { "?$it" }.orEmpty()
-        return canonical.takeIf { runCatching { PublicHttps.validate(it) }.isSuccess }
+        return canonical.takeIf { PublicHttpsUrls.isValid(it) }
     }
 
     /** Normalized URLs written in [text], both as written and without sentence punctuation that may follow them. */

@@ -74,7 +74,8 @@ private fun reservedWorkerChecks() {
     check(!admission.tryAcquire(first)) { "one address took more workers than ADDRESS_WORKERS" }
     check(admission.tryAcquire(second)) { "a new address must reach the reserved workers" }
     check(!admission.tryAcquire(second)) { "an address holding a worker must not take a reserved one" }
-    check(admission.tryAcquire(third)) { "the last shared worker goes to a new address" }
+    check(!admission.tryAcquire(third)) { "a new remote address must not take the worker reserved for loopback" }
+    check(admission.tryAcquire(InetAddress.getByName("127.0.0.1"))) { "loopback takes the worker remote addresses cannot" }
     check(!admission.tryAcquire(fourth)) { "all workers are taken" }
     admission.release(first)
     check(!admission.tryAcquire(second)) { "freeing one shared worker does not open the reservation to a known address" }

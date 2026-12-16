@@ -1,5 +1,7 @@
 package nodellm.android
 
+import nodellm.core.ExternalLinks
+
 
 /** BUG-022: which tapped links may open in the system browser (pure policy; the gesture/main-frame gate needs the target). */
 fun main() {

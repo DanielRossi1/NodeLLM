@@ -15,8 +15,7 @@ internal object HistoryFormat {
         return value.asString.also { require(it.length<=max) }
     }
     fun number(data: JsonObject,key: String,min: Long,max: Long): Long {
-        val value=data.get(key);require(value!=null&&value.isJsonPrimitive&&value.asJsonPrimitive.isNumber)
-        return value.asBigDecimal.longValueExact().also { require(it in min..max) }
+        return WholeNumber.long(data.get(key),key).also { require(it in min..max) }
     }
     fun uuid(data: JsonObject,key: String): String = text(data,key,36).also { require(UUID.fromString(it).toString()==it) }
     fun keys(data: JsonObject,required: Set<String>,optional: Set<String> = emptySet()) {
@@ -30,7 +29,7 @@ internal object HistoryFormat {
     fun note(file: JsonObject) = JsonObject().apply { add("name",file.get("name"));add("bytes",file.get("bytes")) }
     fun inert(original: JsonObject): JsonObject = original.deepCopy().apply {
         WorkspaceMessage.validate(this)
-        listOf("runId","jobId","jobState","admissionId","admissionKind","toolRunId").forEach(::remove)
+        listOf("runId","jobId","jobState","imageJob","admissionId","admissionKind","toolRunId").forEach(::remove)
         if(has("attachments")) {
             val notes=getAsJsonArray("attachmentNotes")?:JsonArray()
             getAsJsonArray("attachments").forEach { notes.add(note(it.asJsonObject)) }
@@ -63,11 +62,12 @@ internal object HistoryFormat {
         val chats=rows(data,"chats",100);val ids=chats.map { uuid(it,"id") };require(ids.distinct().size==chats.size)
         if(chats.sumOf { rows(it,"messages",2048).size }>MAX_ROWS)throw HistoryLimit("Backup exceeds 4096 messages. Export one conversation version at a time.")
         chats.forEach { chat ->
-            keys(chat,setOf("id","familyId","title","updatedAt","branchCreatedAt","archived","contextEdited","messages"),setOf("parentId","forkIndex","branchMode","projectId"))
+            keys(chat,setOf("id","familyId","title","updatedAt","branchCreatedAt","archived","contextEdited","messages"),setOf("parentId","forkIndex","branchMode","projectId","kind",ChatKind.EXPLICIT))
             uuid(chat,"familyId");require(text(chat,"title",120).isNotEmpty()) // Legacy auto-titles can include newlines.
+            ChatKind.validate(chat)
             chats.find { it.get("id")==chat.get("familyId") }?.let { require(it.get("familyId")==chat.get("familyId")) }
             number(chat,"updatedAt",1,253402300799999L);number(chat,"branchCreatedAt",1,253402300799999L)
-            flag(chat,"archived");flag(chat,"contextEdited")
+            flag(chat,"archived");flag(chat,"contextEdited");if(chat.has(ChatKind.EXPLICIT))flag(chat,ChatKind.EXPLICIT)
             if(chat.has("projectId"))require(uuid(chat,"projectId") in projectIds)
             if(chat.has("parentId")) {
                 val parent=uuid(chat,"parentId");require(parent in ids&&parent!=uuid(chat,"id"))
@@ -82,7 +82,7 @@ internal object HistoryFormat {
             require(members.all { it.get("projectId")==chat.get("projectId")&&it.get("title")==chat.get("title") })
             val messages=rows(chat,"messages",2048);var bytes=0L
             messages.forEach { row ->
-                require(listOf("runId","jobId","jobState","admissionId","admissionKind","toolRunId","attachments").none(row::has))
+                require(listOf("runId","jobId","jobState","imageJob","admissionId","admissionKind","toolRunId","attachments").none(row::has))
                 WorkspaceMessage.validate(row);require(row.get("complete")?.asBoolean!=false)
                 row.getAsJsonObject("toolDetails")?.let { require(it.get("approval").asString=="UNRESOLVED"&&it.get("state").asString !in setOf("WAITING_INPUT","WAITING_APPROVAL","QUEUED","RUNNING")) }
                 bytes+=row.toString().toByteArray().size

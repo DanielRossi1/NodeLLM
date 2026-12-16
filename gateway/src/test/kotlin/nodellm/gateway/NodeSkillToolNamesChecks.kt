@@ -20,7 +20,7 @@ fun main() {
     val limits = SandboxLanguages.all.first().limits
     val sentence = "Each run stops after ${limits.externalTimeoutMs / 1000} seconds, with ${limits.memoryBytes / (1024 * 1024)} MiB of memory, " +
         "${limits.outputBytes / 1024} KiB of output and ${limits.sourceBytes / 1024} KiB of source."
-    check(sentence in NodeInstructions.HARNESS) { "harness limits differ from SandboxLanguages: $sentence" }
+    check(sentence in CodeRunTool.schema().description && sentence == CodeRunTool.limitSentence()) { "code.run limits differ from SandboxLanguages: $sentence" }
     check(!NodeInstructions.HARNESS.contains("code.execute") && !NodeInstructions.HARNESS.contains("python.execute"))
     println("Node skill tool name checks passed: system harness cites existing tools and the code-run limits")
 }

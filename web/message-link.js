@@ -7,6 +7,10 @@ function privateHost(hostname) {
   if(host.includes(':')){const parts=host.split(':'),head=parts[0];return host==='::1'||host==='::'||head.startsWith('fe8')||head.startsWith('fe9')||head.startsWith('fea')||head.startsWith('feb')||head.startsWith('fc')||head.startsWith('fd')||host.startsWith('::ffff:')||(head==='64'&&parts[1]==='ff9b')||(head==='2001'&&parts[1]==='db8');}
   return false;
 }
+/** Scheme-only check for node-issued addresses: absolute http(s) or relative URLs. LAN hosts stay allowed. */
+export function isWebAddress(address) {
+  try { return ['http:','https:'].includes(new URL(address,'https://relative.invalid/').protocol); } catch { return false; }
+}
 export function link(title,address) {
   try {
     const url=new URL(address);

@@ -14,6 +14,8 @@ export function bind(client){
     catch(error){status(error.message);}finally{loading=false;}
   };
   dialog.querySelector('#activity-close').onclick=()=>dialog.close();
+  // Sign-out or another key: the open activity of the previous user is closed and removed; a late reply is not shown.
+  const unregister=api.onUserReset(()=>{active=false;data=null;loading=false;if(dialog.open)dialog.close();dialog.remove();});
   dialog.querySelectorAll('[data-activity-mode]').forEach(control=>control.onclick=()=>{mode=control.dataset.activityMode;if(data)paint(dialog,data,mode);});
-  return ()=>{active=false;observer.disconnect();if(dialog.open)dialog.close();};
+  return ()=>{active=false;unregister();observer.disconnect();if(dialog.open)dialog.close();};
 }

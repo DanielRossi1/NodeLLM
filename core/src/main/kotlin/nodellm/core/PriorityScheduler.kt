@@ -106,6 +106,9 @@ class PriorityScheduler(
         Access.mayAccess(identity, it.owner, "jobs:read")
     }
 
+    /** The job [userId] submitted, without the read scope: a submit route waits for the answer it asked for. */
+    @Synchronized fun submitted(userId: String, id: String): Job? = jobs[id]?.takeIf { it.owner == userId }
+
     /** Internal lifecycle lookup; retention must not depend on a caller's read permission. */
     @Synchronized fun retains(id: String): Boolean = id in jobs
 

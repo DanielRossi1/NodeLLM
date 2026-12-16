@@ -55,6 +55,29 @@ assert.equal(find(big.node, 'model-context-ends').children[1].textContent, '128K
 // A failed fetch leaves Load usable (the engine still plans and refuses with its own message).
 const broken = create('m3', async () => { throw new Error('offline'); }); await broken.refresh(true);
 assert.equal(broken.blocked(), false); assert.equal(broken.body(), null);
+// A failed fetch says so in one short English line, the control can be tapped to retry, and repeated polls keep one message.
+const flakyCalls = []; let offline = true;
+const flaky = create('m6', async path => { flakyCalls.push(path); if (offline) throw new Error('connection refused'); return data(rows); });
+const flakyLine = find(flaky.node, 'model-context-line'), flakyError = find(flaky.node, 'error'), flakyPanel = find(flaky.node, 'model-context-panel');
+const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+await flaky.refresh(true);
+assert.equal(flakyLine.disabled, false, 'A failed fetch leaves the control tappable for a retry');
+assert.equal(flakyLine.textContent, 'Context unavailable · tap to retry');
+assert.equal(flakyError.hidden, false, 'The failure is shown');
+assert.equal(flakyError.textContent, 'Could not load the context choices (connection refused). Tap Context to retry.');
+const firstMessage = flakyError.textContent;
+await flaky.refresh(false); assert.equal(flakyCalls.length, 1, 'An unforced poll inside the refresh interval does not fetch again');
+await flaky.refresh(true); assert.equal(flakyError.textContent, firstMessage, 'Repeated failures keep the same single message');
+assert.equal(flakyLine.textContent, 'Context unavailable · tap to retry');
+offline = false; flakyLine.fire('click'); await settle();
+assert.equal(flakyCalls.length, 3, 'Tapping the unavailable control retries the fetch');
+assert.equal(flakyError.hidden, true, 'A successful retry clears the message');
+assert.equal(flakyPanel.hidden, true, 'The retry does not open the panel');
+assert(flakyLine.textContent.startsWith('Context 4K'), flakyLine.textContent);
+// An empty answer is a failure too, not a silent no-op.
+const empty = create('m7', async () => ({ rows: [] })); await empty.refresh(true);
+assert.equal(find(empty.node, 'model-context-line').disabled, false);
+assert.equal(find(empty.node, 'error').hidden, false, 'An empty answer is reported');
 // Measured numbers after load are labelled as measured.
 const note = measured({ engineMemory: { contextSize: 8192, weightsBufferBytes: 862 * MIB, kvBufferBytes: 28 * MIB }, weightLoad: { loadMode: 'EXPERT_MAP' } });
 assert(note.textContent.startsWith('Measured after load: 8,192 tokens') && note.textContent.includes('streamed from storage'));

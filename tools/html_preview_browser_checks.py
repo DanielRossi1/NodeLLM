@@ -56,13 +56,15 @@ class Session:
             self.process.terminate()
 
 
-def wait_for(session: Session, source: str, seconds: float = 15):
+def wait_for(session: Session, source: str, seconds: float = 60, accept=lambda value: value or None):
+    """Polls `source` until `accept` returns a truthy result. The failure names the last value the page reported."""
     deadline = time.monotonic() + seconds
     while True:
         value = session.script(source)
-        if value:
-            return value
-        assert time.monotonic() < deadline, f'timed out waiting for: {source}'
+        found = accept(value)
+        if found:
+            return found
+        assert time.monotonic() < deadline, f'timed out after {seconds:g} s waiting for: {source}; last observed: {value!r}'
         time.sleep(.2)
 
 
@@ -78,14 +80,28 @@ def make_site(root: Path, with_frame: bool, source: str = '<p>Hi</p><button>Clic
     return site
 
 
-def click_run(session: Session):
+# The status text is transient: "Preview running" is replaced as soon as the sandboxed page navigates. A poll can miss it,
+# so the page records every text the status node shows, from before Run is clicked until the check ends.
+WATCH_STATUS = """
+const status = document.querySelector('.html-preview [role=status]');
+if (!status) return false;
+window.__previewStatusObserver?.disconnect();
+const seen = window.__previewStatusSeen = [status.textContent];
+window.__previewStatusObserver = new MutationObserver(() => seen.push(status.textContent));
+window.__previewStatusObserver.observe(status, {childList: true, characterData: true, subtree: true});
+return true;
+"""
+
+
+def run_preview(session: Session):
+    assert session.script(WATCH_STATUS) is True, 'the preview status node is missing before Run'
     button = session.request('POST', f'/session/{session.sid}/element', {'using': 'css selector', 'value': '.html-preview button'})
     session.request('POST', f'/session/{session.sid}/element/{list(button.values())[0]}/click', {})
 
 
 def note_when(session: Session, prefix: str) -> str:
-    return wait_for(session, "const n=document.querySelector('.html-preview [role=status]');"
-                             f"return n&&n.textContent.startsWith({json.dumps(prefix)})?n.textContent:null", seconds=20)
+    """The first status text that starts with `prefix` since Run was clicked, including texts shown only briefly."""
+    return wait_for(session, 'return window.__previewStatusSeen || null', accept=lambda seen: next((text for text in seen or [] if text.startswith(prefix)), None))
 
 
 def main() -> int:
@@ -109,7 +125,7 @@ def main() -> int:
         # The frame is served and runs: the source reaches the sandboxed page only after its ready message.
         session.request('POST', f'/session/{session.sid}/url', {'url': f'http://127.0.0.1:{servers[0].server_address[1]}/index.html'})
         wait_for(session, "return !!document.querySelector('.html-preview button')")
-        click_run(session)
+        run_preview(session)
         assert 'Stop it' in note_when(session, 'Preview running'), 'the preview did not report running'
         frame = session.request('POST', f'/session/{session.sid}/element', {'using': 'css selector', 'value': '.html-preview iframe'})
         session.request('POST', f'/session/{session.sid}/frame', {'id': {'element-6066-11e4-a52e-4f735466cecf': list(frame.values())[0]}})
@@ -122,14 +138,14 @@ def main() -> int:
         # Script-driven navigation of the frame itself must stop the preview, not replace its contents.
         session.request('POST', f'/session/{session.sid}/url', {'url': f'http://127.0.0.1:{servers[2].server_address[1]}/index.html'})
         wait_for(session, "return !!document.querySelector('.html-preview button')")
-        click_run(session)
+        run_preview(session)
         note_when(session, 'Preview running')
         wait_for(session, "return !document.querySelector('.html-preview iframe')")
         assert 'navigate away' in session.script("return document.querySelector('.html-preview [role=status]').textContent"), 'script navigation must stop the preview'
         # Without the frame route the preview must say it did not start, never "running".
         session.request('POST', f'/session/{session.sid}/url', {'url': f'http://127.0.0.1:{servers[1].server_address[1]}/index.html'})
         wait_for(session, "return !!document.querySelector('.html-preview button')")
-        click_run(session)
+        run_preview(session)
         assert 'did not start' in note_when(session, 'Preview did not start'), 'a missing frame must not show running'
     finally:
         session.close()

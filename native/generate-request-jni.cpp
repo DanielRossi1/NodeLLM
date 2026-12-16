@@ -44,6 +44,8 @@ GenerateRequest read_generate_request(JNIEnv *env, jobject object) {
     request.tools = bytes_field(env, object, "tools");
     request.thinking = env->GetBooleanField(object, field(env, object, "thinking", "Z"));
     request.prefill_only = env->GetBooleanField(object, field(env, object, "prefillOnly", "Z"));
+    const jint until = env->GetIntField(object, field(env, object, "prefillUntil", "I"));
+    request.prefill_until = until > 0 ? static_cast<size_t>(until) : 0;
     request.seed = env->GetLongField(object, field(env, object, "seed", "J"));
     request.images = images_field(env, object);
     auto &options = request.sampling;

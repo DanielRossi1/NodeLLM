@@ -1,5 +1,4 @@
 import {splitReasoning} from './message-reasoning-split.js';
-export {splitReasoning} from './message-reasoning-split.js';
 import { render as markdown } from './message-markdown.js';
 import {append as time} from './message-time.js';
 import {render as reasoning} from './message-reasoning.js';

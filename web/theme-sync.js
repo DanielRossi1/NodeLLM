@@ -1,5 +1,6 @@
 import * as api from './api.js';
 import { THEMES, setTheme, themePreference } from './theme.js';
+import { rememberFilter } from './history-kind.js';
 
 /** Legacy browser values and unknown ids resolve to System; the node stores only known theme ids. */
 export const normalizeTheme = value => (THEMES.some(theme => theme.id === value) ? value : 'system');
@@ -20,6 +21,7 @@ export async function syncThemeWithAccount() {
   if (!api.connected()) return;
   try {
     const profile = await api.sessionClient()('/api/profile');
+    rememberFilter(profile.historyKind); // the same profile read also restores the chat drawer's saved kind filter
     if (profile.theme) {
       const remote = normalizeTheme(profile.theme);
       if (remote !== themePreference()) setTheme(remote);

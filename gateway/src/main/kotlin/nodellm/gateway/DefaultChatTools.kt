@@ -12,8 +12,11 @@ import nodellm.core.ModelTool
  * when the turn asks to save a skill, or when the master set its policy to ALLOW ([skillSaveEnabled]).
  */
 object DefaultChatTools {
-    /** Offered in every chat, in composer order. */
-    val ALWAYS: List<String> = listOf(BuiltinSkills.NAME, UserQuestion.NAME)
+    /** Offered in every chat, in composer order: the skill reader, the question tool, then the calculator (math.calc). */
+    val ALWAYS: List<String> = listOf(BuiltinSkills.NAME, UserQuestion.NAME, MathTool.NAME)
+
+    /** A chat whose composer sends the skill reader or the question tool is a default chat; the client list never names math.calc. */
+    fun offersDefaults(requested: List<String>): Boolean = requested.any { it == BuiltinSkills.NAME || it == UserQuestion.NAME }
 
     /** Names of a default turn given the tools the policy makes available, in the order ConversationRoutes builds them. */
     fun names(available: Set<String>, skillSaveEnabled: Boolean = false): List<String> {

@@ -26,5 +26,26 @@ fun main() {
     // Deleting another model keeps the memory; deleting the remembered one clears it.
     check(memory.forget(other.fileName) && memory.fileName() == minicpm.fileName)
     check(memory.forget(minicpm.fileName) && memory.fileName() == null && memory.target(listOf(minicpm)) == null)
+    checkTextMemory()
     println("Remembered model checks passed: last model survives unload, upgrade read, forgotten on delete")
+}
+
+/** Regression: an image load rewrites the last chosen model, so the text model to return to needs its own memory. */
+private fun checkTextMemory() {
+    val text = model("a", "model-a.gguf", "Text")
+    val image = LocalModel("b", "model-b.gguf", "Image", 1L, "0".repeat(64),
+        ModelDescriptor(null, "Image", "F16", emptyList(), null, 1L, imageFamily = "sd1"), 0L)
+    val registered = listOf(text, image)
+    val store = MapStore()
+    val memory = RememberedModel(store)
+    check(memory.lastText(registered) == null) { "Nothing is offered on a new install" }
+    check(memory.rememberText(image) && memory.textFileName() == null) { "An image model is never stored as the text memory" }
+    check(memory.rememberText(text) && memory.remember(image.fileName))
+    check(memory.lastText(registered) == text) { "The text memory survives an image choice" }
+    check(memory.lastText(listOf(image)) == null) { "A removed text model is not offered" }
+    check(RememberedModel(MapStore(mutableMapOf("last-model-file" to image.fileName))).lastText(registered) == null) { "Image-only history offers no text model" }
+    check(RememberedModel(MapStore(mutableMapOf("model-file" to image.fileName, "last-text-model-file" to image.fileName))).lastText(registered) == null) { "An image model is never returned by any key" }
+    check(RememberedModel(MapStore(mutableMapOf("model-file" to text.fileName))).lastText(registered) == text) { "Upgrade: the legacy key names a text model" }
+    check(memory.forget(text.fileName) && memory.textFileName() == null && memory.lastText(registered) == null) { "Deleting the text model forgets the text memory" }
+    check(memory.setText(text.fileName) && memory.forget(image.fileName) && memory.textFileName() == text.fileName) { "Deleting another model keeps the text memory" }
 }

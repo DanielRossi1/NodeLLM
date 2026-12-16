@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstring>
 #include <string>
+#include <sys/types.h>
 #include <vector>
 
 namespace prefix_map {
@@ -52,6 +53,9 @@ inline const char *parse_header(const uint8_t *data, size_t size, const std::str
     return nullptr;
 }
 
+/** Result of ReadMap::open. Only Empty and a file that fails validation are corrupt; Unreadable may be a transient error. */
+enum class OpenStatus { Mapped, Absent, Empty, Unreadable };
+
 /** Read-only private mapping of a whole file; the pages are dropped from this process on destruction. */
 class ReadMap {
 public:
@@ -59,19 +63,23 @@ public:
     ReadMap(const ReadMap &) = delete; ReadMap &operator=(const ReadMap &) = delete;
     ReadMap(ReadMap &&other) noexcept : base_(other.base_), size_(other.size_) { other.base_ = nullptr; other.size_ = 0; }
     ~ReadMap() { release(); }
-    /** False with errno-free reason in [absent] when the file does not exist; an empty or unmappable file is just not mapped. */
-    bool open(const std::string &path, bool &absent) {
+    /** Maps the file; Absent is a missing file, Empty a zero-byte one, Unreadable an open, stat or mmap failure (EMFILE, EIO, ...). */
+    OpenStatus open(const std::string &path) {
         release();
         const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-        absent = fd < 0 && errno == ENOENT;
-        if (fd < 0) return false;
+        if (fd < 0) return errno == ENOENT ? OpenStatus::Absent : OpenStatus::Unreadable;
         struct stat info {};
-        if (fstat(fd, &info) == 0 && info.st_size > 0) {
-            void *base = mmap(nullptr, static_cast<size_t>(info.st_size), PROT_READ, MAP_PRIVATE, fd, 0);
-            if (base != MAP_FAILED) { base_ = base; size_ = static_cast<size_t>(info.st_size); }
+        OpenStatus status = OpenStatus::Unreadable;
+        if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode)) { // a directory or device is not ours to delete: Unreadable
+            if (info.st_size == 0) {
+                status = OpenStatus::Empty;
+            } else {
+                void *base = mmap(nullptr, static_cast<size_t>(info.st_size), PROT_READ, MAP_PRIVATE, fd, 0);
+                if (base != MAP_FAILED) { base_ = base; size_ = static_cast<size_t>(info.st_size); status = OpenStatus::Mapped; }
+            }
         }
         ::close(fd);
-        return base_ != nullptr;
+        return status;
     }
     const uint8_t *data() const { return static_cast<const uint8_t *>(base_); }
     size_t size() const { return size_; }
@@ -80,26 +88,4 @@ private:
     void *base_ = nullptr;
     size_t size_ = 0;
 };
-
-/** posix_fallocate reports a filesystem without preallocation as EOPNOTSUPP/EINVAL; a plain truncate then still sizes the file. */
-inline bool unsupported(int error) { return error == EOPNOTSUPP || error == EINVAL || error == ENOSYS; }
-
-/** Creates [path] of [total] bytes and maps it shared for writing; [fill] receives the mapping. Returns false on any failure (file removed). */
-template <typename Fill>
-bool write_mapped(const std::string &path, size_t total, Fill fill) {
-    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (fd < 0) return false;
-    const int allocated = posix_fallocate(fd, 0, static_cast<off_t>(total)); // returns the error number, errno is not set
-    bool ok = allocated == 0 || (unsupported(allocated) && ftruncate(fd, static_cast<off_t>(total)) == 0);
-    void *base = ok ? mmap(nullptr, total, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0) : MAP_FAILED;
-    if (base != MAP_FAILED) {
-        ok = fill(static_cast<uint8_t *>(base)) && msync(base, total, MS_SYNC) == 0;
-        madvise(base, total, MADV_DONTNEED);
-        munmap(base, total);
-    } else ok = false;
-    ok = ok && fsync(fd) == 0;
-    ok = ::close(fd) == 0 && ok;
-    if (!ok) ::unlink(path.c_str());
-    return ok;
-}
 } // namespace prefix_map

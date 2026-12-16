@@ -1,5 +1,6 @@
 // Languages the node runs in its sandbox, read once per session so the editor gates Run from the server list, not from web code.
 import { extension } from './file-kind.js';
+import { onUserReset } from './api.js';
 // Used only when the node cannot be asked; these two were the first languages and are always compiled in.
 export const FALLBACK_LANGUAGES = Object.freeze([
   Object.freeze({ id: 'javascript', label: 'JavaScript', runtime: '', extensions: Object.freeze(['js']) }),
@@ -37,5 +38,5 @@ export function runLanguageFor(path, languages) {
   return ext ? languages.find(language => language.extensions.includes(ext)) || null : null;
 }
 
-/** Test hook: forget the cached list so the next call asks the node again. */
-export function forgetSandboxLanguages() { cached = null; pending = null; }
+// Signing out or changing the key asks the node again: the list is not kept across users.
+onUserReset(() => { cached = null; pending = null; });

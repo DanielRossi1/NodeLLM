@@ -3,7 +3,7 @@ package nodellm.android
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
-import java.net.URL
+import java.net.URI
 import javax.net.ssl.HttpsURLConnection
 
 /**
@@ -41,7 +41,7 @@ private class ScriptedBody(private val bytes: ByteArray, private val stopAt: Int
 }
 
 private class ScriptedConnection(private val status: Int, private val contentRange: String?, private val body: InputStream) :
-    HttpsURLConnection(URL("https://huggingface.co/fixture")) {
+    HttpsURLConnection(URI("https://huggingface.co/fixture").toURL()) {
     override fun connect() = Unit
     override fun disconnect() = Unit
     override fun usingProxy() = false

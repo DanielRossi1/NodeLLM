@@ -21,9 +21,10 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
     internal val closed = AtomicBoolean(false); private var backendReleased = false
     /** True while a model switch runs. The engine lock is NOT held then (backend calls never run under it), but no queued job is picked. */
     internal var switching = false; private set
-    private val worker = Thread({ loop() }, "nodellm-inference").apply { isDaemon = true; start() }
-    private val runners = JobRunners()
+    private val runners = JobRunners(); private var generationEndedAt: Long? = null
     private val deadlines = JobDeadlineMonitor(::expire)
+    /** Started last: the loop reads every field above, so the thread must never see one unassigned. */
+    private val worker = Thread({ loop() }, "nodellm-inference").apply { isDaemon = true; start() }
     val models: List<ModelCapabilities> get() = backend?.models ?: emptyList()
     fun submit(identity: Identity, request: GenerationRequest, endpoint: String = Endpoints.CHAT,
                timeoutMillis: Long = JobDeadline.DEFAULT_MILLIS): Job = synchronized(lock) {
@@ -51,10 +52,10 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
             lock.notifyAll()
         }
     }
-    fun idle(): Boolean = synchronized(lock) {
-        !scheduler.busy { parked(it) }
-    }
+    fun idle(): Boolean = synchronized(lock) { !scheduler.busy { parked(it) } }
     fun waiting(): Boolean = synchronized(lock) { scheduler.waiting() }
+    /** Milliseconds (engine clock) since the last generation ended; null when none has ended. Control jobs do not count. */
+    fun millisSinceGenerationEnd(): Long? = synchronized(lock) { generationEndedAt?.let { clock() - it } }
     /** True while a model switch (load, restore or unload) runs; a parked request is served when it completes. */
     fun switchingModel(): Boolean = synchronized(lock) { switching }
     /** Switches the resident model. Only the state flag is set under [lock]; [action] calls the backend outside it (lock order: backend, then engine). */
@@ -121,7 +122,7 @@ class JobEngine(val scheduler: PriorityScheduler, internal val backend: Inferenc
                 expire()
                 if (!authorized(data.identity)) { data.output.clear(); data.error = REVOKED_MESSAGE }
                 runCatching { data.lease.finish(data.outcome) }.onFailure { data.error = "Token usage could not be saved."; success = false }
-                val measuredSample = data.measurement.finish(data.outcome); scheduler.finish(job.id, success); prune(); lock.notifyAll(); measuredSample
+                val measuredSample = data.measurement.finish(data.outcome); scheduler.finish(job.id, success); generationEndedAt = clock(); prune(); lock.notifyAll(); measuredSample
             }
             // Activity persistence does file IO: it must not hold the engine lock that submit/cancel/result need.
             sample?.let { runCatching { measured(data.identity, it) } }

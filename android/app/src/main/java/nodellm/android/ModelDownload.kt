@@ -2,6 +2,8 @@ package nodellm.android
 
 import com.google.gson.Gson
 import nodellm.core.ModelRegistry
+import nodellm.core.DownloadAutoResume
+import nodellm.core.DownloadNetworkPause
 import java.io.File
 import java.util.UUID
 

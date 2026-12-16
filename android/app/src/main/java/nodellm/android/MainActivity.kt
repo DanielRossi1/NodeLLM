@@ -18,9 +18,10 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
 import nodellm.core.KeepAwakeGrace
+import nodellm.gateway.BuiltinService
 
 class MainActivity : Activity() {
-    private companion object { const val HOME = "https://nodellm.local/"; const val BACK_ANSWER_MS = 400L; const val SCREEN_POLL_MS = 1000L }
+    private companion object { const val HOME = "https://nodellm.local/"; const val BACK_ANSWER_MS = 400L; const val SCREEN_POLL_MS = 1000L; const val SERVICE_REQUEST_BASE = 40 }
     private val ui = Handler(Looper.getMainLooper())
     private val node get() = (application as NodeApplication).node
     private lateinit var web: WebView
@@ -40,7 +41,7 @@ class MainActivity : Activity() {
         web = newWebView()
         historySaver = HistoryDocumentSaver(this,node); exporter = FileExporter(this); camera = CameraCapture.of(this).also { it.restore(state) }
         channel = NativeChannel(node, web, backup = historySaver::save, appearance = { color -> PhoneAppearance.apply(window, web, color) }, exporter = exporter::export, cameraAvailable = camera::available)
-        node.modelPicker = picker; node.uiListener = updates; node.exitListener = exit
+        node.modelPicker = picker; node.servicePermissionPrompt = servicePrompt; node.uiListener = updates; node.exitListener = exit
         setContentView(PhoneWindow.host(window, web))
         // Debuggable builds only: an adb start with --ez nodellm.debug.crash_renderer true crashes the renderer once (recovery test).
         val crashTest = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0 && intent.getBooleanExtra("nodellm.debug.crash_renderer", false)
@@ -68,6 +69,7 @@ class MainActivity : Activity() {
     }
 
     private val picker: () -> Unit = { runOnUiThread { pickModel() } }
+    private val servicePrompt: (BuiltinService) -> Unit = { service -> runOnUiThread { askForService(service) } }
     private val updates: () -> Unit = { channel.event("updated") }
     private val exit: () -> Unit = { runOnUiThread { finishAndRemoveTask() } }
 
@@ -129,9 +131,26 @@ class MainActivity : Activity() {
             .addCategory(Intent.CATEGORY_OPENABLE), modelRequest)
     }
 
+    /** The Android prompt of one service bridge; without a missing permission the switch is simply confirmed. */
+    private fun askForService(service: BuiltinService) {
+        val missing = node.servicePermissions.missing(service)
+        if (missing.isEmpty()) { node.mcp.completeBuiltinServiceRequest(service); node.notifyUi(); return }
+        requestPermissions(missing.toTypedArray(), SERVICE_REQUEST_BASE + service.ordinal)
+    }
+
+    /** The answer to a service prompt: the switch is ON only if Android granted the permission. Other requests are not ours. */
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(request, permissions, results)
+        if (request < SERVICE_REQUEST_BASE) return
+        val service = BuiltinService.entries.getOrNull(request - SERVICE_REQUEST_BASE) ?: return
+        node.mcp.completeBuiltinServiceRequest(service)
+        node.notifyUi()
+    }
+
     override fun onDestroy() {
         // Clear only what THIS instance registered: another MainActivity may be the one on screen now.
         if (node.modelPicker === picker) node.modelPicker = null
+        if (node.servicePermissionPrompt === servicePrompt) node.servicePermissionPrompt = null
         if (node.uiListener === updates) node.uiListener = null
         if (node.exitListener === exit) node.exitListener = null
         ui.removeCallbacks(screenTick); pendingFiles?.onReceiveValue(null); pendingFiles = null

@@ -45,9 +45,6 @@ class LoadMarker(private val store: RememberedModel.Store) {
         return raw.substring(separator + 1).toIntOrNull() ?: 0
     }
 
-    /** Counts one more interruption of [fileName], resetting the count when another file was interrupted. */
-    fun noteInterruption(fileName: String): Boolean = store.write(STREAK_KEY, "$fileName$SEPARATOR${interruptions(fileName) + 1}")
-
     /** Forgets the interruption count after a load of any model finished. */
     fun clearInterruptions(): Boolean = store.write(STREAK_KEY, null)
 

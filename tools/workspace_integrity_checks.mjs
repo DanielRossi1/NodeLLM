@@ -44,7 +44,7 @@ const rows=await history.load('healthy');
 check(rows.length===1&&rows[0].text==='Kept text','Readable chat opens after known incomplete family');
 check(history.versions().integrity&&history.versions().branches.length===0,'No fabricated versions');
 check(calls.every(c=>c.method==='GET'),'Open never posts or runs inference');
-for(const failure of ['other','unauthorized','transport']){mode=failure;await assert.rejects(history.load('healthy'));assertions++;}
+for(const failure of ['other','unauthorized','transport']){mode=failure;const outcome=await history.load('healthy').then(value=>({value}),error=>({error}));assertions++;if(failure==='unauthorized')assert.deepEqual(outcome,{value:null},'A revoked key ends the open chat quietly: the reset tells the user');else assert.ok(outcome.error,failure);}
 mode='healthy';await history.load('healthy');check(!history.versions().integrity,'Healthy reload clears warning');
 mode='pending';const pending=history.load('healthy');await new Promise(r=>setImmediate(r));history.reset();
 resolveBranch(new Response(JSON.stringify({code:'WORKSPACE_DAMAGED',message:'Late'}),{status:503}));

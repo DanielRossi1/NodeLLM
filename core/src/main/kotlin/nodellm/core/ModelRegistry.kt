@@ -125,7 +125,7 @@ class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Bo
          *  v8: embeddingLength, projectionDim and projectorType (vision projector association).
          *  v9: attentionHeads and vocabularySize (compute-buffer estimate), StreamLayout tensorBytes and repeatsBlocks (page-cache plan), qwen3vl KV layout.
          *  v10: imageFamily (single-file diffusion kind from tensor structure). */
-        const val DESCRIPTOR_VERSION = 10
+        const val DESCRIPTOR_VERSION = 11
         fun digest(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input -> val buffer = ByteArray(262_144); while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) } }

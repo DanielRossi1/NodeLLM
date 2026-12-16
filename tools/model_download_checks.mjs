@@ -9,10 +9,10 @@ class Element {
   constructor(tag) { this.tagName = tag; }
 }
 globalThis.document = { createElement: tag => new Element(tag) };
-const root = new Element('section'), calls = []; let release, active = true;
-const render = create(root, async path => { calls.push(path); await new Promise(resolve => { release = resolve; }); }, () => active);
+const root = new Element('section'), calls = []; let release, active = true, libraryModels = [];
+const render = create(root, async path => { calls.push(path); await new Promise(resolve => { release = resolve; }); }, () => active, () => libraryModels);
 const [title, file, progress, amount, status, error, actions] = root.children;
-const [pause, resume, cancel] = actions.children;
+const [pause, resume, cancel, dismiss] = actions.children;
 const variant = { repository: 'owner/repo', path: '<b>model.gguf</b>', bytes: 1000 };
 render({ state: 'IDLE' }); assert(root.hidden); assert.equal(calls.length, 0);
 render({ state: 'DOWNLOADING', variant, received: 250 });
@@ -32,7 +32,48 @@ render({ state: 'VERIFYING', variant, received: 1000 }); assert(!Object.hasOwn(p
 assert(!title.textContent.includes('verified')); assert.match(amount.textContent, /^100%/);
 render({ state: 'FAILED', variant, received: 600, error: 'Checksum mismatch' }); assert.equal(error.textContent, 'Checksum mismatch'); assert(!resume.hidden && !cancel.hidden);
 render({ state: 'COMPLETED', variant, received: 1000 }); assert.equal(title.textContent, 'Download verified'); assert.match(status.textContent, /Loading is a separate action/);
-assert(actions.children.every(button => button.hidden));
+assert(pause.hidden && resume.hidden && cancel.hidden && !dismiss.hidden, 'A verified download offers only Dismiss');
+// Regression: a verified download stayed under the search box after the model was in the library. It collapses into the library row,
+// a transient verified card can be dismissed, and a new search clears it.
+const verified = { ...variant, sha256: 'c'.repeat(64) };
+libraryModels = [{ sha256: verified.sha256, bytes: verified.bytes }];
+render({ state: 'COMPLETED', variant: verified, fileName: 'model-1.gguf', received: 1000 });
+assert(root.hidden, 'A verified model already listed in the library leaves no card');
+libraryModels = [];
+render({ state: 'COMPLETED', variant: verified, fileName: 'model-1.gguf', received: 1000 });
+assert(!root.hidden, 'A verified model not yet in the library keeps its card');
+dismiss.onclick(); assert(root.hidden, 'Dismiss hides the verified card');
+render({ state: 'COMPLETED', variant: verified, fileName: 'model-1.gguf', received: 1000 });
+assert(root.hidden, 'A dismissed card stays hidden across polls');
+render({ state: 'DOWNLOADING', variant, fileName: 'model-2.gguf', received: 10 });
+assert(!root.hidden, 'A new download shows its card again');
+render({ state: 'COMPLETED', variant: verified, fileName: 'model-2.gguf', received: 1000 });
+assert(!root.hidden); render.dismissCompleted();
+assert(root.hidden, 'A new search clears the verified card');
 render({ state: 'DOWNLOADING', received: 10 }); assert(!Object.hasOwn(progress, 'value')); assert.match(amount.textContent, /downloaded/);
 active = false; await cancel.onclick(); assert.equal(calls.length, 1, 'Unmount cannot start an operation');
+// A later download of the same file name is not hidden by an earlier dismissal, a stale action failure is cleared by the next record,
+// and the error paragraph is announced.
+active = true;
+assert.equal(error.attributes.role, 'alert', 'the error paragraph is an alert');
+render({ state: 'COMPLETED', variant: verified, fileName: 'model-3.gguf', received: 1000 });
+dismiss.onclick(); assert(root.hidden, 'the completed card is dismissed');
+render({ state: 'DOWNLOADING', variant, fileName: 'model-3.gguf', received: 10 });
+render({ state: 'COMPLETED', variant: verified, fileName: 'model-3.gguf', received: 1000 });
+assert(!root.hidden, 'a later download of the same file shows its card again');
+const failRoot = new Element('section');
+const failing = create(failRoot, async () => { throw new Error('Resume refused'); }, () => true, () => []);
+const [, , , , , failError, failActions] = failRoot.children;
+failing({ state: 'PAUSED', variant, fileName: 'model-4.gguf', received: 400 });
+await failActions.children[1].onclick();
+assert.equal(failError.textContent, 'Resume refused', 'a failed action is shown');
+failing({ state: 'PAUSED', variant, fileName: 'model-4.gguf', received: 400 });
+assert.equal(failError.textContent, '', 'a new record clears the stale action failure');
+// A projector download's association outcome is its notice: the card keeps it visible until Dismiss, even when the library lists the file.
+libraryModels = [{ sha256: verified.sha256, bytes: verified.bytes }];
+render({ state: 'COMPLETED', variant: verified, fileName: 'model-5.gguf', received: 1000, notice: 'Projector downloaded but not associated: no model' });
+assert(!root.hidden, 'a completed download with an outcome notice keeps its card until dismissed');
+assert.match(status.textContent, /Projector downloaded but not associated: no model$/, 'the association outcome is shown after the verified line');
+dismiss.onclick(); assert(root.hidden, 'Dismiss hides the card with the outcome');
+libraryModels = [];
 console.log('Download UI checks passed: byte progress/percent, unknown and verification states, partial resume, explicit one-shot controls, stable DOM and no auto download/load');

@@ -8,12 +8,8 @@ internal class JsonFields(body: ByteArray, keys: Set<String>, optional: Set<Stri
         require(it.keySet().containsAll(keys) && it.keySet().all { key -> key in keys || key in optional }) { "Unexpected fields" }
     }
     fun has(name: String) = data.has(name)
-    fun long(name: String): Long {
-        val value = data.get(name)
-        require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber)
-        return runCatching { value.asBigDecimal.longValueExact() }.getOrElse { throw IllegalArgumentException("Invalid integer") }
-    }
-    fun int(name: String): Int = runCatching { Math.toIntExact(long(name)) }.getOrElse { throw IllegalArgumentException("Invalid integer") }
+    fun long(name: String): Long = WholeNumber.long(data.get(name), name)
+    fun int(name: String): Int = WholeNumber.int(data.get(name), name)
     fun string(name: String, maximum: Int): String {
         val value = data.get(name)
         require(value.isJsonPrimitive && value.asJsonPrimitive.isString)

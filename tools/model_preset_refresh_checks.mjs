@@ -8,6 +8,7 @@ class Element {
   constructor(tag){Object.assign(this,{tagName:tag,children:[],dataset:{},listeners:{},open:false,value:'',textContent:''});}
   append(...nodes){for(const node of nodes){if(node.parent)node.parent.children=node.parent.children.filter(n=>n!==node);node.parent=this;this.children.push(node);}}
   replaceChildren(...nodes){for(const node of this.children)node.parent=null;this.children=[];this.append(...nodes);}
+  querySelector(tag){return nodes(this).slice(1).find(node=>node.tagName===tag)??null;}
   setAttribute(){} addEventListener(type,listener){this.listeners[type]=listener;}
   dispatchEvent(event){this.listeners[event.type]?.(event);}
   get isConnected(){return this.connected||!!this.parent?.isConnected;}

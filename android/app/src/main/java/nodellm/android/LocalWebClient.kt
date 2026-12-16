@@ -1,8 +1,10 @@
 package nodellm.android
 
 import android.content.Context
+import android.util.Log
 import android.webkit.*
 import nodellm.gateway.WebAssets
+import nodellm.core.ExternalLinks
 
 class LocalWebClient(private val context: Context, private val loaded: () -> Unit = {},
                      /** Answers a dead renderer: true when the owner replaced the WebView, so the app keeps running. */
@@ -20,9 +22,16 @@ class LocalWebClient(private val context: Context, private val loaded: () -> Uni
     override fun onPageFinished(view: WebView, url: String) {
         if (local(android.net.Uri.parse(url))) loaded()
     }
+    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
+        if (local(request.url) && errorResponse.statusCode >= 400)
+            Log.w(WebConsoleLog.TAG, WebConsoleLog.httpErrorLine(request.url.path.orEmpty(), errorResponse.statusCode))
+    }
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
         val file = if (local(request.url) && request.method == "GET") WebAssets.files[request.url.path] else null
-        if (file == null) return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), byteArrayOf().inputStream())
+        if (file == null) {
+            if (local(request.url)) Log.w(WebConsoleLog.TAG, WebConsoleLog.missingAssetLine(request.url.path.orEmpty()))
+            return WebResourceResponse("text/plain", "UTF-8", 404, "Not Found", emptyMap(), byteArrayOf().inputStream())
+        }
         return WebResourceResponse(WebAssets.type(file), "UTF-8", 200, "OK", WebAssets.headersFor(request.url.path ?: ""), context.assets.open(file))
     }
     private fun local(url: android.net.Uri) = url.scheme == "https" && url.host == "nodellm.local" && url.port == -1

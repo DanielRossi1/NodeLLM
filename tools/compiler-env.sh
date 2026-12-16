@@ -19,19 +19,28 @@ if [[ -z "$gson" || ! -f "$gson" ]]; then
   echo 'Cached Gson unavailable. Set GSON_JAR; no dependency was downloaded.' >&2
   exit 1
 fi
-runtime_classpath="build/nodellm-host.jar:$stdlib:$gson"
+# NODELLM_HOST_JAR lets a run build into its own directory, so concurrent runs never rewrite a shared jar.
+host_jar="${NODELLM_HOST_JAR:-build/nodellm-host.jar}"
+runtime_classpath="$host_jar:$stdlib:$gson"
+# Recompiles only when a source, the compiler or Gson changed (a stamp records the inputs of the last build).
+# The jar is replaced atomically and the build holds a lock, so no JVM reads a half-written jar.
 compile_workspace() {
+  # Directory discovery only: the core, gateway and host trees, plus the Android-package sources that import no
+  # platform API (tools/host_android_sources.py). No per-file list.
   mapfile -t sources < <(find core/src gateway/src host/src -name '*.kt' | sort)
-  sources+=(android/app/src/main/java/nodellm/android/HubModelHeader.kt android/app/src/main/java/nodellm/android/HubHttp.kt android/app/src/main/java/nodellm/android/HubCatalog.kt android/app/src/main/java/nodellm/android/ModelDownload.kt android/app/src/main/java/nodellm/android/DownloadMessages.kt android/app/src/main/java/nodellm/android/DownloadRetry.kt android/app/src/main/java/nodellm/android/DownloadTransfer.kt android/app/src/main/java/nodellm/android/DownloadNetworkPause.kt)
-  sources+=(android/app/src/main/java/nodellm/android/CpuReadings.kt android/app/src/main/java/nodellm/android/SysfsFiles.kt android/app/src/main/java/nodellm/android/SysfsCpuFrequencySource.kt android/app/src/main/java/nodellm/android/NativeToolSchema.kt)
-  sources+=(android/app/src/main/java/nodellm/android/NativePrompt.kt android/app/src/main/java/nodellm/android/GenerationStepLog.kt)
-  sources+=(android/app/src/main/java/nodellm/android/NativeGenerationErrors.kt)
-  sources+=(android/app/src/main/java/nodellm/android/DownloadAutoResume.kt)
-  sources+=(android/app/src/main/java/nodellm/android/PrefixSignatureFiles.kt)
-  sources+=(android/app/src/main/java/nodellm/android/PromptSpans.kt)
-  sources+=(android/app/src/main/java/nodellm/android/ChannelWork.kt)
-  sources+=(android/app/src/main/java/nodellm/android/ExternalLinks.kt)
-  java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
-    -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$stdlib:$gson" \
-    -d build/nodellm-host.jar "${sources[@]}"
+  mapfile -t android_sources < <(python3 -I -B "$(dirname "${BASH_SOURCE[0]}")/host_android_sources.py")
+  sources+=("${android_sources[@]}")
+  local stamp="$host_jar.stamp" partial="${host_jar%.jar}.partial.$$.jar" key
+  key=$({ printf '%s\0' "${sources[@]}" | xargs -0 sha256sum; printf '%s\n' "$kotlin_classpath" "$stdlib" "$gson"; } | sha256sum | cut -d' ' -f1)
+  mkdir -p "$(dirname "$host_jar")"
+  (
+    flock 9
+    if [[ -f "$host_jar" && "$(cat "$stamp" 2>/dev/null)" == "$key" ]]; then echo "Host jar is up to date: $host_jar"; exit 0; fi
+    rm -f "$partial"
+    java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+      -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$stdlib:$gson" \
+      -d "$partial" "${sources[@]}" || { rm -f "$partial"; exit 1; }
+    mv -f "$partial" "$host_jar"
+    echo "$key" > "$stamp.partial.$$" && mv -f "$stamp.partial.$$" "$stamp"
+  ) 9>"$host_jar.lock"
 }

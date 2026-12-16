@@ -38,7 +38,7 @@ try:
     assert page.evaluate("document.querySelector('#battery-temperature').textContent")==f"{next(s for s in status['temperatures'] if s['id']=='battery')['celsius']:.1f} °C"
     assert page.evaluate("document.querySelectorAll('.battery-symbol').length===1 && document.querySelector('#resource-cpu').textContent.endsWith('%')")
     assert page.evaluate("document.querySelector('#ram-meter').getAttribute('aria-label')==='Available system RAM' && document.querySelector('#storage-meter').getAttribute('aria-label')==='Free storage volume'")
-    other=[s for s in status['temperatures'] if s['id']!='battery' and not s['id'].lower().startswith('cpu')]
+    other=[s for s in status['temperatures'] if s['id']!='battery' and s.get('category')!='CPU']
     assert page.evaluate("document.querySelector('#temperature-list').children.length")==len(other)
     page.evaluate("window.__statusCore=document.querySelector('#cpu-grid').firstChild;document.querySelector('.hardware-sensors').open=true")
     time.sleep(2.3)

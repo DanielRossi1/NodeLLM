@@ -1,7 +1,6 @@
 package nodellm.gateway
 
 import nodellm.core.ToolCall
-import java.util.UUID
 
 /**
  * One Qwen3.5 call: the text from its `<tool_call>` (or straight from `<function=`, which Qwen3.5 and Qwen3-Coder also emit) up to
@@ -17,7 +16,7 @@ internal object QwenCallBlock {
     private val parameter = Regex("""<parameter=([a-z][a-z0-9_]{0,63})>(.*?)</parameter>""", RegexOption.DOT_MATCHES_ALL)
 
     /** Parses one segment into a call and its trailing prose; any failure is this call's own refusal and never affects its siblings. */
-    fun parse(segment: String, insideFence: Boolean): SegmentResult {
+    fun parse(segment: String, insideFence: Boolean, ids: ToolCallIds): SegmentResult {
         val match = block.matchAt(segment, 0) ?: throw ToolProtocolError(INVALID, MARKUP)
         val parameters = match.groupValues[2]
         val tail = segment.substring(match.range.last + 1)
@@ -29,7 +28,7 @@ internal object QwenCallBlock {
         val values = parameter.findAll(parameters).map { it.groupValues[1] to value(it.groupValues[2]) }.toList()
         if (values.size > 4) throw ToolProtocolError("At most four string arguments are allowed")
         if (values.map { it.first }.distinct().size != values.size) throw ToolProtocolError("Duplicate parameter")
-        return SegmentResult(listOf(ToolCall(UUID.randomUUID().toString(), match.groupValues[1], values.toMap())), prose)
+        return SegmentResult(listOf(ToolCall(ids.next(), match.groupValues[1], values.toMap())), prose)
     }
 
     /** The template writes each value between newlines; exactly one leading and one trailing newline are not part of it. */

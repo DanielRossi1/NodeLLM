@@ -5,7 +5,7 @@
 <link rel="icon" href="/mark.svg"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/chat-shell.css">
   <link rel="stylesheet" href="/tool-cards.css"><link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/vendor/katex/katex.min.css">
-<link rel="stylesheet" href="/ui-spacing.css"><link rel="stylesheet" href="/model-tools-ui.css"><link rel="stylesheet" href="/skills-ui.css">
+<link rel="stylesheet" href="/ui-spacing.css"><link rel="stylesheet" href="/model-tools-ui.css"><link rel="stylesheet" href="/toggle-switch.css"><link rel="stylesheet" href="/skills-ui.css">
 <script src="/native-bootstrap.js"></script><script src="/vendor/katex/katex.min.js"></script><script src="/app.js" type="module"></script>
 </head><body>
 <header class="app-header"><button class="icon-button" id="history-toggle" aria-label="Open history" aria-expanded="false" aria-controls="history-drawer">☰</button><h1 id="page-title">Chat</h1><div class="chat-mode" id="chat-mode" role="group" aria-label="Workspace mode"><button type="button" data-chat-mode="chat" aria-pressed="true">Chat</button><button type="button" data-chat-mode="work" aria-pressed="false">Work</button></div><span id="chat-model" class="header-model"></span></header>
@@ -18,7 +18,7 @@
 <div class="drawer-heading"><h2 id="history-heading">Your chats</h2><button class="icon-button" id="history-close" aria-label="Close history">×</button></div>
 <button class="primary" id="new-chat">New chat</button>
 <label class="sr-only" for="history-search">Search titles and messages</label><input type="search" id="history-search" maxlength="120" placeholder="Search chats" autocomplete="off">
-<div class="segmented" id="history-filter" role="group" aria-label="Conversations"><button type="button" class="secondary" data-history-filter="recent" aria-pressed="true">Recent</button><button type="button" class="secondary" data-history-filter="archived" aria-pressed="false">Archived</button></div>
+<div class="segmented" id="history-filter" role="group" aria-label="Conversations"><button type="button" class="secondary" data-history-filter="recent" aria-pressed="true">Recent</button><button type="button" class="secondary" data-history-filter="archived" aria-pressed="false">Archived</button></div><div class="segmented history-kind-filter" id="history-kind-filter" role="group" aria-label="Chat kind"><button type="button" class="secondary" data-history-kind="all" aria-pressed="true">All</button><button type="button" class="secondary" data-history-kind="text" aria-pressed="false">Text</button><button type="button" class="secondary" data-history-kind="image" aria-pressed="false">Images</button></div>
 <div id="history-integrity" hidden></div>
 <p id="history-status" class="muted" role="status"></p><div id="history-list"></div><div class="drawer-footer"><button type="button" class="secondary" id="drawer-profile">Profile</button><button type="button" class="secondary" id="drawer-skills">Skills</button></div>
 </aside>

@@ -27,12 +27,12 @@ Captured on a Samsung SM-A528B (CPU inference, Qwen3.5-2B Q4_K_M).
   and never receive master privileges. In a browser, clients get the chat interface only; model and
   server administration stay in the app on the phone.
 - Global priority queue: the master's requests always run first. Client priorities are set per key and endpoint.
-- OpenAI-style `/v1/chat/completions` (JSON and SSE with usage), `/v1/responses`, and the Messages-style `/v1/messages`.
+- Chat-completions-style `/v1/chat/completions` (JSON and SSE with usage), `/v1/responses`, and the messages-style `/v1/messages`.
 - Text attachments (TXT, DOCX, ODT, PDF text extraction) for chat turns.
 - Image input for vision models with a verified projector: attach a picture or take a photo in chat.
 - Image generation with a single-file SD 1.x/SDXL GGUF diffusion model loaded on the phone: the chat becomes
   a prompt form (size, steps, CFG, sampler, seed), generated pictures are kept in the chat history with
-  Save/Share, and the same generation is exposed at OpenAI-style `POST /v1/images/generations`.
+  Save/Share, and the same generation is exposed at `POST /v1/images/generations` in the standard images-endpoint shape.
   CPU by default; OpenCL is used only after an on-device same-seed check passes.
 - Sandboxed code tools for JavaScript (QuickJS), Python (MicroPython), Lua and SQL (SQLite),
   with fixed time, memory and output limits and no file, network or process access.
@@ -103,7 +103,7 @@ optional. `bash tools/run-host.sh` starts a development server on loopback witho
 - Video input.
 - GPU or NPU acceleration. Inference runs on the CPU.
 - Sandbox languages beyond JavaScript, Python, Lua and SQL.
-- Tool calls in OpenAI format on `/v1/chat/completions`.
+- Tool calls in chat-completions format on `/v1/chat/completions`.
 - Embeddings and raw `/v1/completions`.
 - Small models, such as 2B-class models, are unreliable on multi-step tasks.
 - Performance depends on the phone; long contexts are limited by available RAM.

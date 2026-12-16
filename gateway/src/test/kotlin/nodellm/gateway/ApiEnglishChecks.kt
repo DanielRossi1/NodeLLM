@@ -19,7 +19,7 @@ fun main() {
         check(reply.body.contains("scopes") && !reply.body.contains("Sono richiesti")) { "the scope message must be English: ${reply.body}" }
     }
     // Model- and user-visible strings in production sources stay English; these files detect Italian in model output on purpose.
-    val intentional = setOf("ClaimTestLexicon", "ConversationClaims", "QuestionPresentation", "PlanAnnouncement", "RequestLexicon", "ShortTurnLexicon", "AttachmentContext", "ArgumentType")
+    val intentional = setOf("ClaimTestLexicon", "ConversationClaims", "QuestionPresentation", "PlanAnnouncement", "ShortTurnLexicon", "AttachmentContext", "ArgumentType")
     val italian = Regex("\"[^\"]*\\b(Ricerca annullata|Istruzioni del client|Richiesta dell|Skills disponibili|Impossibile|Nessun risultato|Riprova)\\b")
     val offenders = listOf("android/app/src/main", "core/src/main", "gateway/src/main").flatMap { root ->
         java.io.File(root).also { check(it.isDirectory) { "run from the repository root: $root" } }.walkTopDown().filter { it.extension == "kt" && it.nameWithoutExtension !in intentional }

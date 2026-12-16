@@ -45,7 +45,8 @@ GenerationStats generate_request(JNIEnv *env, Engine &engine, const std::vector<
     size_t reused = NODE_REUSE_CONTEXT ? candidate_reuse(mode, engine.cache.reusable(owner, tokens)) : 0;
     if (reused > 0 && !PromptCache<llama_token>::window_covers(reused, llama_model_n_swa(engine.model.get()),
             llama_memory_seq_pos_min(request_memory.memory, 0))) reused = 0;
-    const auto prefix = plan_prefix(engine, context, owner, roles, contents, request.tools, request.thinking, tokens, reused);
+    const auto prefix = plan_prefix(engine, context, owner, roles, contents, request.tools, request.thinking, tokens, reused,
+                                    request.prefill_only ? request.prefill_until : 0);
     reused = prefix.reused; stats.prefix_source = static_cast<int>(prefix.source); stats.prefix_boundary = static_cast<int>(prefix.boundary); faults.planned = read_page_faults();
     reused = settle_request_memory(mode, request_memory.memory, reused);
     engine.cache.owner = owner; engine.cache.tokens.assign(tokens.begin(), tokens.begin() + reused); engine.cache.forget_media(); // a text prefix never reaches an image cell
@@ -74,6 +75,7 @@ GenerationStats generate_request(JNIEnv *env, Engine &engine, const std::vector<
     const auto prefill_start = std::chrono::steady_clock::now();
     const StepRequest step{owner, roles, contents, request.tools, request.thinking, request.prefill_only};
     const auto pass = prefill_prompt(engine, context, tokens, reused, end, chunk, prefix, step, stop);
+    if (pass.prefix_skipped) stats.prefix_boundary = 0; // not saved (low memory): a warm-up reports it as not saved
     if (pass.cancelled && keeps_prefix) request_memory.keep = true; // chunks decoded so far are exactly in the cache
     if (pass.cancelled) return pass.low_memory ? finish(4) : done(); // low memory = 4
     faults.prefilled = read_page_faults(); faults.prefill_finished = true;

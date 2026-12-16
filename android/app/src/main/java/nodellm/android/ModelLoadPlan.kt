@@ -1,7 +1,6 @@
 package nodellm.android
 
 import nodellm.core.AutomaticLimits
-import nodellm.core.ContextChoice
 import nodellm.core.InferenceDevice
 import nodellm.core.KvFormatFilter
 import nodellm.core.LoadPlanner
@@ -36,16 +35,16 @@ internal fun ModelStorage.plannedLoad(id: String): () -> Unit {
     format.reason?.let { android.util.Log.w("NodeLLM", "$it; loading ${format.format.label} for this load only") }
     val pair = ProjectorPair.forModel(model, projectors, registry)
     val withPair = ProjectorPair.withPair(described, pair)
-    fun plan(descriptor: nodellm.core.ModelDescriptor, loaded: AutomaticLimits.Loaded?) = ContextChoice.withReservedOutput(LoadPlanner.plan(descriptor, format.format, availableRam(), totalRam(), loaded,
-        preset.automatic, preset.contextSize, preset.streaming), node.fixedPrompt(preset, id, count = false).tokens)
+    val fixed = node.fixedPrompt(preset, id, count = false).tokens // the node's instructions: counted in the window, never taken from the answer
+    fun plan(descriptor: nodellm.core.ModelDescriptor, loaded: AutomaticLimits.Loaded?) = LoadPlanner.plan(descriptor, format.format, availableRam(), totalRam(), loaded,
+        preset.automatic, preset.contextSize, preset.streaming, fixed)
     val before = runCatching { plan(withPair ?: described, loadedEngine(id)) }.getOrElse { if (withPair == null) throw it else plan(described, loadedEngine(id)) }
     android.util.Log.i("NodeLLM", "load ${model.displayName}: planned ${before.context} tokens, streamed=${before.streamed} before release, ${availableRam() shr 20} MiB free plus ${(releaseCredit(id)) shr 20} MiB credited")
     val threads = threadsOf(id, preset)
     return { loadNotice = null
         val textOnly = plan(described, null)
         // The projector is reserved when the window is chosen: the largest resident window with the pair, never the streamed plan that would drop it.
-        val joint = withPair?.takeIf { !preset.streaming }?.let { runCatching { LoadPlanner.residentPlan(it, format.format, availableRam(), totalRam(), null, preset.automatic, preset.contextSize)
-            ?.let { found -> ContextChoice.withReservedOutput(found, node.fixedPrompt(preset, id, count = false).tokens) } }.getOrNull() }
+        val joint = withPair?.takeIf { !preset.streaming }?.let { runCatching { LoadPlanner.residentPlan(it, format.format, availableRam(), totalRam(), null, preset.automatic, preset.contextSize, fixed) }.getOrNull() }
         val now = joint ?: textOnly
         val batch = preset.batchFor(now.streamed) // the planner may stream a preset saved as resident
         android.util.Log.i("NodeLLM", "load ${model.displayName}: ${now.context} tokens, streamed=${now.streamed}, batch=${batch.batch}/${batch.microBatch}, ${availableRam() shr 20} MiB free after release, projector=${pair != null && joint != null}")

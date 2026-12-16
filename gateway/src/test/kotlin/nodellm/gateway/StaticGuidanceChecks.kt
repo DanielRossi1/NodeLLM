@@ -1,16 +1,18 @@
 package nodellm.gateway
 
 import nodellm.core.DeliberationGuidance
+import nodellm.core.NodeInstructions
 import nodellm.core.ResponseFormatting
 import nodellm.core.ActionGuidance
 
 /** Trimmed static texts keep every rule: the wording may shrink, the obligations and the protocol markers may not. */
 fun main() {
-    val stable = DeliberationGuidance.stable(true)
-    check("Work autonomously" in stable && "minor preferences" in stable && "call user.ask" in stable && "Honor an explicit request to ask the user" in stable) { stable }
-    check("no menus" in stable && "hard math or doubt" in stable && "use it, not your own arithmetic" in stable) { stable }
-    check("If an essential fact is missing, ask the focused question" in DeliberationGuidance.stable(false)) { "text-only ask path kept" }
-    check("call user.ask" !in DeliberationGuidance.stable(false)) { "no user.ask without the tool" }
+    val withAsk = NodeInstructions.harness(setOf("user.ask"), skillsListed = false, canAsk = true)
+    check("Work autonomously" in withAsk && "call user.ask once" in withAsk && "Honor an explicit request to ask the user" in withAsk) { withAsk }
+    check("hard math or doubt" in NodeInstructions.HARNESS && "no menus" in NodeInstructions.HARNESS) { "autonomy and chart rules kept" }
+    val textOnly = NodeInstructions.harness(setOf("web.search"), skillsListed = false, canAsk = false)
+    check("Ask: if an essential fact is missing, ask the focused question" in textOnly) { "text-only ask path kept" }
+    check("user.ask" !in textOnly) { "no user.ask without the tool" }
     val format = ResponseFormatting.CONTEXT
     check("\\( ... \\)" in format && "\\[ ... \\]" in format && "latex or tex fences" in format && "Displayed code is never executed." in format) { format }
     check("Code goes in fenced blocks labeled with its language" in format) { format }

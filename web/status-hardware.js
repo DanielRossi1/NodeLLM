@@ -37,7 +37,7 @@ const detached=()=>document.createElement('div');
 function section(failed,name,work){try{work();}catch(error){failed.push(name);console.error(`NodeLLM status ${name}:`,error);}}
 export function render(root,state){
  const field=id=>root.querySelector(`#${id}`)??detached(),text=(id,value)=>{field(id).textContent=value;};
- const sensors=state.temperatures||[],battery=sensors.find(sensor=>sensor.id==='battery'),cpu=sensors.filter(sensor=>/^cpu(?:-|$)/i.test(sensor.id)),failed=[];
+ const sensors=state.temperatures||[],battery=sensors.find(sensor=>sensor.id==='battery'),cpu=sensors.filter(sensor=>sensor.category==='CPU'),failed=[];
  section(failed,'battery',()=>{
   text('battery-temperature',temperature(battery));field('battery-temperature').title=battery?.reason||battery?.source||'';
   field('battery-temperature').dataset.unavailable=String(temperature(battery)==='Unavailable');
@@ -49,8 +49,10 @@ export function render(root,state){
   text('resource-cpu',Number.isFinite(state.processCpuPercent)&&state.processCpuPercent>=0?`${state.processCpuPercent.toFixed(1)}%`:'Unavailable');
   text('cpu-count',Number.isInteger(state.logicalCpus)&&state.logicalCpus>0?`${state.logicalCpus} logical cores`:'');
   cores(field('cpu-grid'),state.cpuCores||[]);text('cpu-note',state.cpuCores?.length?'':'Per-core readings are not exposed.');threads(state,text);
-  text('cpu-temperature',`CPU temperature: ${cpu.length?cpu.map(temperature).join(' / '):'Unavailable'}`);
-  field('cpu-temperature').title=cpu.map(sensor=>sensor.reason||sensor.source||'').join('; ');
+  const live=cpu.filter(sensor=>sensor.available&&Number.isFinite(sensor.celsius));
+  const reasons=[...new Set(cpu.map(sensor=>sensor.reason).filter(Boolean))].join('; ');
+  text('cpu-temperature',`CPU temperature: ${!live.length?`Unavailable${reasons?` — ${reasons}`:''}`:live.length>3?`${Math.min(...live.map(sensor=>sensor.celsius)).toFixed(1)}–${Math.max(...live.map(sensor=>sensor.celsius)).toFixed(1)} °C (${live.length} sensors)`:live.map(temperature).join(' / ')}`);
+  field('cpu-temperature').title=live.length?[...new Set(live.map(sensor=>sensor.source).filter(Boolean))].join('; '):cpu.map(sensor=>sensor.source||'').filter(Boolean).join('; ');
  });
  section(failed,'memory',()=>{
   text('resource-ram',`${bytes(state.ramAvailableBytes)} / ${bytes(state.ramTotalBytes)}`);text('resource-rss',bytes(state.processRssBytes));

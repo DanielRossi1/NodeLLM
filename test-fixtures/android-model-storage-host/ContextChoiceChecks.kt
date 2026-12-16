@@ -49,6 +49,11 @@ fun main(args: Array<String>) {
         @Suppress("UNCHECKED_CAST") val listing = AndroidModelRepository(node).library() as Map<String, Any?>
         @Suppress("UNCHECKED_CAST") val memory = listing["memory"] as Map<String, Any?>
         check(memory.containsKey(tinyRecord.id) && memory.containsKey(hugeRecord.id)) { "library() lists degenerate contexts: ${memory.keys}" }
-        println("Context choice repository checks passed (degenerate contexts listed)")
+        check(listing["lastChosen"] == null) { "no choice yet: lastChosen must be null" }
+        node.remembered.remember(tinyRecord.fileName)
+        check(AndroidModelRepository(node).library().let { (it as Map<*, *>)["lastChosen"] } == tinyRecord.id) { "lastChosen follows the remembered text model" }
+        node.remembered.remember("model-00000000-0000-4000-8000-0000000000ff.gguf")
+        check(AndroidModelRepository(node).library().let { (it as Map<*, *>)["lastChosen"] } == null) { "an unregistered remembered file is not offered" }
+        println("Context choice repository checks passed (degenerate contexts listed, lastChosen)")
     }
 }

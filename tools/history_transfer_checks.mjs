@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {webcrypto} from 'node:crypto';
 import {exportHistory,importHistory,digest} from '../web/history-transfer.js';
+import {markup as transferMarkup} from '../web/history-transfer-ui.js';
 globalThis.crypto ||=webcrypto;
 const sample=JSON.stringify({format:'nodellm-history',version:1,text:'x'.repeat(5990)+'🚀\\\"'.repeat(5000)});
 const sha=await digest(sample);let buffer='',deleted=0,commits=0;
@@ -27,3 +28,8 @@ const corrupt=async(path,options)=>path==='/api/history/export'?{...await client
 await assert.rejects(exportHistory(corrupt,null,()=>{},()=>true,()=>{}),/checksum/);assert.equal(deleted,4);
 assert.equal(commits,1,'Cancellation/checksum failure never imports or executes anything');
 console.log('History transfer JS passed: Unicode/escaping chunks below transport cap, checksums, exact roundtrip, explicit commit, cancellation and cleanup');
+// The Include other versions switch sits in its own row, and one helper line says when it applies (a single conversation).
+const transferHtml=transferMarkup();
+const versionsSlot=transferHtml.indexOf('id="history-versions-slot"'),versionsNote=transferHtml.indexOf('id="history-versions-note"');
+assert.ok(versionsSlot>0&&versionsNote>versionsSlot&&transferHtml.indexOf('<div class="actions">')>versionsNote,'the helper line follows the versions row and precedes the actions');
+assert.match(transferHtml,/<p class="small muted" id="history-versions-note">All saved conversations include every version\. This switch applies when one conversation is selected\.<\/p>/,'the helper line names when the switch applies');

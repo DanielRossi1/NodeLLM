@@ -2,7 +2,6 @@ package nodellm.gateway
 
 import nodellm.core.ToolCall
 import java.io.StringReader
-import java.util.UUID
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 import org.w3c.dom.Node
@@ -14,15 +13,15 @@ private val TOOL_NAME = Regex("[a-z][a-z0-9_.]{0,63}")
 /** The strict XML reading of one MiniCPM call region (a single `<function name=…>` with its `<param>` values). */
 internal object MiniCpmXmlCall {
     /** A strict parse comes first; raw '<' or '&' in values (code, markup) is repaired only when that fails. */
-    fun parse(region: String): List<ToolCall> = try { calls(region) } catch (strict: ToolProtocolError) {
+    fun parse(region: String, ids: ToolCallIds): List<ToolCall> = try { calls(region, ids) } catch (strict: ToolProtocolError) {
         val escaped = ParameterValueRepair.escape(region)
             ?: throw ToolProtocolError(strict.clientMessage, "${strict.reason}; value repair found no closing </param> for a value")
-        try { calls(escaped) } catch (repaired: ToolProtocolError) {
+        try { calls(escaped, ids) } catch (repaired: ToolProtocolError) {
             throw ToolProtocolError(repaired.clientMessage, "${strict.reason}; after value repair: ${repaired.reason}")
         }
     }
 
-    private fun calls(text: String): List<ToolCall> {
+    private fun calls(text: String, ids: ToolCallIds): List<ToolCall> {
         // Only CDATA declarations are part of this protocol; DTD/entities are never accepted.
         val outsideCdata = StringBuilder()
         var cursor = 0
@@ -65,7 +64,7 @@ internal object MiniCpmXmlCall {
                 parameter.getAttribute("name") to parameter.textContent
             }
             if (arguments.size != parameters.size) throw ToolProtocolError("Duplicate parameter")
-            ToolCall(UUID.randomUUID().toString(), name, arguments)
+            ToolCall(ids.next(), name, arguments)
         }
         if (calls.isEmpty() || calls.size > 4) throw ToolProtocolError("Too many calls in one turn")
         return calls

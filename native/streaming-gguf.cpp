@@ -1,4 +1,5 @@
 #include "streaming-gguf.hpp"
+#include "checked-add.hpp"
 #include "gguf.h"
 #include <memory>
 #include <stdexcept>
@@ -19,8 +20,10 @@ std::vector<NamedRange> read_tensor_ranges(const std::string &path) {
     std::vector<NamedRange> ranges;
     ranges.reserve(static_cast<size_t>(count));
     for (int64_t id = 0; id < count; ++id) {
-        ranges.push_back(NamedRange{gguf_get_tensor_name(header.get(), id),
-            dataOffset + static_cast<uint64_t>(gguf_get_tensor_offset(header.get(), id)),
+        uint64_t offset = 0;
+        if (!checked_add_u64(dataOffset, static_cast<uint64_t>(gguf_get_tensor_offset(header.get(), id)), offset))
+            throw std::runtime_error("GGUF tensor offset overflows the file offset");
+        ranges.push_back(NamedRange{gguf_get_tensor_name(header.get(), id), offset,
             static_cast<uint64_t>(gguf_get_tensor_size(header.get(), id))});
     }
     return ranges;

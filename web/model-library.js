@@ -21,16 +21,16 @@ export function render(root,library,{action,send,working,client,active,kindFilte
     if((kindFilter==='image'&&!imageModel)||(kindFilter==='text'&&imageModel))continue;
     shown++;
     if(model.descriptor.architecture==='clip'){root.append(vision.projectorRow(model,library,{action,send,working}));continue;}
-    const loaded=model.id===library.active,isImage=!!model.descriptor.imageFamily,card=element('section',null,'model-library-row');card.dataset.libraryModel=model.id;
+    const loaded=model.id===library.active,isImage=!!model.descriptor.imageFamily,card=element('section',null,'model-library-row');card.dataset.libraryModel=model.id;if(isImage)card.dataset.imageModel='true';
     const details=element('details',null,'model-library-details'),summary=element('summary');
-    const name=element('span',model.displayName,'model-name'),meta=element('span',`${bytes(model.bytes)} · ${model.descriptor.quantization}${isImage?` · Image ${model.descriptor.imageFamily.toUpperCase()}`:''}`,'model-meta');
-    const fit=element('span',loaded?'Already loaded':isImage?'Image model':'Calculating RAM fit…','model-fit-label');fit.dataset.fitLabel='';summary.append(name,meta,fit);if(loaded)summary.append(element('span','Loaded','model-loaded'));details.append(summary);
+    const name=element('span',model.displayName,'model-name'),meta=element('span',isImage?`Image model · ${bytes(model.bytes)} · ${model.descriptor.imageFamily.toUpperCase()}`:`${bytes(model.bytes)} · ${model.descriptor.quantization}`,'model-meta');
+    const fit=element('span',loaded?'Already loaded':isImage?'':'Calculating RAM fit…','model-fit-label');fit.dataset.fitLabel='';summary.append(name,meta,fit);if(loaded)summary.append(element('span','Loaded','model-loaded'));details.append(summary);
     const body=element('div',null,'model-library-body');
     const kept=previous.get(model.id),loadedContext=()=>{const current=lists.get(root).library;return current.active===model.id?current.engineMemory?.contextSize??null:null;};
     const preset=isImage?element('p','Image model: generation settings live in the Chat template (prompt, size, steps, CFG, sampler, seed).','small muted'):(kept?.preset||editor(body,model.id,client,active,()=>lists.get(root).library.active===model.id,model.descriptor,loadedContext));
     if(kept)body.append(preset);
     const estimate=element('details',null,'model-ram-details');estimate.append(element('summary','Memory estimate'));
-    const memory=element('div');memory.dataset.memoryId=model.id;estimate.append(memory);body.append(estimate);
+    const memory=element('div');memory.dataset.memoryId=model.id;estimate.append(memory);if(!isImage)body.append(estimate);
     const provenance=element('details',null,'model-source-details');provenance.append(element('summary','Source and model details'));
     provenance.append(element('p',`Declared inputs: ${model.descriptor.declaredInputs.map(input=>inputs[input]||input).join(', ')||'Not declared'}`),
       element('p',`Source: ${model.repository||'Imported from the phone'}${model.license?` · ${model.license}`:''}`),element('p',`SHA-256: ${model.sha256}`));body.append(provenance);
@@ -49,7 +49,7 @@ export function render(root,library,{action,send,working,client,active,kindFilte
       const remove=action('Delete model',async()=>{if(await confirmAction({title:'Delete this model?',text:'Delete this model from the phone?'}))await send(`/api/admin/models/${model.id}`,{},'DELETE');});
       remove.className='danger';remove.disabled=working;body.append(remove);
     }
-    details.append(body);card.append(details);if(!blocked&&!isImage)card.append(slider.node);if(loaded){const note=context.measured(library);if(note)card.append(note);}root.append(card);
+    details.append(body);card.append(details);if(!blocked&&!isImage)card.append(slider.node);if(loaded&&!isImage){const note=context.measured(library);if(note)card.append(note);}root.append(card);
     const sections=[details,estimate,provenance,visionBox];kept?.sections.forEach((old,index)=>{sections[index].open=old.open;});
     state.rows.set(model.id,{preset,sections,slider});preset.dispatchEvent(new Event('model-preset-refresh'));
   }

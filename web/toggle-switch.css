@@ -1,0 +1,17 @@
+/* Toggle switch (web/toggle-switch.js): a native checkbox with role=switch drawn as a pill track and a round thumb.
+   The whole row is the hit target (44 px minimum); the track keeps the checkbox focus ring from styles.css.
+   The on colour is fixed green, with enough contrast against both the light and the dark panel. */
+.toggle-row { --toggle-on: #248a3d; --toggle-thumb: #ffffff; display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--touch-min); margin: var(--space-2) 0; cursor: pointer; }
+.toggle-text { min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+.toggle-row input[role=switch] { appearance: none; -webkit-appearance: none; position: relative; flex: 0 0 auto; box-sizing: border-box; width: 51px; height: 31px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--line); transition: background-color .2s ease; }
+.toggle-row input[role=switch]::before { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: var(--radius-pill); background: var(--toggle-thumb); box-shadow: var(--shadow); transition: transform .2s ease; }
+.toggle-row input[role=switch]:checked { background: var(--toggle-on); }
+.toggle-row input[role=switch]:checked::before { transform: translateX(20px); }
+.toggle-row input[role=switch]:disabled { cursor: not-allowed; opacity: .5; }
+.toggle-row.is-disabled { cursor: not-allowed; }
+/* A toggle that replaces the control of a settings row (Data controls, Save chat history): the text keeps the free width
+   and the switch stays at the right edge, also when a phone-width row wraps (settings-row wraps below 850 px). */
+.settings-row:has(> .toggle-row) > :not(.toggle-row) { flex: 1 1 0; min-width: 0; }
+.settings-row > .toggle-row { flex: 0 0 auto; }
+.toggle-row.is-disabled .toggle-text { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .toggle-row input[role=switch], .toggle-row input[role=switch]::before { transition: none; } }

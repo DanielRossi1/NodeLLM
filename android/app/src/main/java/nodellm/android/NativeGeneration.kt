@@ -1,6 +1,7 @@
 package nodellm.android
 
 import nodellm.core.*
+import nodellm.gateway.NativePrompt
 
 private const val SUMMARY_TIMEOUT_NANOS = 120_000_000_000L
 
@@ -14,6 +15,8 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
     val loaded = checkNotNull(loadedModel?.takeIf { handle != 0L && it.id == model }) { "Model unavailable" }
     check(parameters.tools.isEmpty() || loaded.tools) { "Tool template is not supported" }
     val prompt = NativePrompt(systemPrompt,parameters,loaded.fixedSystemPrompt,loaded.toolProtocol, turnMessages = messages, harnessPrompt = harnessPrompt)
+    // Offered tool names and the turn class only, never the user text: the log shows which capabilities each step had.
+    android.util.Log.i("NodeLLM", "Generation ${prompt.diagnostic}")
     // A turn with images runs on the single sequence only: lanes, speculation and prefix snapshots never see image embeddings.
     check(!parallel.enabled || messages.none { it.images.isNotEmpty() }) { "Images are not available with parallel requests." }
     val limit = if (lane == false) parallel.slotContext else checkNotNull(loaded.contextSize) { "Model context size is unknown" }

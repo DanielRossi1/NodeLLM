@@ -3,12 +3,15 @@ import * as api from './api.js';
 import * as native from './native.js';
 import * as work from './work-ui.js';
 import * as titles from './history-title.js';
-import {select} from './history-search.js';
 import * as bodies from './history-body-search.js';
 import * as integrity from './workspace-integrity.js';
 import {holdable} from './history-hold.js';
 import {placeMenu} from './menu-place.js';
 import {confirmAction} from './confirm-dialog.js';
+import * as imageGeneration from './image-generation.js';
+import {kindOf, LABELS} from './chat-kind.js';
+import {effectiveFilter, savedFilter, rememberFilter, visibleChats, kindCounts, kindLabel, pillState} from './history-kind.js';
+import {navigationIcon} from './navigation-icons.js';
 let open = false, archived = false, version = 0;
 export function bind(choose, fresh, notify) {
   const drawer = document.querySelector('#history-drawer'), backdrop = document.querySelector('#drawer-backdrop');
@@ -16,11 +19,16 @@ export function bind(choose, fresh, notify) {
   let menuAnchor = null, chats=[],loaded=false,bodyState={matches:[],searching:false,error:''};
   const rename=titles.bind(()=>window.dispatchEvent(new Event('nodellm:history')));
   const search=document.querySelector('#history-search'),warning=document.querySelector('#history-integrity');
+  const currentFilter = () => effectiveFilter(savedFilter(), {imageModel: !!imageGeneration.imageModel(), textModel: imageGeneration.textModelLoaded()});
+  const chooseKind = value => { rememberFilter(value); renderItems(); if (api.connected()) api.sessionClient()('/api/profile', {method: 'PATCH', body: JSON.stringify({historyKind: value})}).catch(() => {}); };
+  document.querySelectorAll('[data-history-kind]').forEach(button => button.onclick = () => chooseKind(button.dataset.historyKind));
   let unavailable=false;const clearWarning=()=>{unavailable=false;integrity.render(warning,null);};
   const hideMenu = () => { const focused = menu.contains(document.activeElement); menu.hidden = true; if (focused && menuAnchor?.isConnected) menuAnchor.focus(); };
   const pinned = () => !native.available() && typeof matchMedia === 'function' && matchMedia('(min-width:1024px)').matches;
   const close = () => { rename.cancel();bodySearch.cancel();clearWarning();open = false;chats=[];loaded=false; version++; hideMenu(); drawer.classList.remove('open'); drawer.inert = true; backdrop.hidden = true; toggle.setAttribute('aria-expanded','false'); toggle.focus(); };
   const show = () => { chats=[];loaded=false;search.value='';document.querySelector('#history-list').replaceChildren(); document.querySelector('#history-status').textContent = 'Loading…'; open = true; drawer.inert = false; drawer.classList.add('open'); backdrop.hidden = pinned(); toggle.setAttribute('aria-expanded','true'); refresh(); if (!pinned()) document.querySelector('#history-close').focus(); };
+  // Sign-out or another key: the previous user's rows and search text are dropped and an open drawer repaints; the archive view is a view preference, not user data.
+  api.onUserReset(() => { search.value = ''; chats = []; loaded = false; bodySearch.cancel(); bodyState = {matches:[],searching:false,error:''}; document.querySelector('#history-list').replaceChildren(); renderItems(); });
   const bodySearch=bodies.bind(api.sessionClient,()=>open&&loaded&&!unavailable&&api.connected()&&!work.enabled(),state=>{bodyState=state;renderItems();});
   search.oninput=()=>{hideMenu();if(work.enabled())refresh();else{if(!unavailable)bodySearch.update(search.value,archived);renderItems();}};
   toggle.onclick = () => open ? close() : show(); backdrop.onclick = close;
@@ -61,7 +69,7 @@ export function bind(choose, fresh, notify) {
     bodySearch.cancel();bodyState={matches:[],searching:false,error:''};clearWarning();chats=[];loaded=false;hideMenu();
     const isWork=work.enabled();document.querySelector('#history-heading').textContent=isWork?'Your projects':'Your chats';
     drawer.setAttribute('aria-label',isWork?'Projects':'Your chats');document.querySelector('#new-chat').textContent=isWork?'New project':'New chat';
-    document.querySelector('#history-filter').hidden=isWork;search.placeholder=isWork?'Search projects':'Search chats';
+    document.querySelector('#history-filter').hidden=isWork;const kinds=document.querySelector('#history-kind-filter');if(kinds)kinds.hidden=isWork;search.placeholder=isWork?'Search projects':'Search chats';
     search.setAttribute('aria-label',isWork?'Search projects':'Search chats');
     const captured = ++version, client = api.sessionClient(), list = document.querySelector('#history-list'), status = document.querySelector('#history-status');
     list.replaceChildren();status.textContent='Loading…';
@@ -79,10 +87,13 @@ export function bind(choose, fresh, notify) {
     const list=document.querySelector('#history-list'),status=document.querySelector('#history-status');
     if(!api.connected()){chats=[];loaded=false;list.replaceChildren();status.textContent='Sign in to view your chats.';return;}
     if(!loaded)return;
-      list.replaceChildren();const items=select(chats,archived,search.value,bodyState.matches);
-      status.textContent = bodyState.error || (bodyState.searching ? 'Searching messages…' : items.length ? '' : search.value.trim() ? 'No matching chats.' : unavailable ? 'No available chats in this view.' : archived ? 'No archived chats.' : 'No saved chats.');
+      list.replaceChildren();const filter=currentFilter();const items=visibleChats(chats,archived,search.value,bodyState.matches,filter);
+      const counts=kindCounts(chats,archived,search.value,bodyState.matches);
+      const searching=!!search.value.trim();
+      document.querySelectorAll('[data-history-kind]').forEach(button => { const kind=button.dataset.historyKind, state=pillState(kind,filter,searching); button.textContent=`${LABELS[kind]} ${counts[kind]}`; button.setAttribute('aria-pressed',String(state.pressed)); button.disabled=state.disabled; });
+      status.textContent = bodyState.error || (bodyState.searching ? 'Searching messages…' : items.length ? '' : search.value.trim() ? 'No matching chats.' : unavailable ? 'No available chats in this view.' : filter!=='all' ? `No ${archived?'archived ':''}${filter} chats.` : archived ? 'No archived chats.' : 'No saved chats.');
       for (const item of items) {
-        const button = document.createElement('button'); button.className = 'history-entry'; button.textContent = item.title; button.setAttribute('aria-haspopup','menu');
+        const button = document.createElement('button'); button.className = 'history-entry'; button.textContent = item.title; button.prepend(navigationIcon(kindOf(item)==='image'?'image':'chat',kindLabel(item))); button.setAttribute('aria-haspopup','menu');
         const held = holdable(button, () => context(item, button));
         button.onclick = async () => { if (held()) return; close(); try { await choose(item.id); } catch (error) { notify(error.message); } };
         list.append(button);

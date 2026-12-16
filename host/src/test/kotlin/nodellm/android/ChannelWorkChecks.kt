@@ -5,6 +5,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import nodellm.core.ChannelWork
 
 fun main() {
     val dead = Executors.newSingleThreadExecutor().apply { shutdownNow() }

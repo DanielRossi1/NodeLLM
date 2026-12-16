@@ -1,4 +1,7 @@
+import {onUserReset} from './api.js';
 let binding=null;
+// Sign-out or another key: the continue button of the previous chat is detached; the open chat binds again.
+onUserReset(()=>{binding=null;});
 export const instruction='Continue answering my preceding request in its original language. Your previous response reached its output limit. If you were still reasoning, give the final answer directly. Otherwise continue where the answer stopped, without repeating it.';
 export function eligible(messages,index,busy=false) {
   const message=messages[index];

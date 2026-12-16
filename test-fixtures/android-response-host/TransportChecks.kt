@@ -126,5 +126,7 @@ fun main() {
     check(listOf("text/event-streaming", "text/plain", "text/html", "application/json").all { policies[it] == true })
     keepAliveChecks()
     connectionGuardChecks()
+    unreadBodyChecks()
+    admissionSourceChecks()
     streamBudgetChecks()
 }

@@ -73,7 +73,7 @@ export class JobSession {
     while (active()) {
       let result;
       try { result = await this.read(); throttled = 0; }
-      catch (error) { const wait = throttleDelay(error, throttled++); if (wait === null) throw error; await pause(wait); continue; }
+      catch (error) { if (error?.code === 'SESSION_ENDED') return null; const wait = throttleDelay(error, throttled++); if (wait === null) throw error; await pause(wait); continue; }
       if (!active()) break;
       if (this.done && pushed) return result; // Native terminal deltas already painted this snapshot.
       update(result);

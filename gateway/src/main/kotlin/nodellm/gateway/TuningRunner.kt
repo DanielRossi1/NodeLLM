@@ -26,7 +26,7 @@ class TuningRunner(private val engine: JobEngine, private val identity: Identity
                     cache.put(TuningEntry(TuningCache.SCHEMA, key, outcome.decode, outcome.batch, clock(), outcome.evidence, outcome.stopReason))
                     outcome
                 }
-                else -> TuningOutcome(TuningState.KEPT, outcome.decode, outcome.batch, emptyList(), TuningGate.MODEL_CHANGED)
+                else -> outcome.copy(state = TuningState.KEPT, evidence = emptyList(), stopReason = TuningGate.MODEL_CHANGED)
             }
         }
 
@@ -46,7 +46,12 @@ class TuningRunner(private val engine: JobEngine, private val identity: Identity
         const val MAX_ATTEMPTS = 20
         const val IDLE_POLL_MILLIS = 1_000L
         const val RETRY_MILLIS = 5_000L
-        /** Longer than the whole budget plus one run, so the control call never times out during a sweep. */
-        const val TIMEOUT_MILLIS = TuningPolicy.BUDGET_MILLIS + 60_000L
+        /** Most candidates in one sweep: decode and prompt candidates at their maxima (2 + 2). Each may wait out a full cool-down. */
+        const val MAXIMUM_CANDIDATES = TuningPolicy.MAXIMUM_DECODE_CANDIDATES + TuningPolicy.MAXIMUM_BATCH_CANDIDATES
+        /**
+         * The control call must outlast a sweep: the measured budget, one cool-down wait per candidate (not counted by the
+         * budget) and one run.
+         */
+        const val TIMEOUT_MILLIS = TuningPolicy.BUDGET_MILLIS + MAXIMUM_CANDIDATES * TuningThermal.COOL_WAIT_MILLIS + 60_000L
     }
 }

@@ -30,6 +30,7 @@ public:
         calls_ = 0;
         requested_.store(false, std::memory_order_relaxed);
         fired_.store(false, std::memory_order_relaxed);
+        graph_stopped.store(false, std::memory_order_relaxed);
         armed_.store(true, std::memory_order_release);
     }
     void disarm() { armed_.store(false, std::memory_order_release); poll_ = nullptr; }
@@ -45,6 +46,10 @@ public:
         if (requested_.load(std::memory_order_relaxed)) fired_.store(true, std::memory_order_relaxed);
         return requested_.load(std::memory_order_relaxed);
     }
+
+    /** Set when an abort callback stopped a graph; llama then logs its own ERROR lines for that graph (log-filter.hpp treats
+     *  them as the cancel they are). Cleared when the next request is armed. */
+    static inline std::atomic<bool> graph_stopped{false};
 
     /** ggml_abort_callback: user_data is the AbortSignal. true = stop the graph. */
     static bool callback(void *self) { return static_cast<AbortSignal *>(self)->check(); }
@@ -63,6 +68,7 @@ private:
         }
         if (!requested_.load(std::memory_order_relaxed)) return false;
         fired_.store(true, std::memory_order_relaxed);
+        graph_stopped.store(true, std::memory_order_relaxed);
         return true;
     }
     std::atomic<bool> armed_{false}, requested_{false}, fired_{false};

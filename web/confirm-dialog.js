@@ -5,7 +5,6 @@ let dialog = null, titleEl = null, textEl = null, okEl = null, cancelEl = null, 
 function ensure() {
   if (dialog) return dialog;
   dialog = document.createElement('dialog');
-  dialog.id = 'app-confirm-dialog';
   dialog.setAttribute('aria-labelledby', 'app-confirm-title');
   titleEl = document.createElement('h3'); titleEl.id = 'app-confirm-title';
   textEl = document.createElement('p'); textEl.id = 'app-confirm-text';

@@ -8,17 +8,17 @@ import nodellm.core.ToolProtocols
  * its own. The first dialect that yields calls wins and is named in [ModelTurn.protocol]; otherwise the primary result stands.
  */
 internal object MiniCpmDialects {
-    fun parse(output: String, prefilled: Boolean = false): ModelTurn {
-        val primary = runCatching { MiniCpmToolParser.parse(output, prefilled) }
+    fun parse(output: String, prefilled: Boolean = false, scope: String = ""): ModelTurn {
+        val primary = runCatching { MiniCpmToolParser.parse(output, prefilled, scope) }
         primary.getOrNull()?.takeIf { it.calls.isNotEmpty() }?.let { return it.copy(protocol = ToolProtocols.MINICPM_XML) }
-        alternative(output, prefilled)?.let { return it }
+        alternative(output, prefilled, scope)?.let { return it }
         return primary.getOrThrow().copy(protocol = ToolProtocols.MINICPM_XML)
     }
 
-    private fun alternative(output: String, prefilled: Boolean): ModelTurn? {
+    private fun alternative(output: String, prefilled: Boolean, scope: String): ModelTurn? {
         val candidates = buildList {
-            if ("<function=" in output) add(ToolProtocols.QWEN_XML to { QwenXmlToolParser.parse(wrapBareQwen(output), prefilled) })
-            if ("<tool_call>" in output) add(ToolProtocols.HERMES_JSON to { HermesJsonToolParser.parse(output, prefilled) })
+            if ("<function=" in output) add(ToolProtocols.QWEN_XML to { QwenXmlToolParser.parse(wrapBareQwen(output), prefilled, scope) })
+            if ("<tool_call>" in output) add(ToolProtocols.HERMES_JSON to { HermesJsonToolParser.parse(output, prefilled, scope) })
         }
         for ((protocol, parse) in candidates) {
             val turn = runCatching { parse() }.getOrNull()?.takeIf { it.calls.isNotEmpty() } ?: continue

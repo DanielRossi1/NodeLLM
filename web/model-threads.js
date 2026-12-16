@@ -5,11 +5,15 @@ const REASONS = {
   'thermal:status': 'the phone was too hot (thermal status SEVERE)',
   'thermal:headroom': 'the phone was close to thermal throttling',
   'thermal:cap': 'the CPU reached the safety temperature',
-  'thermal:rise': 'the CPU warmed by more than 25 °C during the test',
+  'thermal:end': 'the CPU reached 80 °C at the end of a test run',
+  'thermal:cooldown-timeout': 'the CPU stayed above 48 °C for 3 minutes before a candidate',
   'no accepted candidate': 'no candidate gave a stable result',
+  'topology-unreadable': 'the CPU core layout could not be read',
   budget: 'the time budget ended before every candidate was measured',
   error: 'an unexpected error stopped the test (the log has the details)',
   'low-memory': 'free memory fell below the safety margin during the test',
+  'memory-pressure': 'free memory fell sharply during the test',
+  'no-room-for-context': 'a model context could not be allocated for the test',
   'model-changed': 'another model was loaded during the test',
   'sanity:implausible-speed': 'a measured speed was above the physical bandwidth ceiling',
   'sanity:identical-samples': 'the timing samples were identical, a sign of a broken timer',
@@ -32,18 +36,39 @@ function reasonText(stop) {
     const named = phases.map(([phase, reason]) => ({ name: PHASES[phase] || phase, text: PHASE_REASONS[reason] || REASONS[reason] || reason }));
     // The same reason for every phase is said once: "ran out of time ... (generation and prompt)".
     if (named.every(item => item.text === named[0].text)) return `${named[0].text} (${named.map(item => item.name).join(' and ')})`;
-    return named.map(item => `${item.name} ${item.text}`).join('; ');
+    return named.map(item => `${item.name}: ${item.text}`).join('; ');
   }
   return REASONS[stop] || stop;
 }
-const when = millis => new Date(millis).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+/** Local date and 24 h time, e.g. "Dec 16, 2026, 09:45"; empty when the measurement time is missing or invalid. */
+const when = millis => {
+  if (!Number.isFinite(millis)) return '';
+  return new Date(millis).toLocaleString('en-US', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+};
 
-/** Sentence for the page: auto-tuned with its date, pending, skipped with a reason, measuring, or manual. */
+const MIB = 1024 * 1024;
+/** A kept sweep names the counts in use and why it was not stored: "kept 4 threads (reason)", with the prompt count when it differs. */
+function keptText(kept, stop) {
+  const prompt = kept.batch !== kept.decode ? `, prompt ${kept.batch}` : '';
+  return `Threads: kept ${kept.decode} threads${prompt} (${reasonText(stop)}). It runs again after the next model load, or use Re-tune threads.`;
+}
+/** Sentence for the page: auto-tuned with its date, waiting for free memory, pending, skipped with a reason, measuring, or manual. */
 export function describe(tuning, automatic) {
   if (automatic === false) return 'Threads: manual (the CPU threads value in this preset)';
   if (!tuning) return 'Threads: not tuned yet. The test runs when the phone is idle, after the model is ready.';
+  if (tuning.waiting?.reason === 'memory-wait') {
+    return `Waiting for free memory: ${Math.floor(tuning.waiting.availableBytes / MIB)} MiB available, needs ${Math.floor(tuning.waiting.requiredBytes / MIB)} MiB`;
+  }
+  if (tuning.waiting?.reason === 'thermal-wait') {
+    const band = tuning.waiting.band ? ` (thermal band ${tuning.waiting.band})` : '';
+    return `Waiting for the phone to cool down${band}. The test runs when it is cooler.`;
+  }
   if (tuning.state === 'measuring') return 'Threads: tuning in progress; chat and API requests take priority';
-  if (tuning.state === 'tuned') return `Threads: auto-tuned — decode ${tuning.decode}, prompt ${tuning.batch} (measured ${when(tuning.measuredAtMillis)})`;
+  if (tuning.state === 'tuned') {
+    const measured = when(tuning.measuredAtMillis);
+    return `Threads: auto-tuned — decode ${tuning.decode}, prompt ${tuning.batch}${measured ? ` (measured ${measured})` : ''}`;
+  }
+  if (tuning.stopReason && tuning.kept) return keptText(tuning.kept, tuning.stopReason);
   if (tuning.stopReason) return `Threads: not tuned yet. The last test stopped: ${reasonText(tuning.stopReason)}. It runs again after the next model load, or use Re-tune threads.`;
   return 'Threads: not tuned yet. The test runs when the phone is idle, after the model is ready.';
 }

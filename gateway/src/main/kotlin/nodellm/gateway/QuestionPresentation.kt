@@ -1,7 +1,6 @@
 package nodellm.gateway
 
 import nodellm.core.ToolCall
-import java.util.UUID
 private val JSON_BLOCK = Regex("(?is)```json\\s*\\n(.*?)\\n```")
 private val BULLET = Regex("^\\s*[-*]\\s+(.+)$")
 private val NUMBERED = Regex("^\\s*([0-9]+)[.)]\\s+(.+)$")
@@ -11,7 +10,7 @@ private val QUESTION_HINT = Regex("(?i)\\b(puoi fornirmi|potresti fornire|ho bis
 
 /** Recover a live assistant's explicit question/menu; never parse code, history or tool results as permissions. */
 internal object QuestionPresentation {
-    fun parse(text: String, allowDataFallback: Boolean = false): ToolCall? {
+    fun parse(text: String, allowDataFallback: Boolean = false, scope: String = ""): ToolCall? {
       return runCatching {
         if (text.length > 2400) return null
         val blocks = JSON_BLOCK.findAll(text).toList()
@@ -38,7 +37,7 @@ internal object QuestionPresentation {
         if (offered.size != 3) return null
         val arguments = mapOf("question" to question, "choices" to ModelJson.write(offered))
         UserQuestion.validate(arguments)
-        ToolCall(UUID.randomUUID().toString(), UserQuestion.NAME, arguments)
+        ToolCall(ToolCallIds(scope).next(), UserQuestion.NAME, arguments)
       }.getOrNull()
     }
     fun dataRequest(text: String): Boolean {

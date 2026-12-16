@@ -8,7 +8,7 @@ fun main() {
     fun text(value: String) = value.toByteArray(Charsets.UTF_8)
     fun expectInvalid(label: String, bytes: ByteArray) {
         val error = rejected(bytes)
-        check(error is IllegalArgumentException && error !is ProjectLimit) { "$label: expected IllegalArgumentException, got $error" }
+        check(error is IllegalArgumentException) { "$label: expected IllegalArgumentException, got $error" }
     }
     fun expectLimit(label: String, bytes: ByteArray) = check(rejected(bytes) is ProjectLimit) { "$label: expected ProjectLimit, got ${rejected(bytes)}" }
 

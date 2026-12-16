@@ -51,9 +51,6 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
         KvAllocation.bytes(context, format, full, total - recurrent - windowed, windowKv ?: full, windowed, slidingWindow, state, microBatch, recurrentSnapshots)
     }.getOrNull()
     companion object {
-        private val quantizations = mapOf(0 to "F32", 1 to "F16", 2 to "Q4_0", 3 to "Q4_1", 7 to "Q8_0", 8 to "Q5_0", 9 to "Q5_1",
-            10 to "Q2_K", 11 to "Q3_K_S", 12 to "Q3_K_M", 13 to "Q3_K_L", 14 to "Q4_K_S", 15 to "Q4_K_M", 16 to "Q5_K_S",
-            17 to "Q5_K_M", 18 to "Q6_K", 19 to "IQ2_XXS", 20 to "IQ2_XS", 21 to "Q2_K_S", 22 to "IQ3_XS", 32 to "BF16")
         fun inspect(file: File): ModelDescriptor = fromMetadata(GgufMetadata.read(file), file.length())
         /** Descriptor from any byte source (a remote header read on demand); the length is the source's total length. */
         fun inspect(source: GgufByteSource): ModelDescriptor = fromMetadata(GgufMetadata.read(source), source.length)
@@ -79,7 +76,7 @@ data class ModelDescriptor(val architecture: String?, val name: String?, val qua
             val shape = KvShapeReader.read(data, architecture)
             val stream = data["tensorStream"] as? StreamAccumulator
             val imageFamily = if (stream?.diffusionModel == true && stream.condStage && stream.firstStage) (if (stream.clipG) "sdxl" else "sd1") else null
-            return ModelDescriptor(architecture, (data["general.name"] as? String)?.take(200), quantizations[fileType] ?: "GGUF type ${fileType ?: "not declared"}",
+            return ModelDescriptor(architecture, (data["general.name"] as? String)?.take(200), QuantizationNames.label(fileType, stream?.dominantType),
                 inputs, number("context_length"), bytes, tokenizer = data["tokenizer.ggml.model"] as? String,
                 layers = shape?.layers ?: number("block_count"), keyDimensions = shape?.full?.keyDimensions,
                 valueDimensions = shape?.full?.valueDimensions, kvHeads = shape?.full?.kvHeads,

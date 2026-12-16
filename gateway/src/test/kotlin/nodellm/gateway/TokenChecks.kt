@@ -22,6 +22,11 @@ fun main() {
         check(fixture.json(fixture.post("/v1/detokenize", """{"tokens":[5,1,6]}""")).get("content").asString == "\u0005\u0006") { "control tokens render as nothing" }
         check(fixture.post("/v1/detokenize", """{"tokens":[-1]}""").status == 400) { "negative ids are refused" }
         check(fixture.post("/v1/detokenize", """{"tokens":[1.5]}""").status == 400) { "non-integer ids are refused" }
+        // Regression: a fraction must be named as a whole-number error, not reported as a generic id rule.
+        for (fraction in listOf("1.5", "7.9")) {
+            val reply = fixture.post("/v1/detokenize", """{"tokens":[$fraction]}""")
+            check(reply.status == 400 && reply.body.contains("tokens\\\" must be a whole number.")) { "fraction $fraction named: ${reply.status} ${reply.body}" }
+        }
         check(fixture.post("/v1/detokenize", """{"tokens":[999999]}""").status == 400) { "ids outside the vocabulary are refused" }
         check(fixture.post("/v1/detokenize", """{"tokens":"5"}""").status == 400) { "tokens must be an array" }
         check(fixture.post("/api/tokens/count", """{"messages":[{"role":"user","content":"abc"}]}""").let { it.status == 200 && fixture.json(it).get("count").asInt == 3 }) { "generic count" }

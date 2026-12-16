@@ -1,12 +1,14 @@
 // Display metadata can identify a request, but never admits a new one or grants ownership.
 import {isTerminal} from './request-state.js';
+import {INTERRUPTED_TEXT} from './image-run.js';
 export function parsingState(message){return {complete:message.complete!==false||isTerminal(message.jobState),finishReason:isTerminal(message.jobState)&&message.jobState!=='COMPLETED'?'CANCELLED':message.finishReason};}
 export const includeInContext=message=>message.complete!==false || message.type==='assistant'&&message.jobId&&isTerminal(message.jobState)&&message.outputStarted===true;
 export function pending(messages) {
-  return messages.findLast(message=>message.admissionId && message.complete===false || message.type==='assistant' && message.complete===false &&
-    (message.runId || message.jobId && !isTerminal(message.jobState)));
+  return messages.findLast(message=>!message.imageJob && (message.admissionId && message.complete===false || message.type==='assistant' && message.complete===false &&
+    (message.runId || message.jobId && !isTerminal(message.jobState))));
 }
 export function normalize(message) {
+  if(message.imageJob && message.complete===false && !message.jobId)return {type:'error',text:INTERRUPTED_TEXT,imageNote:true,...(message.createdAt?{createdAt:message.createdAt}:{})};
   if(message.complete!==false || message.runId || message.jobId || message.admissionId || message.type==='error')return message;
   return {type:'error',text:`Save or response interrupted: ${message.text||'start a new request.'}`,...(message.createdAt?{createdAt:message.createdAt}:{})};
 }
@@ -45,7 +47,7 @@ export function finish(messages,answer,result,now=Date.now){
   if(answer.runId && isTerminal(result.state) && result.state!=='COMPLETED'){
     if(result.state==='FAILED')answer.type='error';else abandon(messages,answer,now);
   }
-  if(!result.output){answer.type='error';answer.text=result.error||'The response ended without text.';}
+  if(!result.output){answer.type='error';answer.text=result.error||(result.state==='CANCELLED'?'Response cancelled before any text was written.':'The response ended without text.');}
   else if(result.error)note(messages,result.error,now);
   // The answer is final, but the server could not save it: the owner is told instead of seeing a hung run.
   if(result.persistenceError)note(messages,result.persistenceError,now);

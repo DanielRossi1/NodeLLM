@@ -10,7 +10,7 @@ import nodellm.core.ModelTool
 /** Built-in visual tools: the broker validates the data and returns the canonical block the UI already renders. */
 object ChartTool : NodeTool {
     override val definition = ToolDefinition(NAME, "Create chart", true, "Validates chart data; read-only, saves no file")
-    override val schema = ModelTool(NAME, "Validate numeric chart data and return the canonical chart block to include unchanged in the final answer. Use only supplied values; never invent data.",
+    override val schema = ModelTool(NAME, "Validate numeric chart data and return the canonical chart block to include unchanged in the final answer. Use only supplied values; never invent data. The chart type is bar, line or pie; x labels are at most 60; series at most six, each with one number or null per label; pie has exactly one series.",
         "data", "One JSON object as text: type bar|line|pie, title, x labels, series with name and values (numbers or null), optional unit.")
     override val readOnly = true
     override fun validate(arguments: Map<String, String>) { canonical(arguments) }
@@ -54,7 +54,7 @@ object ChartTool : NodeTool {
 
 object DiagramTool : NodeTool {
     override val definition = ToolDefinition(NAME, "Create diagram", true, "Validates diagram data; read-only, saves no file")
-    override val schema = ModelTool(NAME, "Validate diagram steps and connections and return the canonical diagram block to include unchanged in the final answer.",
+    override val schema = ModelTool(NAME, "Validate diagram steps and connections and return the canonical diagram block to include unchanged in the final answer. Diagram nodes are at most 40, with unique ids and labels up to 60 characters; shape is box, round or diamond; edges use from and to; direction is TB or LR; aim for 3 to 12 readable nodes.",
         "data", "One JSON object as text: title, optional direction TB|LR, nodes with id/label/shape, edges with from/to and optional label.")
     override val readOnly = true
     override fun validate(arguments: Map<String, String>) { canonical(arguments) }

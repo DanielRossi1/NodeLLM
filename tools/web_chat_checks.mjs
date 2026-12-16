@@ -47,8 +47,7 @@ assert.equal(controls.welcome.hidden, false);
 resolveSubmission(new Response(JSON.stringify({ id: 'pending' })));
 await submitting;
 const deletions = calls.filter(call => call.method === 'DELETE');
-assert.ok(deletions.length > 0);
-assert.ok(deletions.every(call => call.key === 'Bearer captured-key' && call.path === '/api/jobs/pending'));
+assert.equal(deletions.length, 0, 'After sign-out no cancel leaves with the captured key: the run ends on the node');
 assert.equal(controls['stop-generation'].hidden, true);
 let failProfile;
 globalThis.fetch = async path => path === '/api/session' ? new Response('{"userId":"test"}')

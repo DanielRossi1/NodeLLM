@@ -71,6 +71,52 @@ fun main() {
     check(archive.rows("u",atomicId,0).getAsJsonArray("messages").size()==5 && memory.keys.count { ".record." in it }==5)
     fail=false;archive.removeExchange("u",atomicId,atomic.get("version").asLong,0)
     check(memory.keys.count { ".record." in it }==2)
+
+    // Damaged chats: a missing row is a damaged record (503 on the route), a deleted chat skips only missing rows, and a corrupt row still blocks deletion.
+    val folder=File(root.resolve("chats"),sha("u"))
+    fun refKey(chat: String,at: Int)=JsonInput.objectFrom(File(folder,"$chat.meta.json").readBytes(),524_288).getAsJsonArray("refs")[at].asString
+    fun rewrite(name: String,edit: (JsonObject)->Unit)=File(folder,"$name.json").let { file -> JsonInput.objectFrom(file.readBytes(),524_288).also(edit).let { file.writeText(it.toString()) } }
+    val damagedHeader=restored.createPaged("u","Damaged");val damaged=damagedHeader.get("id").asString
+    val seeded=restored.appendRows("u",damaged,damagedHeader.get("version").asLong,listOf(row("user","kept question"),row("assistant","kept answer")))
+    File(folder,"${refKey(damaged,1)}.json").delete()
+    check(runCatching { restored.rows("u",damaged,0) }.exceptionOrNull() is WorkspaceRecordInvalid) { "a missing row reads as a damaged record" }
+    check(runCatching { restored.removeExchange("u",damaged,seeded.get("version").asLong,1) }.exceptionOrNull() is WorkspaceRecordInvalid) { "a missing row cannot be removed" }
+    val damagedRoute=request(owner,"/api/chats/$damaged/remove","""{"expectedVersion":${seeded.get("version").asLong},"index":1}""")
+    check(damagedRoute.status==503 && damagedRoute.body.contains("WORKSPACE_DAMAGED")) { "a missing row is reported as damaged: ${damagedRoute.body}" }
+    check(RunOwnerCleanup.NONE.removeChat(restored,"u",damaged)) { "a chat with a missing row can be deleted" }
+    check(restored.chat("u",damaged)==null)
+    val corruptHeader=restored.createPaged("u","Corrupt");val corrupt=restored.appendRows("u",corruptHeader.get("id").asString,corruptHeader.get("version").asLong,listOf(row("user","corrupt")))
+    val corruptId=corrupt.get("id").asString
+    rewrite(refKey(corruptId,0)) { it.addProperty("type","bogus") }
+    check(runCatching { restored.rows("u",corruptId,0) }.exceptionOrNull() is WorkspaceRecordInvalid) { "a row that fails validation reads as a damaged record" }
+    check(runCatching { RunOwnerCleanup.NONE.removeChat(restored,"u",corruptId) }.isFailure && restored.chat("u",corruptId)!=null) { "a corrupt row keeps the chat undeletable" }
+
+    // Search skips a damaged chat and still finds the matching chat.
+    val searchHeader=restored.createPaged("u","Searchable");val searchable=restored.appendRows("u",searchHeader.get("id").asString,searchHeader.get("version").asLong,listOf(row("user","needle in the text")))
+    val found=ChatSearch(restored).search("u","needle",false,null)
+    check((found["matches"] as List<*>).contains(searchable.get("id").asString)) { "search finds the readable chat: $found" }
+    // Removing an exchange deletes an attachment no other chat or remaining row refers to. Owner u2 has no damaged chat.
+    val soloFile=attachments.create("u2","solo.txt",3,null);attachments.append("u2",soloFile.id,0,"abc".toByteArray())
+    Attachments(attachments,executor={it.run()}).complete("u2",soloFile.id)
+    val soloHeader=restored.createPaged("u2","Solo removal");val soloId=soloHeader.get("id").asString
+    val soloRow=row("user","Only attachment").apply { add("attachments",JsonArray().apply {
+        add(JsonObject().apply { addProperty("id",soloFile.id);addProperty("name","solo.txt");addProperty("bytes",3) }) }) }
+    val solo=restored.appendRows("u2",soloId,soloHeader.get("version").asLong,listOf(soloRow))
+    restored.removeExchange("u2",soloId,solo.get("version").asLong,0)
+    check(attachments.get("u2",soloFile.id)==null) { "an attachment referenced only by the removed exchange is deleted" }
+
+    // The corrupt chat of owner u cannot prove it lacks the attachment: the healthy exchange is removed and the attachment is kept.
+    val keptFile=attachments.create("u","kept.txt",3,null);attachments.append("u",keptFile.id,0,"abc".toByteArray())
+    Attachments(attachments,executor={it.run()}).complete("u",keptFile.id)
+    val healthyHeader=restored.createPaged("u","Healthy removal");val healthyId=healthyHeader.get("id").asString
+    val healthyRow=row("user","Attachment beside a damaged chat").apply { add("attachments",JsonArray().apply {
+        add(JsonObject().apply { addProperty("id",keptFile.id);addProperty("name","kept.txt");addProperty("bytes",3) }) }) }
+    val healthy=restored.appendRows("u",healthyId,healthyHeader.get("version").asLong,listOf(healthyRow,row("assistant","Answer beside a damaged chat")))
+    restored.removeExchange("u",healthyId,healthy.get("version").asLong,0)
+    check(restored.rows("u",healthyId,0).getAsJsonArray("messages").size()==0) { "the healthy exchange is removed while a damaged chat exists" }
+    check(attachments.get("u",keptFile.id)!=null) { "an attachment is kept when a damaged chat may reference it" }
+    // Damage in the chat being edited still fails.
+    check(runCatching { restored.removeExchange("u",corruptId,corrupt.get("version").asLong,0) }.exceptionOrNull() is WorkspaceRecordInvalid) { "a damaged chat cannot be edited" }
     root.deleteRecursively()
     println("Chat removal checks passed: whole exchange/tool coherence, exact retained rows, ownership/409, restart/context detachment, empty/disabled history, shared attachments and atomic rollback")
 }

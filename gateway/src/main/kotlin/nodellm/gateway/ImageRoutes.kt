@@ -5,23 +5,23 @@ import nodellm.core.Identity
 import nodellm.core.QueueFull
 
 /**
- * Image generation routes: the chat template's submit/poll/read flow and the OpenAI-compatible
- * endpoint. Reads are owner-scoped through the store; submits need the inference scope like attachments.
+ * Image generation routes: the chat template's submit/poll/read flow and the standard
+ * images-endpoint shape (`/v1/images/generations`). Reads are owner-scoped through the store; submits need the inference scope like attachments.
  */
 class ImageRoutes(private val engine: ImageEngine?, private val attachments: Attachments?) {
     private val imagePath = Regex("/api/images/([0-9a-f-]{36})")
 
     fun handle(identity: Identity, method: String, path: String, type: String?, body: ByteArray): Reply? {
-        val openAi = path == "/v1/images/generations"
-        if (!openAi && path != "/api/images/generate" && !imagePath.matches(path)) return null
+        val standardImages = path == "/v1/images/generations"
+        if (!standardImages && path != "/api/images/generate" && !imagePath.matches(path)) return null
         val engine = engine ?: return Reply.error(503, "IMAGES_UNAVAILABLE", "Image generation is unavailable on this runtime.")
         val attachments = attachments ?: return Reply.error(503, "IMAGES_UNAVAILABLE", "Image generation is unavailable on this runtime.")
         if ("inference:submit" !in identity.scopes) return Reply.error(403, "SCOPE_REQUIRED", "The key cannot generate images.")
         return try {
             when {
-                openAi && method == "POST" -> openAiGenerate(identity, engine, attachments, type, body)
+                standardImages && method == "POST" -> standardImagesGenerate(identity, engine, attachments, type, body)
                 path == "/api/images/generate" && method == "POST" -> internalGenerate(identity, engine, type, body)
-                path == "/api/images/generate" || openAi -> Reply.error(405, "METHOD_NOT_ALLOWED", "Method not supported.")
+                path == "/api/images/generate" || standardImages -> Reply.error(405, "METHOD_NOT_ALLOWED", "Method not supported.")
                 method == "GET" -> readImage(identity, attachments, path)
                 else -> Reply.error(405, "METHOD_NOT_ALLOWED", "Method not supported.")
             }
@@ -30,7 +30,8 @@ class ImageRoutes(private val engine: ImageEngine?, private val attachments: Att
         } catch (error: IllegalArgumentException) {
             Reply.error(400, "INVALID_IMAGE_REQUEST", error.message ?: "Invalid image request.")
         } catch (error: IllegalStateException) {
-            Reply.error(503, "MODEL_NOT_LOADED", "No image model is loaded.")
+            if (error.message?.contains("No image model") == true) Reply.error(503, "MODEL_NOT_LOADED", "No image model is loaded.")
+            else Reply.error(503, "ENGINE_UNAVAILABLE", "Image generation is unavailable.")
         }
     }
 
@@ -58,14 +59,14 @@ class ImageRoutes(private val engine: ImageEngine?, private val attachments: Att
         return Reply.json(200, preview)
     }
 
-    private fun openAiGenerate(identity: Identity, engine: ImageEngine, attachments: Attachments, type: String?, body: ByteArray): Reply {
+    private fun standardImagesGenerate(identity: Identity, engine: ImageEngine, attachments: Attachments, type: String?, body: ByteArray): Reply {
         if (type?.substringBefore(';') != "application/json") return Reply.error(415, "JSON_REQUIRED", "application/json is required.")
         val data = JsonInput.objectFrom(body)
-        val request = openAiRequest(data)
+        val request = standardImagesRequest(data)
         val job = engine.submit(identity, request)
         val deadline = System.currentTimeMillis() + WAIT_MILLIS
         while (System.currentTimeMillis() < deadline) {
-            val result = engine.result(identity, job.id) ?: break
+            val result = engine.submittedResult(identity, job.id) ?: break
             when (result["state"]) {
                 "COMPLETED" -> {
                     val imageId = result["imageId"] as? String ?: return Reply.error(503, "ENGINE_UNAVAILABLE", "Generated image is unavailable.")
@@ -75,19 +76,18 @@ class ImageRoutes(private val engine: ImageEngine?, private val attachments: Att
                         "data" to listOf(mapOf("b64_json" to preview["base64"])),
                     ))
                 }
-                "FAILED", "INTERRUPTED", "CANCELLED" -> return Reply.error(503, "ENGINE_UNAVAILABLE", result["error"] as? String ?: "Image generation failed.")
+                "FAILED", "INTERRUPTED", "CANCELLED" -> return Reply.error(503, "ENGINE_UNAVAILABLE", result["error"] as? String ?: ImageNotes.FAILED)
                 else -> Thread.sleep(200)
             }
         }
         return Reply.error(503, "GENERATION_TIMEOUT", "Image generation is still running; poll /api/jobs/${job.id} for its result.")
     }
 
-    private fun openAiRequest(data: JsonObject): ImageGenerationRequest {
+    private fun standardImagesRequest(data: JsonObject): ImageGenerationRequest {
         fun text(key: String): String? = data.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
         fun number(key: String): Double? = data.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
         val prompt = text("prompt")?.takeIf { it.isNotBlank() } ?: throw IllegalArgumentException("A prompt is required.")
-        val count = data.get("n")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 1
-        require(count == 1) { "Only n=1 is supported." }
+        require((data.get("n")?.let { WholeNumber.long(it, "n") } ?: 1L) == 1L) { "Only n=1 is supported." }
         val format = text("response_format") ?: "b64_json"
         require(format == "b64_json") { "Only b64_json is supported." }
         val size = text("size") ?: "512x512"
@@ -98,9 +98,9 @@ class ImageRoutes(private val engine: ImageEngine?, private val attachments: Att
             prompt = prompt,
             negativePrompt = text("negative_prompt") ?: "",
             width = width, height = height,
-            steps = number("steps")?.let { require(it % 1.0 == 0.0); it.toInt() } ?: 20,
+            steps = data.get("steps")?.let { WholeNumber.long(it, "steps") }?.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong())?.toInt() ?: 20,
             cfgScale = number("cfg_scale") ?: 7.0,
-            seed = number("seed")?.let { require(it % 1.0 == 0.0); it.toLong() } ?: -1,
+            seed = data.get("seed")?.let { WholeNumber.long(it, "seed") } ?: -1,
             sampler = text("sampler") ?: "euler_a",
             scheduler = text("scheduler") ?: "auto",
         )

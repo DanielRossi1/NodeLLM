@@ -12,7 +12,7 @@
       "reason": "Kotlin this@label qualifier, not an email address."
     },
     {
-      "path": "core/src/main/kotlin/nodellm/core/NodeInstructions.kt",
+      "path": "core/src/main/kotlin/nodellm/core/HarnessBlocks.kt",
       "rule": "ai-trace",
       "reason": "Work recognises this project instruction file name as a product feature, not the excluded repository file.",
       "contains": "AGENTS.md"
@@ -44,7 +44,8 @@
     {
       "path": "gateway/src/main/kotlin/nodellm/gateway/AdmissionRoutes.kt",
       "rule": "secret-assignment",
-      "reason": "Kotlin local variable named token that holds a path segment, not a credential."
+      "reason": "Kotlin local variable named token that holds a path segment, not a credential.",
+      "contains": "token"
     },
     {
       "path": "gateway/src/main/kotlin/nodellm/gateway/FetchProvenance.kt",
@@ -60,7 +61,8 @@
     {
       "path": "gateway/src/test/kotlin/nodellm/gateway/BackgroundRouteChecks.kt",
       "rule": "secret-assignment",
-      "reason": "Test reads a secret that its own fixture gateway issues in the response; no stored credential."
+      "reason": "Test reads a secret that its own fixture gateway issues in the response, not a real credential.",
+      "contains": "asJsonObject[\"secret\"]"
     },
     {
       "path": "gateway/src/test/kotlin/nodellm/gateway/FetchProvenanceChecks.kt",
@@ -114,6 +116,11 @@
       "reason": "Deliberate SSRF test list of private and special-use addresses that web tools must refuse."
     },
     {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/PublicAddressChecks.kt",
+      "rule": "lan-address",
+      "reason": "Deliberate test list of private and special-use addresses that Hub and web fetches must refuse."
+    },
+    {
       "path": "tools/rendering_checks.mjs",
       "rule": "lan-address",
       "reason": "Deliberate private-address link that the markdown renderer must refuse to linkify."
@@ -121,7 +128,8 @@
     {
       "path": "native/draft-bench-llama.cpp",
       "rule": "secret-assignment",
-      "reason": "Variable named token holds a sampled vocabulary id in a benchmark, not a credential."
+      "reason": "Variable named llama_token holds a sampled vocabulary id in a benchmark, not a credential.",
+      "contains": "llama_token"
     },
     {
       "path": "native/python-host-test.c",
@@ -131,32 +139,62 @@
     {
       "path": "native/stream-ubatch.hpp",
       "rule": "secret-assignment",
-      "reason": "Variable per_token in a memory estimate, not a credential."
+      "reason": "Variable per_token in a memory estimate, not a credential.",
+      "contains": "per_token"
     },
     {
       "path": "native/third_party/sqlite/sqlite3.c",
       "rule": "home-path",
-      "reason": "Vendored SQLite documentation example path, not a real home directory."
+      "reason": "Vendored SQLite documentation example of a database file URI, not a real home directory.",
+      "contains": "/data.db"
+    },
+    {
+      "path": "native/third_party/sqlite/sqlite3.c",
+      "rule": "home-path",
+      "reason": "Vendored SQLite documentation example of a shared-memory file name, not a real home directory.",
+      "contains": "/config.db"
+    },
+    {
+      "path": "native/third_party/sqlite/sqlite3.c",
+      "rule": "home-path",
+      "reason": "Vendored SQLite documentation example of a journal file name, not a real home directory.",
+      "contains": "/a.db-journal"
     },
     {
       "path": "native/third_party/sqlite/sqlite3.c",
       "rule": "secret-assignment",
-      "reason": "Vendored SQLite source; the matches are identifiers in its C code, not credentials."
+      "reason": "Vendored SQLite identifier nToken holds a token length, not a credential.",
+      "contains": "nToken"
+    },
+    {
+      "path": "native/third_party/sqlite/sqlite3.c",
+      "rule": "secret-assignment",
+      "reason": "Vendored SQLite identifier zToken holds token text, not a credential.",
+      "contains": "zToken"
+    },
+    {
+      "path": "native/third_party/sqlite/sqlite3.c",
+      "rule": "secret-assignment",
+      "reason": "Vendored SQLite identifier for a prefix token flag, not a credential.",
+      "contains": "bPrefixInsttoken"
     },
     {
       "path": "native/third_party/sqlite/sqlite3.h",
       "rule": "home-path",
-      "reason": "Vendored SQLite documentation example path, not a real home directory."
+      "reason": "Vendored SQLite documentation example of a database file URI, not a real home directory.",
+      "contains": "/data.db"
     },
     {
       "path": "native/visual-grammar-tests.cpp",
       "rule": "secret-assignment",
-      "reason": "C++ loop variable named token that holds a vocabulary id, not a credential."
+      "reason": "C++ loop variable named token that holds a vocabulary id, not a credential.",
+      "contains": "token"
     },
     {
       "path": "tools/admission_checks.mjs",
       "rule": "secret-assignment",
-      "reason": "Test variable named token that holds a generated identifier, not a credential."
+      "reason": "Test variable named token that holds a generated identifier, not a credential.",
+      "contains": "const token"
     },
     {
       "path": "tools/app-backup.py",
@@ -241,7 +279,8 @@
     {
       "path": "tools/mcp_http_fixture.py",
       "rule": "secret-assignment",
-      "reason": "Test fixture constant with a fixed dummy value for the local MCP HTTP fixture."
+      "reason": "Test fixture constant with a fixed dummy value for the local MCP HTTP fixture, not a credential.",
+      "contains": "TOKEN ="
     },
     {
       "path": "tools/project_memory_ui_checks.mjs",
@@ -258,7 +297,8 @@
     {
       "path": "tools/remembered_access_checks.mjs",
       "rule": "secret-assignment",
-      "reason": "Test secret built from a fixed dummy string of repeated characters."
+      "reason": "Test secret built from a fixed dummy string of repeated characters.",
+      "contains": "const secret"
     },
     {
       "path": "tools/tool_card_checks.mjs",
@@ -274,12 +314,14 @@
     {
       "path": "web/licenses/pdfbox-NOTICE.txt",
       "rule": "lan-address",
-      "reason": "Vendored Apache PDFBox NOTICE text: a Unicode script data file version number."
+      "reason": "Vendored Apache PDFBox NOTICE text: a Unicode script data file version number.",
+      "contains": "Script Property (Scripts-"
     },
     {
       "path": "web/vendor/katex/katex.min.js",
       "rule": "secret-assignment",
-      "reason": "Vendored minified KaTeX library; matches identifiers in its code, not credentials."
+      "reason": "Vendored minified KaTeX parser field nextToken holds a parsed token, not a credential.",
+      "contains": "nextToken"
     },
     {
       "path": "web/work-files.js",
@@ -334,6 +376,26 @@
       "rule": "ai-trace",
       "reason": "Names the tracked project requirements file AGENTS.md as a source of the requirement, not an excluded file.",
       "contains": "AGENTS.md"
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/McpAuditChecks.kt",
+      "rule": "lan-address",
+      "reason": "Private-range LAN address under test: the MCP credential policy must refuse a token over plain http to a LAN host. No real host is contacted."
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/McpTransportChecks.kt",
+      "rule": "lan-address",
+      "reason": "Private-range addresses under test for the MCP transport policy (LAN http, link-local and unspecified refusals). Test inputs only; nothing is contacted."
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/ToolAdversarialWebCases.kt",
+      "rule": "lan-address",
+      "reason": "Private and reserved address literals under test for the SSRF policy of the web fetch tool. Test inputs only; nothing is contacted."
+    },
+    {
+      "path": "tools/status_poll_checks.mjs",
+      "rule": "lan-address",
+      "reason": "Private-range LAN URL under test for the status poll origin check. Test input only; no request is made to it."
     }
   ]
 }

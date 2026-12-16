@@ -3,6 +3,7 @@
 #include "prefix-restore.hpp"
 #include "prefix-reuse-mode.hpp"
 #include "prefix-snapshot.hpp"
+#include "prefix-snapshot-memory.hpp"
 #include <llama.h>
 #include <cstdint>
 #include <string>
@@ -17,6 +18,7 @@ struct PrefixCache {
     PrefixSnapshotStore memory{kPrefixMemoryBytes};
     std::string directory; // empty: no disk copies
     std::string model_tag; // hex tag of the model, part of every file name (set with the directory)
+    AvailableMemoryReader available_memory = read_available_memory; // the save guard (prefix-snapshot-memory.hpp)
     int64_t memory_hits = 0, disk_hits = 0, misses = 0, disk_saves = 0;
 };
 
@@ -34,10 +36,9 @@ bool snapshot_allowed(const Engine &engine, size_t boundary);
  *  first [boundary] tokens are decoded now and then saved. */
 struct PrefixPlan { size_t boundary = 0; bool capture = false; size_t reused = 0; PrefixSource source = PrefixSource::None; std::string disk_issue; };
 /** Restores the stable prefix from RAM or disk when a copy exists; otherwise asks for it to be captured. Owner-less
- *  requests (probes) and prefixes already in the context get no plan. Leaves the context empty on a miss. */
+ *  requests (probes) and prefixes already in the context get no plan. Leaves the context empty on a miss. A nonzero [until]
+ *  ends the prefix at that many tokens (a warm-up chunk, see prefix-progress.hpp); a restore then takes the longest saved copy
+ *  below it, so an interrupted warm-up resumes from the last one. */
 PrefixPlan plan_prefix(Engine &engine, llama_context *context, const std::string &owner,
                        const std::vector<std::string> &roles, const std::vector<std::string> &contents,
-                       const std::string &tools, bool thinking, const std::vector<llama_token> &tokens, size_t reused);
-/** Keeps the state of the first [boundary] tokens in RAM and, when a directory is configured, on disk. */
-void save_prefix(Engine &engine, llama_context *context, const std::string &owner,
-                 const std::vector<llama_token> &tokens, size_t boundary);
+                       const std::string &tools, bool thinking, const std::vector<llama_token> &tokens, size_t reused, size_t until);

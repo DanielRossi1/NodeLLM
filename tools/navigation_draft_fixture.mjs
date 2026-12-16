@@ -33,12 +33,13 @@ export async function fixture({text='',attachment=false,pending=false,answer=fal
     window:{confirm:question=>{dialogs.push(question);return answer;},dispatchEvent(){},addEventListener(){},removeEventListener(){}}});
   const noop=()=>{};
   const exports={
-    'api.js':{connected:()=>true,sessionClient:()=>client},
+    'api.js':{connected:()=>true,sessionClient:()=>client,onUserReset:()=>()=>{}},
     'attachment-upload.js':{upload:async(_client,file,update)=>{
       update({id:'owned-attachment',state:pending?'PREPARING':'READY',usable:true});
       if(pending)await new Promise(done=>{release=done;});
       return {id:'owned-attachment',name:file.name,state:'READY',usable:true};}},
-    'chat-history.js':{reset:()=>calls.push({method:'HISTORY_RESET'}),
+    'chat-kind-view.js':{paintKind:()=>{},isImageChatOpen:()=>false},
+    'chat-history.js':{reset:()=>calls.push({method:'HISTORY_RESET'}),claim:()=>true,chatKind:()=>null,
       load:async id=>{calls.push({method:'HISTORY_LOAD',id});if(loadPending)await new Promise(done=>{releaseLoad=done;});return [];}},
     'job-session.js':{JobSession:class{}},'conversation-session.js':{ConversationSession:class{},detachLiveRuns:()=>{calls.push({method:'DETACH'});}},
     'chat-follow.js':{follow:async()=>{}},'save-limit.js':{withSaveLimit:save=>save},'chat-recovery.js':{pending:()=>null},
@@ -53,8 +54,10 @@ export async function fixture({text='',attachment=false,pending=false,answer=fal
     'history-hold.js':{holdable:()=>()=>false},
     'tool-controls.js':{resetSkills:()=>{},restoreSkills:()=>{}},'confirm-dialog.js':{confirmAction:async({title,text})=>{dialogs.push(text||title);return answer;}},
     'image-generation.js':{imageModel:()=>null,set:()=>{},subscribe:()=>()=>{}},
+    'chat-empty-state.js':{paintEmptyState:noop},
     'message-export.js':{deliver:async()=>{}},
-    'image-chat.js':{bind:()=>()=>{}}};
+    'image-chat.js':{bind:()=>({cleanup:()=>{},resume:async()=>{}})},
+    'image-run.js':{INTERRUPTED_TEXT:'Image generation was interrupted.',replaceIn:(list,target,replacement)=>{const index=list.indexOf(target);if(index<0)return false;list[index]=replacement;return true;}}};
   const actual=new Set(['chat.js','chat-draft.js','chat-attachments.js','attachment-view.js','attachment-image.js','image-capability.js','work-ui.js','chat-versions.js','dialog-open.js','project-menu.js','menu-place.js']);
   const modules=new Map();
   async function get(name) {

@@ -39,8 +39,10 @@ fun main() {
     for (text in standardCases) check(TurnComplexity.of(text) == TurnWeight.STANDARD) { "$text is a request, not small talk" }
     check(TurnComplexity.of("ciao") == TurnWeight.SHORT && TurnComplexity.of("Ciao!") == TurnWeight.SHORT) { "greeting with punctuation" }
     check(TurnComplexity.of("Ciao a tutti") == TurnWeight.SHORT) { "four words short" }
+    // Whole words only (the former RequestLexicon contract): a lexicon word inside a longer word never makes a turn SHORT.
+    for (embedded in listOf("Ciaone", "sciaogni", "ciaociao1", "siamo", "nopeness", "bienvenue")) check(TurnComplexity.of(embedded) == TurnWeight.STANDARD) { "$embedded is not the lexicon word" }
+    check(ShortTurnLexicon.covers("ciao") && !ShortTurnLexicon.covers("sciao") && !ShortTurnLexicon.covers("ciaone")) { "covers matches whole tokens" }
     check(TurnComplexity.of("uno due tre quattro cinque") == TurnWeight.STANDARD) { "five words are standard" }
-    check(RequestLexicon.requests("Spiegami") && !RequestLexicon.requests("Ciaone")) { "lexicon matches whole words" }
     check(ReasoningBudget.tokens("low", 4096, TurnWeight.SHORT) == 192 && ReasoningBudget.tokens("medium", 4096, TurnWeight.SHORT) == 341) { "short ceilings" }
     check(ReasoningBudget.tokens("high", 4096, TurnWeight.SHORT) == 512) { "high short ceiling" }
     check(ReasoningBudget.tokens("low", 16384) == 512 && ReasoningBudget.tokens("medium", 16384, TurnWeight.STANDARD) == 1024) { "standard unchanged" }
@@ -55,7 +57,6 @@ fun main() {
     val question = ModelTool("user.ask", "d", "question", "p")
     check(TurnComplexity.weigh(listOf(ChatMessage("user", "Ciao")), GenerationParameters(tools = listOf(skills, question))) == TurnWeight.SHORT) { "always-offered tools keep a greeting SHORT" }
     check(TurnComplexity.weigh(listOf(ChatMessage("user", "Ciao")), GenerationParameters(tools = listOf(skills, question, ModelTool("web.search", "d", "query", "p")))) == TurnWeight.SHORT) { "a work tool keeps a greeting SHORT" }
-    check(!TurnComplexity.offersWork(emptyList()) && !TurnComplexity.offersWork(listOf(skills))) { "no work tools offered" }
     val saver = ModelTool("skills.create", "d", "name", "p")
     check(TurnComplexity.weigh(listOf(ChatMessage("user", "Ciao")), GenerationParameters(tools = listOf(skills, question, saver))) == TurnWeight.SHORT) { "the default skill saver is not work" }
     check(TurnComplexity.weigh(listOf(ChatMessage("user", "Ciao")), GenerationParameters(tools = listOf(skills, saver, ModelTool("code.execute", "d", "code", "p")))) == TurnWeight.SHORT) { "a work tool beside the saver keeps a greeting SHORT" }

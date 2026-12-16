@@ -2,11 +2,12 @@ import { openDialog } from './dialog-open.js';
 import * as transfer from './history-transfer.js';
 import * as api from './api.js';
 import * as integrity from './workspace-integrity.js';
+import { toggleSwitch } from './toggle-switch.js';
 export function markup(){return `<section aria-labelledby="history-transfer-title"><h3 id="history-transfer-title">Conversation backups</h3>
 <p>Export saved chats and versions, including linked Work projects and text files. Attachment files are excluded; their names and sizes are kept as notes.</p>
 <div id="history-transfer-integrity" hidden></div><div id="history-project-integrity" hidden></div>
 <label for="history-export-scope">Export</label><select id="history-export-scope"><option value="">All saved conversations</option></select>
-<div class="settings-row"><label for="history-export-versions">Include other versions</label><input type="checkbox" id="history-export-versions" checked disabled></div>
+<div class="settings-row" id="history-versions-slot"></div><p class="small muted" id="history-versions-note">All saved conversations include every version. This switch applies when one conversation is selected.</p>
 <div class="actions"><button type="button" class="secondary" id="history-export" disabled>Export JSON</button><button type="button" class="secondary" id="history-import" disabled>Import JSON</button><button type="button" class="secondary" id="history-transfer-cancel" hidden>Cancel transfer</button></div>
 <input type="file" id="history-import-file" accept=".json,application/json" hidden>
 <p class="small muted">Maximum 16 MiB and 4096 messages per backup. For larger archives, select a conversation version and turn off Include other versions. Imports create new copies and never run tools, send messages or change permissions. Backups contain private conversation data.</p>
@@ -17,9 +18,10 @@ export function bind(client){
  const root=document.querySelector('#history-transfer-title').parentElement,select=root.querySelector('#history-export-scope');
  const exportButton=root.querySelector('#history-export'),importButton=root.querySelector('#history-import'),cancel=root.querySelector('#history-transfer-cancel');
  const input=root.querySelector('#history-import-file'),dialog=root.querySelector('#history-import-review'),confirm=dialog.querySelector('[data-import-confirm]');
- const versions=root.querySelector('#history-export-versions');
+ const versionsRow=toggleSwitch({id:'history-export-versions',label:'Include other versions',checked:true,disabled:true});
+ const versions=versionsRow.querySelector('input'),versionsNote=root.querySelector('#history-versions-note');root.querySelector('#history-versions-slot').replaceWith(versionsRow);
  const status=message=>{if(mounted)root.querySelector('#history-transfer-status').textContent=message;};
- const paint=()=>{if(mounted){exportButton.disabled=!api.connected()||busy||!exportReady;importButton.disabled=!api.connected()||busy||!enabled;select.disabled=busy||!exportReady;versions.disabled=busy||!exportReady||!select.value;cancel.hidden=!busy;confirm.disabled=!enabled;}};select.onchange=paint;
+ const paint=()=>{if(mounted){exportButton.disabled=!api.connected()||busy||!exportReady;importButton.disabled=!api.connected()||busy||!enabled;select.disabled=busy||!exportReady;versions.disabled=busy||!exportReady||!select.value;versionsRow.classList.toggle('is-disabled',versions.disabled);versionsNote.hidden=Boolean(select.value);cancel.hidden=!busy;confirm.disabled=!enabled;}};select.onchange=paint;
  const load=async()=>{
   const captured=++loadSerial;exportReady=false;integrity.render(root.querySelector('#history-transfer-integrity'),null);integrity.render(root.querySelector('#history-project-integrity'),null);paint();
   try{

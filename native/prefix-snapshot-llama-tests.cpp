@@ -102,6 +102,19 @@ int main(int argc, char **argv) {
     std::printf("  RAM hit vs full decode: max abs diff %.3g\n", hit_difference);
     expect(hit_difference <= 1e-5, "RAM hit matches full decode");
 
+    // The longest saved prefix: the 20-token copy serves a 24-token prompt, and a copy longer than the boundary is never used.
+    auto longer = make_context(model.get());
+    expect(llama_decode(longer.get(), llama_batch_get_one(const_cast<llama_token *>(prompt.data()), 5)) == 0, "unrelated KV decodes");
+    const auto longest = restore_prefix_copies(ram, longer.get(), "", "", key, prompt, prompt.size(), 0);
+    expect(longest.source == PrefixSource::Memory && longest.reused == stable.size(), "the longest saved prefix serves a longer prompt");
+    expect(decode_from(longer.get(), stable.size()), "decode after the longest saved prefix");
+    const double longest_difference = max_difference(expected, logits_of(longer.get(), vocab));
+    std::printf("  longest saved prefix vs full decode: max abs diff %.3g\n", longest_difference);
+    expect(longest_difference <= 1e-5, "longest saved prefix matches full decode");
+    auto shorter = make_context(model.get());
+    const auto too_long = restore_prefix_copies(ram, shorter.get(), "", "", key, prompt, stable.size() - 1, 0);
+    expect(too_long.source == PrefixSource::None && too_long.reused == 0, "a copy longer than the boundary is not restored");
+
     PrefixSnapshotStore damaged_store(kPrefixMemoryBytes);
     auto truncated = stable_state; truncated.resize(truncated.size() / 2);
     expect(damaged_store.put(PrefixSnapshot{key, stable, truncated}), "damaged snapshot is stored");

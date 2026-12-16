@@ -1,7 +1,8 @@
 #pragma once
 // Thermal back-off for generation. Kotlin classifies the device state (PowerManager thermal status and
 // getThermalHeadroom, see docs/decode-speed.md) into one of four bands and publishes it here; the decode loop reads the
-// atomic between tokens and applies thermal_plan(). Pure policy, no llama, so the thresholds are host-tested.
+// atomic between tokens and applies thermal_plan(). Pure policy, no llama, so the plan is host-tested here; the band
+// thresholds live only in the Kotlin classifier (core ThermalBand) and are host-tested there.
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -22,14 +23,6 @@ inline ThermalPlan thermal_plan(ThermalBand band, int base_threads) {
         case ThermalBand::Critical: return {std::max(1, std::min(base_threads, kThermalCriticalThreads)), kThermalCriticalSleepMs, false};
         default: return {base_threads, 0, true};
     }
-}
-
-/** Band from the platform signals: status is PowerManager.THERMAL_STATUS_* (0..6), headroom the forecast ratio (NaN = unknown). */
-inline ThermalBand classify_thermal(int status, float headroom) {
-    if (status >= 4 || headroom >= 1.0f) return ThermalBand::Critical;
-    if (status == 3 || headroom >= 0.95f) return ThermalBand::Hot;
-    if (headroom >= 0.80f) return ThermalBand::Warm; // NaN compares false: an unknown headroom never raises the band
-    return ThermalBand::Normal;
 }
 
 /** Device-wide, written by the thermal listener thread and read by the decode loop. */

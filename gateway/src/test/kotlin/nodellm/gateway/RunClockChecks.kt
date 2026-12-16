@@ -2,7 +2,6 @@ package nodellm.gateway
 
 import java.time.ZoneId
 import java.time.ZonedDateTime
-import nodellm.android.NativePrompt
 import nodellm.core.*
 
 /**
@@ -26,7 +25,7 @@ fun main() {
     val step2 = NativePrompt("SYSTEM", stepOne.copy(nodeClock = start), turnMessages = toolStep).encode(toolStep).second
     check(step1.last().toList() == step2[1].toList()) { "the latest user turn carries the same tail on every step of a run" }
     check(step1.first().toList() == step2.first().toList()) { "the system prompt is identical across steps" }
-    check(String(step2[1], Charsets.UTF_8).endsWith("The node's local time is 10:14 (Europe/Rome). ${TurnTail.LANGUAGE}")) { "the time shown is the run's start, not the render time" }
+    check(String(step2[1], Charsets.UTF_8).endsWith("The node's local time is 10:14 (Europe/Rome, UTC+01:00; UTC 09:14). ${TurnTail.LANGUAGE}")) { "the time shown is the run's start, not the render time" }
 
     // The clock travels from the run into every prepared step, so a later step cannot pick up the render minute.
     check(ConversationParameters.prepare(run, 512).nodeClock == run.nodeClock) { "prepared steps carry the run clock" }

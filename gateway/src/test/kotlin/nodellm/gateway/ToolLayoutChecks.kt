@@ -36,7 +36,7 @@ fun main() {
     val work = CodeRunTool.schema(inWork = true)
     check("path" in work.arguments.map { it.first } && work.description.contains("path alone")) { "work schema" }
     // the code.run description keeps its contract in about 60% of the earlier text; earlier names are not offered.
-    check(work.description.length <= 700 && listOf("path alone", "7 s limit", "project", "pytest", "Stdlib subset", "';'")
+    check(work.description.length <= 700 && listOf("path alone", "stops after 7 seconds", "project", "pytest", "Stdlib subset", "';'")
         .all { work.description.contains(it) }) { "work description: ${work.description.length}" }
     check(CodeRunTool.definitions().map { it.id } == listOf(CodeRunTool.NAME) && CodeRunTool.schemaFor("code.execute") == null &&
         CodeRunTool.schemaFor("python.execute") == null) { "earlier names are not offered" }

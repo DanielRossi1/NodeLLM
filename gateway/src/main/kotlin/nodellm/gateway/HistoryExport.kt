@@ -23,7 +23,8 @@ internal class HistoryExport(private val workspace: UserWorkspace,private val pr
         for(header in chats) {
             val id=header.get("id").asString;val chat=workspace.chat(user,id) ?: error("Chat unavailable")
             val portable=JsonObject().apply {
-                listOf("id","title","updatedAt","forkIndex","branchMode","projectId").forEach { key -> chat.get(key)?.let { add(key,it) } }
+                listOf("id","title","updatedAt","forkIndex","branchMode","projectId","kind").forEach { key -> chat.get(key)?.let { add(key,it) } }
+                if(workspace.kindChosen(user,id)) addProperty(ChatKind.EXPLICIT,true)
                 add("familyId",chat.get("familyId")?:chat.get("id"))
                 chat.get("parentId")?.takeIf { parent -> chats.any { it.get("id")==parent } }?.let { add("parentId",it) }
                 add("branchCreatedAt",chat.get("branchCreatedAt")?:chat.get("updatedAt"))

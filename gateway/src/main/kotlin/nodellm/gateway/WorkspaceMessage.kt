@@ -7,7 +7,7 @@ import java.util.UUID
 
 /** Saved transcript row. Unknown keys are refused by name, so a new field must be added here and in the browser schema together. */
 internal object WorkspaceMessage {
-    val fields = setOf("type","text","complete","runId","jobId","jobState","admissionId","admissionKind","toolRunId","reasoningPrefilled","toolReasoningPrefilled","outputStarted","contextWindow","timings","finishReason","createdAt","attachments","attachmentNotes","toolDetails","reasoning","reasoningTruncated")
+    val fields = setOf("type","text","complete","runId","jobId","jobState","imageJob","admissionId","admissionKind","toolRunId","reasoningPrefilled","toolReasoningPrefilled","outputStarted","contextWindow","timings","finishReason","createdAt","attachments","attachmentNotes","toolDetails","reasoning","reasoningTruncated","imageNote")
     private val types = setOf("user","assistant","error","tool")
     private val jobStates = setOf("QUEUED","RUNNING","COMPLETED","FAILED","CANCELLED","INTERRUPTED")
     private val timingKeys = setOf("prefillMs","decodeMs","reasoningTokens","reusedTokens","majorFaults","prefillMajorFaults","decodeMajorFaults","prefixSource","promptTokens","completionTokens","turns")
@@ -34,6 +34,11 @@ internal object WorkspaceMessage {
         }
         if (message.has("attachments")) validateAttachments(message, type)
         if (message.has("createdAt")) FieldRules.number(message, "createdAt", 1, MAX_EPOCH)
+        // Marks a settled image run that left a stop or failure note instead of an image: the image evidence a chat kind reads.
+        if (message.has("imageNote")) {
+            FieldRules.check(type == "error", "imageNote", "only error messages carry the image note marker")
+            FieldRules.check(FieldRules.flag(message, "imageNote"), "imageNote", "must be true when present")
+        }
         if (message.has("toolReasoningPrefilled")) FieldRules.check(type in setOf("assistant", "error"), "toolReasoningPrefilled", "only assistant or error messages carry it")
         for (key in listOf("complete", "reasoningPrefilled", "toolReasoningPrefilled", "outputStarted")) if (message.has(key)) FieldRules.flag(message, key)
         for (key in listOf("runId", "toolRunId")) if (message.has(key)) uuid(message, key)
@@ -46,6 +51,12 @@ internal object WorkspaceMessage {
         if (message.has("jobState")) {
             FieldRules.check(message.has("jobId"), "jobState", "requires jobId")
             FieldRules.check(FieldRules.text(message, "jobState", 32) in jobStates, "jobState", "unknown job state")
+        }
+        // Marks a pending image answer whose job the chat follows on reopen: never a finished answer, never another row kind.
+        if (message.has("imageJob")) {
+            FieldRules.check(type == "assistant" && message.has("jobId") && !message.has("runId"), "imageJob", "only a pending job answer carries the image marker")
+            FieldRules.check(FieldRules.flag(message, "imageJob"), "imageJob", "must be true when present")
+            FieldRules.check(message.get("complete")?.asBoolean == false, "imageJob", "only a pending answer carries the image marker")
         }
         // Measured by the device for the answer (diagnostic); counts only, never text.
         if (message.has("timings")) {
@@ -62,7 +73,7 @@ internal object WorkspaceMessage {
     }
 
     private fun validateNotes(message: JsonObject, type: String) {
-        FieldRules.check(type == "user", "attachmentNotes", "only user messages carry attachment notes")
+        FieldRules.check(type in setOf("user", "assistant"), "attachmentNotes", "only user or assistant messages carry attachment notes")
         FieldRules.rows(message, "attachmentNotes", 16).forEach { note ->
             FieldRules.keys(note, setOf("name", "bytes"), prefix = "attachmentNotes")
             FieldRules.check(FieldRules.text(note, "name", 128, "attachmentNotes").isNotEmpty(), "attachmentNotes.name", "must not be empty")

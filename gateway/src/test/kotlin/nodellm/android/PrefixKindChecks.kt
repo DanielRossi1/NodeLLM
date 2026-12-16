@@ -5,10 +5,10 @@ import nodellm.core.*
 
 /** Signatures are kept per kind of tool set: a Work run must not replace the plain chat signature, and old files are bounded. */
 fun main() {
-    val chat = listOf(ModelTool("skills.read", "Read a skill.", "name", "Skill."), ModelTool("user.ask", "Ask.", "question", "Question."))
+    val chat = listOf(ModelTool("skills.read", "Read a skill.", "name", "Skill."), ModelTool("user.ask", "Ask.", "question", "Question."), ModelTool("math.calc", "Calculate.", "expression", "Expression."))
     val work = chat + ModelTool("code.run", "Run code.", "code", "Code.")
     check(PrefixSignature.kindOf(chat) == PrefixSignature.CHAT) { "plain chat kind" }
-    check(PrefixSignature.kindOf(emptyList()) == PrefixSignature.CHAT) { "no tools is a plain chat" }
+    check(PrefixSignature.kindOf(emptyList()) != PrefixSignature.CHAT) { "no tools is not the plain chat kind: its prefix names no tools" }
     check(PrefixSignature.kindOf(work).startsWith("tools-")) { "a work tool makes another kind" }
     check(PrefixSignature.kindOf(work) == PrefixSignature.kindOf(work.reversed())) { "tool order does not change the kind" }
     check(PrefixSignature.kindOf(work) != PrefixSignature.kindOf(work + ModelTool("web.search", "Search.", "query", "Query."))) { "another work set is another kind" }

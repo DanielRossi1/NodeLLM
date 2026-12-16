@@ -79,10 +79,12 @@ fun main() {
     val rowBefore = hashes(rowRoot)
     verify(request(rowRoutes, "GET", "/api/chats").status == 200)
     verify(request(rowRoutes, "POST", "/api/history/export").status == 503)
-    verify(request(rowRoutes, "POST", "/api/chats/search", """{"query":"absentneedle","archived":false}""").status == 503)
+    // A damaged chat is skipped by search, so one bad record never fails the whole search.
+    val search = request(rowRoutes, "POST", "/api/chats/search", """{"query":"absentneedle","archived":false}""")
+    verify(search.status == 200 && !search.body.contains(id))
     verify(hashes(rowRoot) == rowBefore)
     println(JsonObject().apply { addProperty("passed", true); addProperty("assertions", checks)
         addProperty("typedCorruptionOnly", true); addProperty("unexpectedFaultsVisible", true)
         addProperty("sharedIndexFailsClosed", true); addProperty("rowCorruptionDoesNotBecomeCompleteBackup", true)
-        addProperty("scope", "Metadata listing survives; body search on unreadable rows remains explicit failure, not partial success.") })
+        addProperty("scope", "Metadata listing survives; body search skips a chat whose rows are unreadable and never reports it as a match.") })
 }

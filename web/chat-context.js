@@ -1,5 +1,5 @@
 // Select whole recent turns for the bounded transport; the server then fits exact tokenizer tokens.
-import {splitReasoning} from './message-renderer.js';
+import {splitReasoning} from './message-reasoning-split.js';
 import {includeInContext,parsingState} from './chat-recovery.js';
 import {sendable} from './image-capability.js';
 export function previousRun(messages) {

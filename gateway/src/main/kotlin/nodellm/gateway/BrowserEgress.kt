@@ -1,6 +1,5 @@
 package nodellm.gateway
 
-import java.net.InetAddress
 private val IPV4_LITERAL = Regex("[0-9.]+")
 
 /**
@@ -14,11 +13,10 @@ object BrowserEgress {
 
     /** Throws [IllegalArgumentException] with an actionable message when [url] may not be requested. */
     fun check(url: String) {
-        val uri = PublicHttps.validate(url)
-        val host = uri.host.trim('[', ']').lowercase().trimEnd('.')
+        val host = PublicHttpsUrls.host(url).trim('[', ']').lowercase().trimEnd('.')
         require(host.contains('.') || host.contains(':')) { "Local network names are unavailable" }
         require(localSuffixes.none { host.endsWith(it) } && host != "localhost") { "Local network names are unavailable" }
         if (host.contains(':') || host.matches(IPV4_LITERAL))
-            require(runCatching { PublicHttps.publicAddress(InetAddress.getByName(host)) }.getOrDefault(false)) { "Private or reserved network destinations are unavailable" }
+            require(PublicAddress.isPublicLiteral(host)) { "Private or reserved network destinations are unavailable" }
     }
 }

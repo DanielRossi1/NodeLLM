@@ -91,7 +91,7 @@ class GpuDevice(private val node: NodeRuntime) {
             catch (error: Exception) { GpuSelfTestVerdict.failed(id, error.message ?: "native error", now()) }
             finally { running = false }
         }; store.finish(result) } finally { if (wasLoaded) runCatching { node.modelStorage.restore() } } // the model comes back whatever the outcome
-        return if (result.passed) "GPU check passed: decode %.1f tokens/s on the GPU, %.1f on the CPU.".format(result.gpuDecodeTps, result.cpuDecodeTps)
+        return if (result.passed) "GPU check passed: decode %.1f tokens/s on the GPU, %.1f on the CPU.".format(java.util.Locale.ROOT, result.gpuDecodeTps, result.cpuDecodeTps)
         else "GPU check failed: ${result.reason}. The CPU stays in use."
     }
 

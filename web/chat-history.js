@@ -8,8 +8,17 @@ import {liveProjectId} from './chat-project-binding.js';
 let current={},queue=Promise.resolve(),epoch=0,branches=[];
 export const contextEdited=()=>!!current.contextEdited;
 export const versions=()=>({id:current.id,branches,integrity:current.integrity});
-export function reset(){epoch++;current={projectId:projectId(),id:null,title:'',client:null,paged:false,version:0,saved:[],contextEdited:false,contextCommitted:false};queue=Promise.resolve();branches=[];}
+export const chatKind=()=>current.kind;
+/** A chat's kind is fixed when it is first saved. An empty chat that is not saved yet may take the kind of its first exchange. */
+export function claim(kind,empty){
+  // A non-empty chat without a stored kind (an older record) is a text chat: an image exchange cannot adopt it.
+  if(!current.kind&&!empty)current.kind='text';
+  if(!current.kind||(empty&&!current.id))current.kind=kind;
+  return current.kind===kind;
+}
+export function reset(){epoch++;current={projectId:projectId(),id:null,title:'',client:null,paged:false,version:0,saved:[],contextEdited:false,contextCommitted:false,kind:null};queue=Promise.resolve();branches=[];}
 reset();
+api.onUserReset(reset); // sign-out or another key: the open chat and its branches are forgotten
 const newChatTitle = text => text.slice(0,100).replace(/[\uD800-\uDBFF]$/,'');
 export async function save(messages) {
   if(!messages.length || !api.connected()) return;
@@ -21,7 +30,7 @@ export async function save(messages) {
     if(!active()) return;
     const profile=await state.client('/api/profile');if(!active() || !profile.historyEnabled) return;
     state.projectId=await liveProjectId(state.client,state.projectId);if(!active()) return; // A deleted project is not sent: the chat returns to Chat.
-    const body={title:state.title,messages:snapshot,...(state.projectId?{projectId:state.projectId}:{})};
+    const body={title:state.title,messages:snapshot,...(state.projectId?{projectId:state.projectId}:{}),...(state.kind?{kind:state.kind}:{})};
     if(state.contextEdited || state.paged || snapshot.length>96 || new TextEncoder().encode(JSON.stringify(body)).length>48000) await archive.save(state,snapshot,active);
     else {
       const id=state.id,result=await state.client(id?`/api/chats/${id}`:'/api/chats',{method:id?'PUT':'POST',body:JSON.stringify(body)});
@@ -33,17 +42,21 @@ export async function save(messages) {
   };
   const pending=queue.catch(()=>{}).then(work);queue=pending;return pending;
 }
-export async function load(id) {
+/** A request refused because the user changed belongs to the previous user: the operation ends with no result and no error. */
+const endedQuietly = async work => { try { return await work(); } catch (error) { if (error?.code === 'SESSION_ENDED') return null; throw error; } };
+export const load = id => endedQuietly(() => loadChat(id));
+async function loadChat(id) {
   reset();const state=current,generation=epoch;state.client=api.sessionClient();
   const chat=await state.client(`/api/chats/${id}`);if(generation!==epoch) return null;
   const rows=chat.paged?await archive.load(state.client,chat,()=>generation===epoch):chat.messages;
   if(generation!==epoch || !rows) return null;
-  Object.assign(state,{projectId:chat.projectId||null,id:chat.id,title:chat.title,paged:!!chat.paged,version:chat.version||0,contextEdited:!!chat.contextEdited,contextCommitted:!!chat.contextEdited,saved:rows.map(message=>({...message}))});
+  Object.assign(state,{projectId:chat.projectId||null,id:chat.id,kind:chat.kind||null,title:chat.title,paged:!!chat.paged,version:chat.version||0,contextEdited:!!chat.contextEdited,contextCommitted:!!chat.contextEdited,saved:rows.map(message=>({...message}))});
   try{const family=await state.client(`/api/chats/${id}/branches`);if(generation!==epoch)return null;branches=family.branches;}
   catch(error){if(generation!==epoch)return null;if(error.status!==503||error.code!=='WORKSPACE_DAMAGED')throw error;state.integrity=suspended();}
   return rows.map(normalize);
 }
-export async function fork(messages,index,mode,text) {
+export const fork = (messages,index,mode,text) => endedQuietly(() => forkChat(messages,index,mode,text));
+async function forkChat(messages,index,mode,text) {
   await save(messages);const state=current,generation=epoch;
   if(!state.id)throw new Error('Enable history in Profile to keep versions.');
   await archive.save(state,messages,()=>generation===epoch);
@@ -53,7 +66,8 @@ export async function fork(messages,index,mode,text) {
   return load(result.id);
 }
 
-export async function remove(messages,index) {
+export const remove = (messages,index) => endedQuietly(() => removeExchange(messages,index));
+async function removeExchange(messages,index) {
   const generation=epoch;await queue;if(generation!==epoch)return null;
   const state=current,active=()=>generation===epoch;state.client ||= api.sessionClient();
   const profile=await state.client('/api/profile');if(!active())return null;

@@ -1,6 +1,7 @@
 import { openDialog } from './dialog-open.js';
 import { confirmAction } from './confirm-dialog.js';
 import * as api from './api.js';
+import { pollTimer } from './poll-backoff.js';
 import * as native from './native.js';
 import { card, matches, sorted } from './admin-keys.js';
 import { keyFilters } from './admin-pages.js';
@@ -17,7 +18,7 @@ const done = { suspend: 'Key suspended.', resume: 'Key reactivated.', revoke: 'K
 
 export function bind(view) {
   if (!native.available() || view !== 'clients') return () => {};
-  let active = true, timer, editing = null, filter = 'ALL', items = [], attachTo = null;
+  let active = true, editing = null, filter = 'ALL', items = [], attachTo = null;
   const open = new Set();
   const client = api.sessionClient();
   const field = id => document.getElementById(id);
@@ -100,18 +101,18 @@ export function bind(view) {
     if (!shown.length) list.append(Object.assign(document.createElement('p'), { className: 'muted', textContent: items.length ? 'No keys in this list.' : 'No keys yet. Create one to connect a client.' }));
     for (const item of shown) list.append(card(item, actions, open));
   }
+  const poll = pollTimer(() => refresh());
   async function refresh() {
-    clearTimeout(timer);
+    poll.clear();
     if (!active) return;
-    if (document.hidden) { timer = setTimeout(refresh, 2000); return; }
     try {
       const result = await client('/api/admin/clients'); if (!active) return;
       items = result.clients; paint();
       const live = items.filter(item => item.status === 'ACTIVE').length;
       status(items.length ? `${live} active out of ${items.length} registered keys` : 'No registered keys.');
     } catch (error) { status(error.message); }
-    if (active) timer = setTimeout(refresh, 10000);
+    if (active) poll.arm(10000);
   }
   refresh();
-  return () => { active = false; clearTimeout(timer); connect.clear(); };
+  return () => { active = false; poll.dispose(); connect.clear(); };
 }

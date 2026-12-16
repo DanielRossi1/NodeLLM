@@ -12,6 +12,8 @@ const drop=file=>{if(file.id)forget(file.id);return file.id?file.client(`/api/at
 export const pending=()=>files.length>0;
 export function ready(){return !busy() && files.every(file=>file.state==='READY' && file.usable);}
 export function take(){if(!ready())throw Error('Wait for attachments to finish preparing or remove unusable ones.');const result=files.map(({id,name,bytes,kind})=>({id,name,bytes,...(kind?{kind}:{})}));files=[];changed();return result;}
+/** Local only: the previous user's drafts are dropped without a request under the old key (the node expires them). */
+api.onUserReset(()=>{generation++;files=[];changed();});
 export async function reset(){generation++;const previous=files;files=[];changed();await Promise.all(previous.map(file=>drop(file).catch(()=>{})));}
 export function markup(){return `<button type="button" id="attach-file" class="attach-action">Attach document</button><input id="attachment-file" type="file" multiple accept=".txt,.md,.csv,.json,.pdf,.docx,.odt" hidden>
 <button type="button" id="attach-image" class="attach-action" hidden>Attach image</button><input id="attachment-image" type="file" multiple accept="image/png,image/jpeg,image/webp" hidden>

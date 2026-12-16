@@ -26,7 +26,7 @@ export function create(id, client) {
   title.append(value); ends.append(low, high); panel.hidden = true; problem.hidden = true;
   const head = node('div', null, 'model-context-head'); head.append(title, info);
   panel.append(head, input, ends, weights, memory, vision, problem, note); root.append(line, panel); root.dataset.contextChoice = id;
-  const state = { data: null, touched: false, fetchedAt: 0, context: null };
+  const state = { data: null, touched: false, fetchedAt: 0, context: null, failed: false };
   const row = () => state.data?.rows[Number(input.value)] ?? null;
   function show() {
     const data = state.data, current = row();
@@ -44,12 +44,19 @@ export function create(id, client) {
     problem.hidden = !(current.placement === 'IMPOSSIBLE' && current.reason); problem.textContent = current.reason ?? '';
     api.onChange?.();
   }
+  /** One English line, in the control and the panel; the control stays tappable, and a repeated failure keeps the same message. */
+  function fail(reason) {
+    state.failed = true; line.disabled = false; line.textContent = 'Context unavailable · tap to retry';
+    const message = `Could not load the context choices (${reason}). Tap Context to retry.`;
+    if (problem.textContent !== message) problem.textContent = message;
+    problem.hidden = false;
+  }
   async function refresh(force = false) {
     if (!force && Date.now() - state.fetchedAt < REFRESH_MS) return;
     state.fetchedAt = Date.now();
-    let data; try { data = await client(`/api/admin/models/${id}/context-choice`); } catch { return; }
-    if (!data?.rows?.length) return;
-    state.data = data; input.max = data.rows.length - 1; input.disabled = false; line.disabled = false;
+    let data; try { data = await client(`/api/admin/models/${id}/context-choice`); } catch (error) { return fail(error?.message || 'unknown error'); }
+    if (!data?.rows?.length) return fail('the answer had no context choices');
+    state.failed = false; state.data = data; input.max = data.rows.length - 1; input.disabled = false; line.disabled = false;
     // The context in use is the natural start for a loaded model; otherwise the planner's default.
     const wanted = state.touched && state.context != null ? state.context : data.loaded && data.loadedContext && !data.savedManual ? data.loadedContext : data.default;
     input.value = Math.max(0, data.rows.findLastIndex(item => item.context <= wanted));
@@ -60,7 +67,7 @@ export function create(id, client) {
     show();
   }
   const toggle = (button, target) => { target.hidden = !target.hidden; button.setAttribute('aria-expanded', String(!target.hidden)); };
-  line.addEventListener('click', () => toggle(line, panel));
+  line.addEventListener('click', () => state.failed ? refresh(true) : toggle(line, panel));
   info.addEventListener('click', () => toggle(info, note));
   input.addEventListener('input', () => { state.touched = true; show(); });
   const api = {

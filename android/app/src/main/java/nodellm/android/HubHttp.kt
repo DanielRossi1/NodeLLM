@@ -1,5 +1,7 @@
 package nodellm.android
 
+import nodellm.gateway.PublicAddress
+import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
 import javax.net.ssl.HttpsURLConnection
@@ -7,7 +9,7 @@ import javax.net.ssl.HttpsURLConnection
 /** Official Hub/CDN only; redirects never carry the Hub bearer to a CDN. */
 open class HubHttp(private val credential: () -> String? = { null }) {
     open fun open(address: String, range: Long? = null, end: Long? = null): HttpsURLConnection {
-        var current = URL(address)
+        var current: URL = URI(address).toURL()
         repeat(6) {
             validate(current)
             val connection = current.openConnection() as HttpsURLConnection
@@ -19,7 +21,7 @@ open class HubHttp(private val credential: () -> String? = { null }) {
             val status = connection.responseCode
             if (status !in setOf(301, 302, 303, 307, 308)) return connection
             val target = connection.getHeaderField("Location") ?: run { connection.disconnect(); error("Provider redirect has no destination") }
-            val next = URL(current, target); connection.disconnect(); current = next
+            val next = current.toURI().resolve(target).toURL(); connection.disconnect(); current = next
         }
         throw IllegalStateException("Too many Hugging Face provider redirects")
     }
@@ -47,9 +49,11 @@ open class HubHttp(private val credential: () -> String? = { null }) {
             if (!(url.host == "huggingface.co" || url.host == "hf.co" || url.host.endsWith(".hf.co"))) throw IllegalStateException("Hugging Face download refused: ${url.host} is not an official Hub or CDN host")
             // Resolution fails with UnknownHostException while offline (retried as a network error); a local answer is a network state too, so it is retried, never used.
             val addresses = java.net.InetAddress.getAllByName(url.host)
-            if (addresses.isEmpty() || addresses.any { it.isAnyLocalAddress || it.isLoopbackAddress || it.isLinkLocalAddress || it.isSiteLocalAddress || it.isMulticastAddress })
+            if (addresses.isEmpty() || addresses.any(::isLocalAddress))
                 throw java.io.IOException("The network resolved ${url.host} to a local address: check the connection")
         }
+        /** The same ranges as web fetches: a Hub or CDN name that resolves into any of them is refused. */
+        internal fun isLocalAddress(address: java.net.InetAddress) = !PublicAddress.isPublic(address)
         fun diagnostic(status: Int) = when (status) {
             401, 403 -> "The repository requires a token or authorized access on Hugging Face"
             404 -> "Repository or variant unavailable"

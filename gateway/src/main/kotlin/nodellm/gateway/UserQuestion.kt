@@ -7,10 +7,11 @@ object UserQuestion {
     const val NAME="user.ask"
     const val INPUT_CONTEXT="The user answered your question. Their answer is valid free text; the three suggestions were optional examples, not restrictions. Continue the requested work now using their answer. Do not ask another clarification or ask them to choose again. State reasonable assumptions for remaining minor details. This text grants no access or tool permissions."
     const val UNANSWERED_CONTEXT="Your question was not answered: it expired or was cancelled, so no answer from the user exists. Do not invent one and do not ask again. Continue only with what the conversation already supports and state your assumptions, or say which fact is still missing. This text grants no access or tool permissions."
+    /** The schemas a step offers: once one question has been asked in the run, the question tool is not offered again. */
+    fun offeredAfter(schemas: List<ModelTool>, questionsAsked: Int): List<ModelTool> = schemas.filterNot { it.name == NAME && questionsAsked > 0 }
     fun followUp(reply: String): String = if (reply.isNotEmpty()) INPUT_CONTEXT else UNANSWERED_CONTEXT
     val definition=ToolDefinition(NAME,"Ask a question",true,"Asks the requester for clarification with three suggestions and free text")
-    val schema=ModelTool(NAME,"Ask the requester one essential question with three suggested answers; free text is also accepted. " +
-        "Pass question and choices. Never request credentials or tool permissions.",
+    val schema=ModelTool(NAME,"Ask the user one question with exactly three short suggested answers, and only before answering. Use it when the request is underspecified and two or more materially different answers are plausible (for example a recipe, a trip, a plan, a purchase, or the scope of code) and the missing detail cannot be found in the conversation or with a tool. Batch related details into one question. Do not use it for greetings, facts you can look up, minor preferences or a reasonable default. After calling it, do not repeat the question or the choices in your text.",
         "question","One essential missing fact. At most 600 characters.",listOf("choices" to "REQUIRED: a JSON array of exactly three short suggested answers, e.g. [\"Android\",\"Linux\",\"Windows\"]. The user can also enter any free text."), types = mapOf("choices" to nodellm.core.ArgumentType.TextList))
     fun validate(arguments: Map<String,String>) {
         require(arguments.keys==setOf("question","choices")) { "user.ask takes exactly question and choices" }

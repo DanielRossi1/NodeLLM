@@ -1,6 +1,7 @@
 package nodellm.android
 
 import nodellm.core.*
+import nodellm.gateway.NativePrompt
 
 /**
  * Regression (24 November, phone): "Ciao" called skills.read and then answered off-topic. A SHORT turn with tools on offer

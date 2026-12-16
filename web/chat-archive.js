@@ -12,7 +12,7 @@ function cut(text,start) {
 export async function save(state,messages,active) {
   if(!state.paged) {
     if(!active()) return;
-    const header=state.id ? await send(state,`/api/chats/${state.id}/migrate`,{}) : await send(state,'/api/chats/archive',{title:state.title,...(state.projectId?{projectId:state.projectId}:{}),...(state.contextEdited?{contextEdited:true}:{})});
+    const header=state.id ? await send(state,`/api/chats/${state.id}/migrate`,{}) : await send(state,'/api/chats/archive',{title:state.title,...(state.projectId?{projectId:state.projectId}:{}),...(state.contextEdited?{contextEdited:true}:{}),...(state.kind?{kind:state.kind}:{})});
     state.id=header.id;state.version=header.version;state.paged=true;state.contextCommitted=!!header.contextEdited;
   }
   if(state.contextEdited && !state.contextCommitted){

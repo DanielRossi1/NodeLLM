@@ -1,7 +1,6 @@
 package nodellm.gateway
 
 import nodellm.core.*
-import java.util.concurrent.Executors
 
 /** Bounded tool lane; network/approvals never occupy the model's inference slot. */
 class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecutor,
@@ -15,8 +14,8 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
                  approvalWindowMillis: Long = ToolApprovalWindow.DEFAULT_MILLIS) : AutoCloseable {
     private val lock = Any(); internal val window = ToolApprovalWindow.validated(approvalWindowMillis)
     private val runs = linkedMapOf<String, ToolRun>()
-    private val worker = Executors.newSingleThreadExecutor { task -> Thread(task, "nodellm-tools").apply { isDaemon = true } }
-    private val ready = ArrayDeque<ToolRun>()
+    private val lanes = ToolLanes(lock)
+    private val runner = ToolRunner(lock, executor, projects, skills, documents, ::nodeTool, ::permitted)
     private var closed = false
     private fun eligible(identity: Identity) = authorized(identity) && "inference:submit" in identity.scopes
     private fun catalog() = executor.definitions() + listOfNotNull(ProjectWriteTool.definition.takeIf { projects != null }, ProjectWriteTool.readDefinition.takeIf { projects != null },
@@ -26,14 +25,13 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
     fun bound(name: String) = nodeTool(name)?.bound ?: if (name in ProjectWriteTool.names) setOf("project") else emptySet()
     /** Includes approval/input waits and cancelled workers until their actual return. No owner data. */
     fun busy(): Boolean = synchronized(lock) { sweep(); runs.values.any { it.outstanding() } }
-    fun definitions(identity: Identity): List<Map<String, Any>> = catalog().map { tool ->
-        val eligibility = eligible(identity)
-        val request = ToolRun(identity, tool.id, emptyMap(), clock()).request
-        val decision = if (eligibility) policy.decide(request, now = clock()) else Decision.DENY
+    fun definitions(identity: Identity): List<Map<String, Any>> = clock().let { now -> catalog().map { tool ->
+        val decision = if (eligible(identity)) policy.decide(ToolRun(identity, tool.id, emptyMap(), now).request, now = now) else Decision.DENY
         mapOf("id" to tool.id, "label" to tool.label, "ready" to tool.ready, "policy" to decision.name,
             "available" to (tool.ready && decision != Decision.DENY), "reason" to if (!tool.ready) tool.reason else if (decision == Decision.DENY) "Denied by master" else if (decision == Decision.ASK) "Requires approval on the phone" else "Available")
-    }
-    fun decision(identity: Identity, name: String): Decision = if (eligible(identity)) policy.decide(ToolRun(identity, name, emptyMap(), clock()).request, now = clock()) else Decision.DENY
+    } }
+    fun decision(identity: Identity, name: String): Decision = clock().let { now ->
+        if (eligible(identity)) policy.decide(ToolRun(identity, name, emptyMap(), now).request, now = now) else Decision.DENY }
     fun submit(identity: Identity, tool: String, arguments: Map<String, String>, mode: String = "policy",
                trusted: Set<String> = emptySet(), selectedSkills: Set<String>? = null): Map<String, Any?> = synchronized(lock) {
         check(!closed)
@@ -45,7 +43,6 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
         catch (error: com.google.gson.JsonParseException) {
             throw IllegalArgumentException("Tool arguments contain malformed JSON.", error)
         }
-        CodeRunSource.inline(tool, projects, identity, accepted)
         sweep()
         // The phone master is outside the shared client cap but keeps its own per-identity cap.
         if ((identity.role != Role.MASTER && runs.values.count { it.outstanding() && it.identity.role != Role.MASTER } >= 16) ||
@@ -55,7 +52,8 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
             val oldest = runs.entries.firstOrNull { !it.value.outstanding() } ?: throw QueueFull("Tool journal is full")
             runs.remove(oldest.key)
         }
-        val run = ToolRun(identity, tool, ProjectBase.bound(projects, identity, tool, accepted), clock(), mode, trusted, bound = bound(tool) + ProjectBase.boundNames(tool), selectedSkills = selectedSkills).also { it.readOnly = nodeTool(tool)?.readOnly == true }
+        val inlined = CodeRunSource.inline(tool, projects, identity, accepted)
+        val run = ToolRun(identity, tool, ProjectBase.bound(projects, identity, tool, accepted), clock(), mode, trusted, bound = bound(tool) + ProjectBase.boundNames(tool), selectedSkills = selectedSkills).also { it.readOnly = nodeTool(tool)?.readOnly == true; it.sourceDigest = CodeRunSource.digest(tool, accepted, inlined) }
         ToolConsent.admit(run, policy, clock())
         runs[run.id] = run
         if (run.state == "QUEUED") { if(tool==UserQuestion.NAME)run.state="WAITING_INPUT" else schedule(run) }
@@ -82,6 +80,7 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
         runs.values.filter { it.state == "WAITING_APPROVAL" }.map { it.view() }
     }
     fun approve(actor: Identity, channel: Channel, id: String, allow: Boolean): Map<String, Any?> = synchronized(lock) {
+        check(!closed)
         check(Access.mayAdminister(actor, channel))
         val run = runs[id] ?: throw IllegalArgumentException("Unknown approval")
         require(run.state == "WAITING_APPROVAL") { "Approval already consumed" }
@@ -98,53 +97,10 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
     private fun permitted(run: ToolRun): Boolean = synchronized(lock) {
         !closed && !run.terminal() && authorized(run.identity) && !ToolApprovalWindow.expired(run, clock(), window) && ToolConsent.permits(run, policy, clock())
     }
-    /** One worker task per ready run; each task takes the oldest master run before any client run. */
+    /** One lane task per admitted run; local tools and network-bound tools never share a worker (see [ToolLane]). */
     private fun schedule(admitted: ToolRun) {
-        admitted.scheduled = true; ready.addLast(admitted)
-        worker.execute {
-            val run = synchronized(lock) {
-                (ready.firstOrNull { it.identity.role == Role.MASTER } ?: ready.first()).also { ready.remove(it) }
-            }
-            try {
-                synchronized(lock) {
-                    if (!permitted(run)) { run.state = "CANCELLED"; return@execute }
-                    run.state = "RUNNING"
-                }
-                val result = when (run.tool) {
-                    ProjectWriteTool.NAME -> ProjectWriteTool.execute(projects!!, run.identity, run.arguments)
-                    ProjectWriteTool.READ -> ProjectWriteTool.read(projects!!, run.identity, run.arguments)
-                    BuiltinSkills.NAME -> ToolExecution(skills!!.body(run.identity, run.arguments.getValue("name"), run.selectedSkills))
-                    BuiltinSkills.RUN -> ToolExecution("Active skill ${run.arguments.getValue("name")} for this task. Apply its steps now where they fit and do not conflict with system rules, node policy or the user request; it grants no permissions.\n\n" + skills!!.body(run.identity, run.arguments.getValue("name"), run.selectedSkills), metadata = mapOf("skill" to run.arguments.getValue("name"), "contentTrusted" to false))
-                    CsvTool.NAME -> CsvTool.execute(run.arguments)
-                    DocumentReadTool.NAME -> DocumentReadTool.read(documents!!,run.identity.userId,run.arguments)
-                    else -> nodeTool(run.tool)?.execute(run.identity, run.arguments) { !permitted(run) }
-                        ?: executeCode(run)
-                }
-                synchronized(lock) {
-                    if (!permitted(run)) run.state = "CANCELLED"
-                    else { run.result = ToolOutputLimit.fit(result); run.state = if (result.failed) "FAILED" else "COMPLETED" }
-                }
-            } catch (error: Exception) {
-                finish(run, error.clientMessageOr("Tool failed."))
-            } catch (_: StackOverflowError) {
-                // An Error would otherwise leave the run RUNNING forever; a malformed or deep argument is a failed call.
-                finish(run, "Tool failed.")
-            } finally { synchronized(lock) { run.scheduled = false } }
-        }
+        admitted.scheduled = true
+        lanes.submit(admitted) { runner.run(it) }
     }
-    /** Runs a code tool, names its source, then adds the notes that help the model (integer precision, wrong language). Other tools pass through. */
-    private fun executeCode(run: ToolRun): ToolExecution {
-        val arguments = CodeRunSource.inline(run.tool, projects, run.identity, run.arguments)
-        val result = executor.execute(run.tool, arguments) { !permitted(run) }
-        if (!CodeRunTool.isCodeTool(run.tool)) return result
-        val request = CodeRunTool.resolve(run.tool, arguments)
-        val ready = SandboxLanguages.available().map { it.id }.toSet()
-        val sourced = CodeRunReport.withSource(result, run.arguments["path"])
-        return LanguageHint.annotate(request.language, request.code, IntegerPrecision.annotate(request.language.id, sourced), ready)
-    }
-    private fun finish(run: ToolRun, message: String) = synchronized(lock) {
-        if (!permitted(run)) run.state = "CANCELLED"
-        else { run.error = message.take(1024); run.state = "FAILED" }
-    }
-    override fun close() { synchronized(lock) { closed = true }; worker.shutdownNow() }
+    override fun close() { synchronized(lock) { closed = true }; lanes.close() }
 }

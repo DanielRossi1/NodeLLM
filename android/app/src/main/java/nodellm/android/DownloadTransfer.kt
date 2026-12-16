@@ -4,6 +4,7 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import javax.net.ssl.HttpsURLConnection
+import nodellm.core.DownloadNetworkPause
 
 /**
  * Fetches the missing bytes of a variant. Each attempt resolves the Hub URL again and resumes from the partial file's size.

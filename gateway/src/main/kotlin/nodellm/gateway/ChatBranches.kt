@@ -35,13 +35,13 @@ internal class ChatBranches(private val workspace: UserWorkspace, private val ar
             }
             else -> throw IllegalArgumentException("Invalid action")
         }
-        val prefix=rows.take(end+1).map { it.deepCopy().apply { remove("runId");remove("jobId");remove("jobState");remove("admissionId");remove("admissionKind") } }
+        val prefix=rows.take(end+1).map { it.deepCopy().apply { remove("runId");remove("jobId");remove("jobState");remove("imageJob");remove("admissionId");remove("admissionKind") } }
         if(mode=="edit") prefix.last().apply { addProperty("text",text);addProperty("createdAt",System.currentTimeMillis());remove("complete") }
         val metadata=JsonObject().apply {
             addProperty("familyId",original.get("familyId")?.asString ?: id);addProperty("parentId",id)
             original.get("projectId")?.let { add("projectId",it) }
             addProperty("forkIndex",index);addProperty("branchMode",mode)
-        }
+        }.also { ChatKind.stampSaved(it,original,null,prefix.asSequence()) }
         return archive.create(user,original.get("title").asString,UUID.randomUUID().toString(),prefix,metadata)
     }
 }

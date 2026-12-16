@@ -126,6 +126,11 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
         picker()
     }
 
+    override fun requestServicePermission(service: nodellm.gateway.BuiltinService) {
+        val prompt = node.servicePermissionPrompt ?: throw NodeBusy("Open NodeLLM on the phone to allow ${service.label}.")
+        prompt(service)
+    }
+
     override fun reloadModel() {
         node.operations.requireIdle()
         models.reload()

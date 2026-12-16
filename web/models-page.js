@@ -1,4 +1,5 @@
 import * as api from './api.js';
+import { pollTimer } from './poll-backoff.js';
 import * as native from './native.js';
 import * as presets from './model-preset.js';
 import * as variantsUI from './model-variants.js';
@@ -15,11 +16,12 @@ const inputs = {text:'Text',images:'Images',audio:'Audio',video:'Video'};
 const toolSources = {VERIFIED_TEMPLATE:'verified template hash',TEMPLATE_HEURISTIC:'heuristic from template markers',NODE_GENERIC:'node generic format'};
 const toolSourceLabel = source => toolSources[source] || 'source not reported';
 export function bind() {
-  let active = true, timer, library, searchVersion = 0, libraryStamp = '', capabilityStamp = '', working = false, kindFilter = 'all';
+  let active = true, library, searchVersion = 0, refreshRevision = 0, libraryStamp = '', capabilityStamp = '', working = false, kindFilter = 'all';
   const client = api.sessionClient(), master = native.available();
   const field = id => document.querySelector(`#${id}`);
   const status = message => { if (active) field('model-search-status').textContent = message; };
-  const download = downloadView(field('model-download'), (...args) => send(...args), () => active);
+  // Download actions rethrow so the card shows a failed Pause, Resume or Cancel next to the progress it describes.
+  const download = downloadView(field('model-download'), path => send(path, {}, 'POST', {rethrow: true}), () => active, () => library?.models ?? []);
   async function send(path,body = {},method = 'POST',{rethrow = false} = {}) {
     try { if(active)field('model-action-status').textContent='';const result = await client(path,{method,body:method === 'DELETE' ? undefined : JSON.stringify(body)}); if (active && path.startsWith('/api/admin/models/download') && result?.state) download(result); if (active) await refresh(); return result; }
     catch (error) { if (rethrow) throw error; if(active)field('model-action-status').textContent=error.message; return null; }
@@ -86,7 +88,7 @@ export function bind() {
     if (remembered.repositories) { repositories(remembered.repositories); status(remembered.repositories.length ? '' : 'No GGUF repositories found.'); }
     if (remembered.variants) variants(remembered.repo, remembered.variants);
     field('model-search').onsubmit = async event => {
-      event.preventDefault(); const captured = ++searchVersion, query = field('model-query').value.trim(); status('Searching…'); field('model-variants').replaceChildren();
+      event.preventDefault(); download.dismissCompleted(); const captured = ++searchVersion, query = field('model-query').value.trim(); status('Searching…'); field('model-variants').replaceChildren();
       try {
         const result = await client('/api/admin/models/search',{method:'POST',body:JSON.stringify({query})}); if (!active || captured !== searchVersion) return;
         rememberSearch(query, result.repositories); repositories(result.repositories);
@@ -94,19 +96,22 @@ export function bind() {
       } catch (error) { if (captured === searchVersion) status(error.message); }
     };
   }
+  const poll = pollTimer(() => refresh());
   async function refresh() {
-    clearTimeout(timer); if (!active || !api.connected()) { field('catalog-state').textContent = 'Sign in to view the model.'; return; }
+    poll.clear(); if (!active || !api.connected()) { field('catalog-state').textContent = 'Sign in to view the model.'; return; }
+    // Overlapping refreshes: only the newest reply is applied, so an older answer that arrives late cannot undo a newer state.
+    const current = ++refreshRevision;
     try {
-      const [caps,data,node] = await Promise.all([client('/api/capabilities'),master ? client('/api/admin/models') : Promise.resolve(null),master ? client('/api/admin/node') : Promise.resolve(null)]); if (!active) return;
+      const [caps,data,node] = await Promise.all([client('/api/capabilities'),master ? client('/api/admin/models') : Promise.resolve(null),master ? client('/api/admin/node') : Promise.resolve(null)]); if (!active || current !== refreshRevision) return;
       working = data && ['LOADING','IMPORTING'].includes(data.task?.state);
       const capsStamp = JSON.stringify([caps.models,caps.imageModel,working,library?.vision?.[library.active]?.state]); if (capsStamp !== capabilityStamp) { capabilityStamp = capsStamp; capabilities(caps.models[0],caps.imageModel); }
       if (data) { library = data; const stamp = JSON.stringify([data.models,data.active,working,data.task,data.notLoadable,data.orphans?.bytes,data.vision,data.download?.state]); if (stamp !== libraryStamp) { libraryStamp = stamp; localModels(); } document.querySelectorAll('[data-memory-id]').forEach(row => memory.render(row,data.memory[row.dataset.memoryId])); document.querySelectorAll('[data-library-model]').forEach(row=>fit.apply(row,data.memory[row.dataset.libraryModel],{loaded:row.dataset.libraryModel===data.active,blocked:!!data.notLoadable?.[row.dataset.libraryModel]})); download(data.download); field('model-import').disabled = working; if (working) field('catalog-state').textContent = data.task.message; else if (data.loadNotice) field('catalog-state').textContent = data.loadNotice; }
       const measured=field('runtime-memory');if(data&&measured)runtimeMemory.render(measured,data);
       const tuningRow=field('runtime-threads');if(node&&tuningRow)threads.render(tuningRow,node.threadTuning,node.threadsAutomatic,()=>send('/api/admin/model/retune',{}));
-    } catch (error) { if (active) field('catalog-state').textContent = error.message; }
-    if (active) timer = setTimeout(refresh,2000);
+    } catch (error) { if (active && current === refreshRevision) field('catalog-state').textContent = error.message; }
+    if (active && current === refreshRevision) poll.arm(2000);
   }
   document.querySelectorAll('[data-kind-filter]').forEach(button => { button.onclick = () => { kindFilter = button.dataset.kindFilter; document.querySelectorAll('[data-kind-filter]').forEach(other => other.setAttribute('aria-pressed', String(other === button))); if (library) localModels(); }; });
   const changed = () => refresh(); window.addEventListener('nodellm:updated',changed); refresh();
-  return () => { active = false; searchVersion++; clearTimeout(timer); window.removeEventListener('nodellm:updated',changed); };
+  return () => { active = false; searchVersion++; poll.dispose(); window.removeEventListener('nodellm:updated',changed); };
 }

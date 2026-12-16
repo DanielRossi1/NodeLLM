@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 export const webDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'web');
 export const REQUIRED_TOKENS = ['bg', 'panel', 'soft', 'text', 'muted', 'line', 'accent', 'accent-soft', 'on-accent',
-  'green', 'copper', 'copper-soft', 'lime', 'lime-soft', 'error', 'amber', 'avatar', 'avatar-bg', 'focus', 'selection',
+  'green', 'copper', 'copper-soft', 'lime', 'lime-soft', 'error', 'amber', 'avatar', 'avatar-bg', 'focus', 'control-line', 'selection',
   'selection-text', 'math-ink', 'shadow', 'backdrop', 'menu-backdrop', 'menu-shadow', 'inset-shadow', 'preview-canvas',
   ...Array.from({ length: 8 }, (_, index) => `series-${index}`)];
 /** Alpha-capable values (box-shadow, scrims); every other token is an opaque 6-digit hex color. */
@@ -42,6 +42,11 @@ export function themeDeclarations(blocks) {
   return themes;
 }
 export function readCss(name) { return readFileSync(join(webDir, name), 'utf8'); }
+/** Declarations of every plain :root block in ui-spacing.css: the named type, radius, touch and spacing scale. */
+export function rootTokens() {
+  return new Map(parseBlocks(readCss('ui-spacing.css')).filter(({ selector }) => selector === ':root')
+    .flatMap(({ declarations }) => [...declarations]));
+}
 export function tokens(declarations) {
   return new Map([...declarations].filter(([name]) => name.startsWith('--')).map(([name, value]) => [name.slice(2), value]));
 }

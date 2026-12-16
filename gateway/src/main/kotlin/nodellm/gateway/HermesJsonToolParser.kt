@@ -5,7 +5,6 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import nodellm.core.ToolCall
-import java.util.UUID
 
 /**
  * Parses Hermes-style JSON calls (Qwen3 and Granite-style templates): optional short prose, then `<tool_call>` blocks, one or
@@ -22,13 +21,14 @@ object HermesJsonToolParser {
     private val toolName = Regex("[a-z][a-z0-9_.]{0,63}")
     private val argumentName = Regex("[a-z][a-z0-9_]{0,63}")
 
-    fun parse(output: String, prefilled: Boolean = false): ModelTurn {
+    fun parse(output: String, prefilled: Boolean = false, scope: String = ""): ModelTurn {
+        val ids = ToolCallIds(scope)
         if (output.toByteArray().size > 131_072) throw ToolProtocolError("Tool response too large")
         val (text, reasoning) = ToolTurnText.split(output, prefilled)
         val start = text.indexOf(OPEN)
         if (start < 0) return ModelTurn(text, emptyList(), reasoning)
         val outcome = ToolCallSegments.judge(text, start, opening.findAll(text, start + 1).map { it.range.first }.toList(),
-            cutMayNest = { cutInsideString(it) }, parse = { segment, insideFence -> parseSegment(segment, insideFence) })
+            cutMayNest = { cutInsideString(it) }, parse = { segment, insideFence -> parseSegment(segment, insideFence, ids) })
         if (outcome.calls.isEmpty()) throw outcome.refusals.first()
         return ModelTurn(outcome.visibleText(ToolCallLayout.prose(text.substring(0, start))), outcome.calls, reasoning,
             refusals = outcome.refusals.map { it.clientMessage })
@@ -38,7 +38,7 @@ object HermesJsonToolParser {
      * One segment: the opening tag, one JSON object or array (or a value that is refused as not an object), an optional closing tag,
      * then blanks, fence markers or prose. Prose after the closing tag is kept only when that tag is explicit.
      */
-    private fun parseSegment(segment: String, insideFence: Boolean): SegmentResult {
+    private fun parseSegment(segment: String, insideFence: Boolean, ids: ToolCallIds): SegmentResult {
         val body = segment.removePrefix(OPEN)
         val lead = body.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) body.length else it }
         val end = if (body.getOrNull(lead) == '{' || body.getOrNull(lead) == '[') {
@@ -46,7 +46,7 @@ object HermesJsonToolParser {
         } else body.indexOf(CLOSE).let { if (it < 0) body.length else it }
         val rest = body.substring(end).trimStart()
         val prose = ToolCallSegments.proseAfter(rest.removePrefix(CLOSE), closed = rest.startsWith(CLOSE), insideFence = insideFence)
-        return SegmentResult(block(body.substring(lead, end)), prose)
+        return SegmentResult(block(body.substring(lead, end), ids), prose)
     }
 
     /** A cut inside a JSON string may hide a nested call, so the whole turn is refused rather than running the piece after the cut. */
@@ -55,19 +55,19 @@ object HermesJsonToolParser {
         return (body.startsWith("{") || body.startsWith("[")) && JsonExtent.of(body, 0).let { it.end < 0 && it.inString }
     }
 
-    private fun block(raw: String): List<ToolCall> {
+    private fun block(raw: String, ids: ToolCallIds): List<ToolCall> {
         if (raw.length > MAXIMUM_BLOCK) throw ToolProtocolError("Tool call too large")
         val body = raw.trim()
         rejectRawControls(body)
         val root = try { StrictJson.parse(body, MAXIMUM_DEPTH) } catch (_: RuntimeException) { throw ToolProtocolError("Invalid JSON tool call") }
         return when (root) {
-            is JsonObject -> listOf(call(root))
-            is JsonArray -> root.map { item -> call(item as? JsonObject ?: throw ToolProtocolError("Each call must be a JSON object")) }
+            is JsonObject -> listOf(call(root, ids))
+            is JsonArray -> root.map { item -> call(item as? JsonObject ?: throw ToolProtocolError("Each call must be a JSON object"), ids) }
             else -> throw ToolProtocolError("A tool call must be a JSON object")
         }.also { if (it.isEmpty()) throw ToolProtocolError("A tool call must name a tool") }
     }
 
-    private fun call(json: JsonObject): ToolCall {
+    private fun call(json: JsonObject, ids: ToolCallIds): ToolCall {
         if (json.keySet() != setOf("name", "arguments")) throw ToolProtocolError("A tool call needs exactly name and arguments")
         val tool = json.get("name").asPrimitiveString() ?: throw ToolProtocolError("Tool name must be text")
         if (!toolName.matches(tool)) throw ToolProtocolError("Invalid tool name")
@@ -77,7 +77,7 @@ object HermesJsonToolParser {
             if (!argumentName.matches(key)) throw ToolProtocolError("Invalid argument name")
             key to (value.asPrimitiveString() ?: throw ToolProtocolError("Argument values must be text, numbers or booleans"))
         }
-        return ToolCall(UUID.randomUUID().toString(), tool, values)
+        return ToolCall(ids.next(), tool, values)
     }
 
     /** Text, number or boolean only: the literal text of the value, never an object, array or null. */

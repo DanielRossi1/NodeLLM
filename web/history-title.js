@@ -7,6 +7,7 @@ export function bind(changed) {
   let epoch=0,selected=null,anchor=null,saving=false;
   const cancel=()=>{epoch++;selected=null;saving=false;if(dialog.open)dialog.close();if(anchor?.isConnected)anchor.focus({preventScroll:true});};
   const current=generation=>generation===epoch && dialog.open;
+  api.onUserReset(cancel); // sign-out or another key: the rename of the previous user closes without a message
   async function open(item,client,button) {
     cancel();const generation=epoch;anchor=button;status.textContent='';input.value=item.title;save.disabled=true;input.disabled=true;
     openDialog(dialog);
@@ -26,7 +27,7 @@ export function bind(changed) {
     const generation=epoch,{item,client,actor}=selected;saving=true;save.disabled=true;status.textContent='';
     try {
       if(!api.connected())throw Error('Sign in again before renaming the chat.');
-      const session=await api.request('/api/session');if(!current(generation))return;
+      const session=await client('/api/session');if(!current(generation))return;
       if(session.userId!==actor.userId || session.role!==actor.role)throw Error('The user has changed. Reopen history.');
       const result=await client(`/api/chats/${item.id}/title`,{method:'POST',body:JSON.stringify({title,expectedTitleVersion:item.titleVersion||0})});
       if(!current(generation))return;

@@ -16,7 +16,9 @@ internal class ConversationFixture(val decision: Decision = Decision.ALLOW, time
                                    /** Also offers the project write tool, so a run can be bound to a Work project. */
                                    projectTools: Boolean = false,
                                    /** Master rule for skills.read in this fixture. */
-                                   skillDecision: Decision = Decision.ALLOW) : AutoCloseable {
+                                   skillDecision: Decision = Decision.ALLOW,
+                                   /** Node tools offered beside code.run, such as the MCP tools, with their own rules. */
+                                   nodeTools: List<NodeTool> = emptyList(), rules: Map<String, Decision> = emptyMap()) : AutoCloseable {
     val scopes = setOf("inference:submit", "jobs:read", "jobs:cancel")
     val master = Identity("fixture-master", "native", Role.MASTER, scopes)
     // A restart keeps the same key registry, as the persisted key records do on the device.
@@ -33,13 +35,13 @@ internal class ConversationFixture(val decision: Decision = Decision.ALLOW, time
         else "<function name=\"code.run\"><param name=\"language\">javascript</param><param name=\"code\">print(6 * 7)</param></function>"
     }
     var execution: (Map<String, String>, () -> Boolean) -> ToolExecution = { _, _ -> ToolExecution("42") }
-    val policy = ToolPolicy(mapOf("code.run" to decision, BuiltinSkills.NAME to skillDecision) + if (projectTools) mapOf(ProjectWriteTool.NAME to Decision.ALLOW) else emptyMap())
+    val policy = ToolPolicy(mapOf("code.run" to decision, BuiltinSkills.NAME to skillDecision) + rules + if (projectTools) mapOf(ProjectWriteTool.NAME to Decision.ALLOW) else emptyMap())
     val broker = ToolBroker(policy, object : ToolExecutor {
         override fun definitions() = listOf(ToolDefinition("code.run", "JS", true, ""))
         override fun execute(tool: String, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution {
             executions.incrementAndGet(); return execution(arguments, cancelled)
         }
-    }, { it == master || keys.active(it) }, skills = skillReader, projects = if (projectTools) UserWorkspace() else null)
+    }, { it == master || keys.active(it) }, skills = skillReader, projects = if (projectTools) UserWorkspace() else null, nodeTools = nodeTools)
     val jobs = JobEngine(PriorityScheduler(QueuePolicy()), object : InferenceBackend {
         override val models = listOf(ModelCapabilities("fixture", true, tools = true, toolProtocol = protocol, prefilledReasoning = prefilled))
         override fun generate(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,

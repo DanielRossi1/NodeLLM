@@ -6,7 +6,7 @@ internal object ToolArguments {
         when (tool) {
             in CodeRunTool.NAMES -> CodeRunTool.validate(tool, arguments)
             "web.search" -> require(arguments.keys == setOf("query") && arguments.getValue("query").length in 1..600 && arguments.getValue("query").isNotBlank())
-            "web.fetch" -> { require(arguments.keys in setOf(setOf("url"),setOf("url","offset"))); PublicHttps.validate(arguments.getValue("url"));ToolText.offset(arguments) }
+            "web.fetch" -> { require(arguments.keys in setOf(setOf("url"),setOf("url","offset"))); PublicHttpsUrls.requireValid(arguments.getValue("url"));ToolText.offset(arguments) }
             ProjectWriteTool.NAME -> ProjectWriteTool.validate(arguments)
             ProjectWriteTool.READ -> ProjectWriteTool.validateRead(arguments)
             BuiltinSkills.NAME -> BuiltinSkills.validate(arguments)

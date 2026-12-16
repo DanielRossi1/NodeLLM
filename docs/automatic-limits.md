@@ -22,11 +22,31 @@ per la RAM disponibile".
 Preset con `automatic: true` (predefinito per i modelli mai configurati; i preset salvati prima
 restano manuali). A ogni caricamento: contesto = il più grande tra 8192, 4096 e 2048 (e il limite del
 modello, se minore) per cui cache KV (+ pesi se il modello non è già residente) + 512 MiB di margine
-stanno nel budget residente o nella RAM misurata per il caricamento streamed. Il minimo è 2048; sotto
-di esso nessun contesto automatico viene scelto. Se si ricarica lo stesso modello si accredita la
+stanno nel budget residente o nella RAM misurata per il caricamento streamed. Il minimo è 2048, o più
+alto se le istruzioni del nodo non ci stanno con una risposta utile (vedi sotto); sotto di esso nessun
+contesto automatico viene scelto. Se si ricarica lo stesso modello si accredita la
 sua cache F16 già residente (diventa residente alla prima richiesta), così il risultato non oscilla.
 La cache KV non la sceglie il preset automatico: il calcolo usa il `kvCache` salvato nel preset (F16 per i preset nuovi, `core/ModelPresets.kt`). Q8_0 o Q4_0 sono scelte manuali del master nel pannello della cache, e restano tali.
 Risposta massima = metà contesto; l'altra metà resta per istruzioni, cronologia e strumenti.
+
+### Istruzioni del nodo nel contesto (minimo dinamico)
+
+Il prompt fisso (istruzioni di sistema, strumenti, skill; `FixedPromptCount`, stima testuale prima del
+caricamento, conteggio esatto con il tokenizer del modello dopo) occupa la finestra a ogni turno. Il minimo
+automatico è `AutomaticLimits.minimumContext(fixed)`: 2048, o le istruzioni più un messaggio breve
+(`ContextChoice.SHORT_MESSAGE`) e una risposta utile di almeno `AutomaticLimits.MINIMUM_USEFUL_ANSWER`
+(512, il cap più basso del ragionamento, `ReasoningBudget.LOWEST_CAP`), arrotondato al passo di 1024.
+- La risposta massima non scende sotto ciò che lascia alle istruzioni e al messaggio (`ContextChoice.outputFor`).
+  Prima, con 2048 e istruzioni di circa 2800 token, il caricamento automatico sceglieva 2048 con una risposta
+  da 1 token e ogni turno veniva rifiutato da `RollingContext` (`ContextWindowOverflow`).
+- Se la RAM non basta per quel minimo, il caricamento è rifiutato con i MiB richiesti e la nota «shorten the
+  system prompt or choose a smaller model»; se la finestra del modello è più corta delle istruzioni più la
+  risposta, il rifiuto nomina la finestra e il prompt.
+- Un contesto manuale sotto questa soglia carica come scelto dall'utente, ma la risposta del caricamento
+  contiene un avviso (`LoadPlanner.plan`, campo `notice`).
+- Stima: il conteggio reale del prompt fisso sul telefono non è ancora misurato con questo percorso; sul
+  proxy (Qwen3.5 tokenizer) il prompt di default è 2.821 token (`docs/system-prompt-plan.md`).
+  Verifiche host: `InstructionsFloorChecks`, `AutomaticLimitsChecks`, `LoadPlanningChecks`, `ContextChoiceChecks`.
 Le chiavi client mantengono il proprio tetto. Layout KV sconosciuto → valore legacy 8192,
 senza verdetto di fit (vedi sotto).
 Misura MiniCPM5: stima 32768/16384 con 2,29 GB liberi; dopo la prima richiesta KV 1,31 GiB
@@ -183,18 +203,25 @@ avviso.
 Stato: compilato e verificato su host (selezione, statistiche, cache, gate, coda). Non verificato sul telefono:
 il valore di ogni scelta sul dispositivo va misurato prima di dichiararlo.
 
-- **Candidati** (da `TuningCandidates`, dai core prestazionali, mai numeri fissi per device): decode = potenze di due
-  sotto i core prestazionali più i core stessi (tetto 8); batch = core e metà dei core. I core LITTLE non entrano mai.
+- **Candidati** (da `TuningCandidates`, dai core prestazionali, tetto 4 thread, mai numeri fissi per device): decode =
+  il default e il numero inferiore (4, 3); batch = core e metà dei core (4, 2). I core LITTLE non entrano mai.
+  Il candidato a 2 thread decode è stato tolto per portare la sweep sotto sei minuti di misura (revisione `CANDIDATE_REVISION` 3).
 - **Misura**: 1 run di riscaldamento scartato e 3 run misurati per candidato, prompt sintetico di 128 token e 16 token
   di decode. I tempi vengono da `llama_perf_context` (`native/tuning-jni.cpp`), con token sintetici e nessun dato utente.
   Prima fase: decode con batch uguale al candidato; seconda fase: batch con il decode migliore.
 - **Scelta**: mediana più alta tra i candidati accettati; un candidato con CV sopra 10% o campioni non finiti è scartato.
   Entro 3% dal migliore vince il numero di thread minore. Nessun candidato accettato significa valori invariati.
-- **Gate**: coda con altro lavoro in attesa, soglia termica o budget di 60 s. Lavoro in coda o soglia termica
-  fermano la misura e ripristinano i valori correnti; il budget conserva i candidati completi. Soglia termica
+- **Budget**: `TuningPolicy.BUDGET_MILLIS` = 16 bench (4 candidati × 4 run) × 20 s × 125 % = 400 s di tempo misurato
+  (le attese di raffreddamento non contano). Il tempo di controllo di `TuningRunner.TIMEOUT_MILLIS` è budget + 4 attese
+  da 3 minuti + 60 s. Il budget e la soglia termica di fine run (80 °C, provvisoria dal 16 dicembre 2026) mantengono i candidati completi; un decode con
+  almeno due candidati misurati e superati i controlli di plausibilità viene applicato, il prompt no.
+- **Gate**: coda con altro lavoro in attesa, soglia termica o budget. Lavoro in coda o soglia termica
+  fermano la misura e ripristinano i valori correnti (salvo il decode completo sopra). Soglia termica
   (`core/TuningThermal.kt`, lettura campionata al più ogni 10 s da `NativeTuningHost`): stato PowerManager SEVERE
-  o peggiore, headroom termico (`getThermalHeadroom`, API 30+, NaN = non supportato) da 0,95, CPU oltre 85 °C,
-  CPU salita di oltre 25 °C rispetto all'inizio della misura. Il motivo compare come `thermal:<status|headroom|cap|rise>`.
+  o peggiore, headroom termico (`getThermalHeadroom`, API 30+, NaN = non supportato) da 0,95, CPU oltre 85 °C.
+  Prima e dopo ogni run si controllano questi limiti assoluti e la CPU di fine run da 80 °C; la salita rispetto
+  all'inizio del run è solo diagnostica (`riseC` nel log) e non ferma la misura, perché un sensore di core segue il carico
+  e un run su tutti i thread sale di oltre 25 °C già da fermo. Il motivo compare come `thermal:<status|headroom|cap|end>`.
   Il limite assoluto è sopra il carico normale del telefono (60–74 °C sotto inferenza), non sotto la temperatura di
   riposo (circa 43 °C). Valori da calibrare sul telefono (`PHONE-perf-3.md`). Il tuner gira come job di controllo sul worker, fuori dal lock del motore: le
   sottomissioni e lo stato restano disponibili durante la misura.

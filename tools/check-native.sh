@@ -12,10 +12,14 @@ g++ -std=c++17 -Wall -Wextra -Werror -I native native/prompt-cache-tests.cpp -o 
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/prompt-segments-tests.cpp -o build/native-tests/prompt-segments && build/native-tests/prompt-segments
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/prompt-spans-tests.cpp -o build/native-tests/prompt-spans && build/native-tests/prompt-spans
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/prefix-snapshot-tests.cpp native/prefix-snapshot-file.cpp -o build/native-tests/prefix-snapshot && build/native-tests/prefix-snapshot
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/prefix-snapshot-safety-tests.cpp native/prefix-snapshot-file.cpp -o build/native-tests/prefix-snapshot-safety && build/native-tests/prefix-snapshot-safety
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/prefix-snapshot-guard-tests.cpp native/prefix-snapshot-file.cpp -o build/native-tests/prefix-snapshot-guard && build/native-tests/prefix-snapshot-guard
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/prefix-snapshot-write-tests.cpp -o build/native-tests/prefix-snapshot-write && build/native-tests/prefix-snapshot-write
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/prefix-boundary-tests.cpp -o build/native-tests/prefix-boundary && build/native-tests/prefix-boundary
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/step-checkpoint-tests.cpp -o build/native-tests/step-checkpoint && build/native-tests/step-checkpoint
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/prefill-batches-tests.cpp -o build/native-tests/prefill-batches && build/native-tests/prefill-batches
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/prefix-reuse-tests.cpp -o build/native-tests/prefix-reuse && build/native-tests/prefix-reuse
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/prefix-progress-tests.cpp -o build/native-tests/prefix-progress && build/native-tests/prefix-progress
 g++ -std=c++17 -Wall -Wextra -Werror -I native -I "$llama_include/ggml/include" native/kv-cache-types-tests.cpp -o build/native-tests/kv-cache-types && build/native-tests/kv-cache-types
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/kv-growth-guard-tests.cpp -o build/native-tests/kv-growth-guard && build/native-tests/kv-growth-guard
 g++ -std=c++17 -Wall -Wextra -Werror -I native -I "$llama_include/include" -I "$llama_include/ggml/include" native/flash-attention-policy-tests.cpp -o build/native-tests/flash-attention-policy && build/native-tests/flash-attention-policy
@@ -42,9 +46,11 @@ g++ -std=c++17 -Wall -Wextra -Werror -I native native/placement-tests.cpp -o bui
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/page-faults-tests.cpp native/page-faults.cpp -o build/native-tests/page-faults && build/native-tests/page-faults
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/stream-marker-walk-tests.cpp -o build/native-tests/stream-marker-walk && build/native-tests/stream-marker-walk
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/cpu-variant-pick-tests.cpp -o build/native-tests/cpu-variant-pick && build/native-tests/cpu-variant-pick
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/checked-add-tests.cpp -o build/native-tests/checked-add && build/native-tests/checked-add
 g++ -std=c++17 -Wall -Wextra -Werror -I native native/generation-telemetry-tests.cpp native/generation-telemetry.cpp native/page-faults.cpp -o build/native-tests/generation-telemetry && build/native-tests/generation-telemetry
 g++ -std=c++17 -Wall -Wextra -Werror -pthread -I native native/stream-ring-tests.cpp native/stream-ring.cpp -o build/native-tests/stream-ring && timeout 120 build/native-tests/stream-ring
 g++ -std=c++17 -Wall -Wextra -Werror -pthread -I native native/stream-ring-abort-tests.cpp native/stream-ring.cpp -o build/native-tests/stream-ring-abort && timeout 60 build/native-tests/stream-ring-abort
+g++ -std=c++17 -Wall -Wextra -Werror -I native native/tuning-context-tests.cpp -o build/native-tests/tuning-context && build/native-tests/tuning-context
 g++ -std=c++17 -Wall -Wextra -Werror -pthread -I native native/stream-ring-release-tests.cpp native/stream-ring.cpp -o build/native-tests/stream-ring-release && timeout 60 build/native-tests/stream-ring-release
 # llm-profiler host checks: percentiles, JSON, thermal gate parsing, KGSL helpers (no llama dependency).
 P=tools/llm-profiler; g++ -std=c++17 -Wall -Wextra -Werror -I "$P" "$P/selftest.cpp" "$P/thermal_gate.cpp" "$P/sources_gpu.cpp" "$P/sources.cpp" "$P/sources_hw.cpp" "$P/sysfs.cpp" -o build/native-tests/llm-profiler-selftest && build/native-tests/llm-profiler-selftest
@@ -59,6 +65,7 @@ g++ -std=c++17 -Wall -Wextra -Werror -pthread -I native -I "$llama_include/inclu
 bash tools/sandbox-module-checks.sh
 bash tools/check-micropython.sh
 python3 -I tools/module_wiring_checks.py
+python3 -I tools/log_privacy_checks.py
 python3 -I tools/eval/stats_util_checks.py
 # Grammar-forced drafts (speculative-draft.cpp): identical greedy output on four JSON schemas. Needs a host GGUF and libllama
 # from the streaming host build; without them the check says so and does not pass silently.

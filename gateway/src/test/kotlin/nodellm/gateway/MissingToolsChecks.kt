@@ -21,14 +21,14 @@ import java.util.UUID
 fun main() {
     val master = Identity("master", "native", Role.MASTER, Scopes.user)
     var fetchedUrl = ""
-    val images = WebImageSearchTool { url, _ ->
+    val images = WebImageSearchTool(FakePublicFetch { url ->
         fetchedUrl = url
-        """{"results":[
+        okPage("""{"results":[
           {"title":"Cat","foreign_landing_url":"https://example.org/cat","url":"https://example.org/cat.jpg","thumbnail":"https://example.org/cat-small.jpg","license":"by","creator":"Ann"},
           {"title":"Bad","foreign_landing_url":"http://example.org/bad","url":"https://example.org/bad.jpg","thumbnail":"https://example.org/bad.jpg"},
           {"title":"NoUrl","foreign_landing_url":"https://example.org/nope"}
-        ]}"""
-    }
+        ]}""")
+    })
     val imageResult = images.execute(master, mapOf("query" to "red cat", "count" to "2"), { false })
     check("api.openverse.org" in fetchedUrl && "page_size=2" in fetchedUrl) { fetchedUrl }
     check(imageResult.output.contains("[Cat](https://example.org/cat)") && imageResult.sources.single()["url"] == "https://example.org/cat") { imageResult.output }
@@ -43,7 +43,7 @@ fun main() {
             override fun execute(tool: String, arguments: Map<String, String>, cancelled: () -> Boolean) = error("platform tool not expected")
         }
         val policy = ToolPolicy(mapOf(BuiltinSkills.NAME to Decision.ALLOW, BuiltinSkills.RUN to Decision.ALLOW, ChartTool.NAME to Decision.ALLOW, WebImageSearchTool.NAME to Decision.ALLOW))
-        ToolBroker(policy, executor, { true }, skills = BuiltinSkills(learned) { null }, nodeTools = listOf(ChartTool, WebImageSearchTool { url, _ -> imagesFetch(url) })).use { broker ->
+        ToolBroker(policy, executor, { true }, skills = BuiltinSkills(learned) { null }, nodeTools = listOf(ChartTool, WebImageSearchTool(FakePublicFetch { okPage(imagesFetch(it)) }))).use { broker ->
             val run = broker.submit(master, BuiltinSkills.RUN, mapOf("name" to "budget-notes", "task" to "make a budget"))
             awaitConversationCheck { broker.result(master, run["id"] as String)?.get("state") == "COMPLETED" }
             val result = broker.result(master, run["id"] as String)!!["result"] as ToolExecution

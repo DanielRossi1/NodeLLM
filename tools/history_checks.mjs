@@ -59,7 +59,8 @@ await api.connect('second-user');
 const newWrite = history.save([{ type: 'user', text: 'New identity' }]);
 await tick();
 finishOldWrite(json({ id: 'old-id' }));
-assert.equal(await oldWrite,undefined);
+// The previous user's write is refused by the session guard (SESSION_ENDED), never applied to the new identity.
+await assert.rejects(oldWrite,{code:'SESSION_ENDED'});
 profileReply(json({ historyEnabled: true }));
 await tick();
 last = calls.at(-1);

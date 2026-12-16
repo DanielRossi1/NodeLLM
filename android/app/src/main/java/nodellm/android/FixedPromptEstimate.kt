@@ -7,10 +7,9 @@ import nodellm.core.GenerationParameters
 import nodellm.core.ModelPreset
 import nodellm.core.NodeInstructions
 import nodellm.core.ModelTool
-import nodellm.gateway.BuiltinSkills
+import nodellm.gateway.DefaultChatTools
 import nodellm.gateway.ModelToolCatalog
 import nodellm.gateway.ToolCallInstructions
-import nodellm.gateway.UserQuestion
 import nodellm.gateway.control
 
 private const val COUNT_TIMEOUT_MILLIS = 8_000L
@@ -20,7 +19,7 @@ private const val COUNT_TIMEOUT_MILLIS = 8_000L
  * tokenized once through the existing prompt-token path and cached; any other model gets the text-based estimate.
  */
 internal fun NodeRuntime.fixedPrompt(preset: ModelPreset, modelId: String, count: Boolean = true): FixedPromptCount {
-    val tools: List<ModelTool> = runCatching { ModelToolCatalog.select(toolBroker, master, listOf(BuiltinSkills.NAME, UserQuestion.NAME)) }.getOrDefault(emptyList())
+    val tools: List<ModelTool> = runCatching { ModelToolCatalog.select(toolBroker, master, DefaultChatTools.ALWAYS) }.getOrDefault(emptyList())
     val skills = skillText(master, null); val instructions = NodeInstructions.effective(preset.systemPrompt)
     val estimate = FixedPrompt.estimate(listOf(backend.harnessPrompt, instructions, skills, ToolCallInstructions.CONTEXT) + tools.map(FixedPrompt::text), tools.size)
     val loaded = modelStorage.activeRecord()?.id == modelId && backend.models.isNotEmpty()

@@ -39,14 +39,16 @@ internal class ChatSearch(private val storage: UserWorkspace) {
             val header=chats[index];val id=header.get("id").asString
             if(fold(header.get("title").asString).contains(needle)) { matches+=id;index++;row=0;continue }
             val paged=header.get("paged")?.asBoolean==true
-            val data=if(paged)storage.rows(user,id,row) else {
+            pages++
+            // A damaged chat (unreadable or invalid rows) is skipped, so one bad record never fails the whole search.
+            val data=try { if(paged)storage.rows(user,id,row) else {
                 val legacy=storage.chat(user,id) ?: throw ChatSearchChanged()
                 val messages=legacy.getAsJsonArray("messages");require(row<=messages.size())
                 JsonObject().apply { add("messages",JsonArray().apply { messages.drop(row).take(16).forEach(::add) })
                     if(row+16<messages.size())addProperty("next",row+16) }
-            }
+            } } catch(_: WorkspaceRecordInvalid) { null }
+            if(data==null) { index++;row=0;continue }
             if(paged && data.get("version")!=header.get("version"))throw ChatSearchChanged()
-            pages++
             val found=data.getAsJsonArray("messages").any { fold(it.asJsonObject.get("text").asString).contains(needle) }
             if(found)matches+=id
             if(found || !data.has("next")) { index++;row=0 } else row=data.get("next").asInt

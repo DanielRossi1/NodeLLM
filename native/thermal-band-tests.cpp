@@ -1,19 +1,9 @@
-// Host check: thermal band classification and the back-off plan per band.
+// Host check: the back-off plan per thermal band and the published band cell (band thresholds: Kotlin ThermalBand).
 #include "thermal-band.hpp"
 #include <cassert>
-#include <cmath>
 #include <cstdio>
 
 int main() {
-    assert(classify_thermal(0, 0.1f) == ThermalBand::Normal);
-    assert(classify_thermal(2, 0.79f) == ThermalBand::Normal);
-    assert(classify_thermal(0, 0.80f) == ThermalBand::Warm);
-    assert(classify_thermal(0, 0.95f) == ThermalBand::Hot);
-    assert(classify_thermal(3, 0.0f) == ThermalBand::Hot);
-    assert(classify_thermal(0, 1.0f) == ThermalBand::Critical);
-    assert(classify_thermal(4, 0.1f) == ThermalBand::Critical);
-    assert(classify_thermal(6, std::nanf("")) == ThermalBand::Critical);
-    assert(classify_thermal(1, std::nanf("")) == ThermalBand::Normal); // unknown headroom, calm status
     const auto normal = thermal_plan(ThermalBand::Normal, 4);
     assert(normal.threads == 4 && normal.sleep_ms == 0 && normal.allow_warmup);
     assert(thermal_plan(ThermalBand::Warm, 4).threads == 4);

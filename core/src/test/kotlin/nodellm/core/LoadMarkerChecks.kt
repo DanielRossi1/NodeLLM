@@ -26,10 +26,10 @@ fun main() {
 
     // Interruptions count per file: another file resets the run.
     check(marker.interruptions("model-a.gguf") == 0) { "no interruptions yet" }
-    check(marker.noteInterruption("model-a.gguf") && marker.interruptions("model-a.gguf") == 1) { "first interruption" }
-    check(marker.noteInterruption("model-a.gguf") && marker.interruptions("model-a.gguf") == 2) { "second interruption in a row" }
+    check(marker.begin("model-a.gguf", 1L) && marker.takeInterrupted("model-a.gguf")?.second == 0 && marker.interruptions("model-a.gguf") == 1) { "first interruption" }
+    check(marker.begin("model-a.gguf", 2L) && marker.takeInterrupted("model-a.gguf")?.second == 1 && marker.interruptions("model-a.gguf") == 2) { "second interruption in a row" }
     check(marker.interruptions("model-b.gguf") == 0) { "other file has no run" }
-    check(marker.noteInterruption("model-b.gguf") && marker.interruptions("model-b.gguf") == 1 && marker.interruptions("model-a.gguf") == 0) { "other file resets the run" }
+    check(marker.begin("model-b.gguf", 3L) && marker.takeInterrupted("model-b.gguf")?.second == 0 && marker.interruptions("model-b.gguf") == 1 && marker.interruptions("model-a.gguf") == 0) { "other file resets the run" }
     check(marker.clearInterruptions() && marker.interruptions("model-b.gguf") == 0) { "a finished load clears the run" }
     // One transaction: marker cleared and streak raised together; a crash between two writes cannot happen (single writeAll).
     check(marker.begin("model-a.gguf", 9L) && marker.takeInterrupted("model-b.gguf") == null && marker.interrupted() != null) { "another file leaves the marker" }

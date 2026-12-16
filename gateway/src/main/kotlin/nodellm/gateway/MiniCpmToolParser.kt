@@ -27,15 +27,16 @@ object MiniCpmToolParser {
     private class Candidate(val clean: String, val rest: String, val restError: ToolProtocolError)
     private class Parsed(val call: ToolCall, val replaced: Int)
 
-    fun parse(output: String, prefilled: Boolean = false): ModelTurn {
+    fun parse(output: String, prefilled: Boolean = false, scope: String = ""): ModelTurn {
         if (output.toByteArray().size > 131_072) throw ToolProtocolError("Tool response too large")
+        val ids = ToolCallIds(scope)
         val (text, reasoning) = ToolTurnText.split(output, prefilled)
         val first = callStart.find(text)?.range?.first ?: return ModelTurn(text, emptyList(), reasoning)
         val segments = ToolCallSegments.cut(text, first, callStart.findAll(text).map { it.range.first }.toList())
         val outcome = ToolCallSegments.Outcome()
         val notes = mutableMapOf<String, List<String>>()
         segments.forEachIndexed { index, segment ->
-            val parsed = try { call(segment) } catch (error: ToolProtocolError) {
+            val parsed = try { call(segment, ids) } catch (error: ToolProtocolError) {
                 if (index < segments.lastIndex && ToolCallSegments.endsInsideValue(segment, parameterOpen, parameterClose)) {
                     throw ToolProtocolError(error.clientMessage, error.reason)
                 }
@@ -50,14 +51,14 @@ object MiniCpmToolParser {
     }
 
     /** Each `</function>` in turn (a value may contain that text), then the implicit end; the first candidate that parses wins. */
-    private fun call(segment: String): Parsed {
+    private fun call(segment: String, ids: ToolCallIds): Parsed {
         val explicit = callEnd.findAll(segment).take(MAXIMUM_ENDS).map { end ->
             val cut = end.range.last + 1
             Candidate(segment.substring(0, cut), segment.substring(cut), ToolProtocolError("Text outside the XML call"))
         }.toList()
         var failure: ToolProtocolError? = null
         for (candidate in explicit + listOfNotNull(implicit(segment))) {
-            try { return parsed(candidate) } catch (error: ToolProtocolError) { failure = failure ?: error }
+            try { return parsed(candidate, ids) } catch (error: ToolProtocolError) { failure = failure ?: error }
         }
         throw failure ?: ToolProtocolError("Invalid or truncated XML call", "no </function> closes the call")
     }
@@ -69,10 +70,10 @@ object MiniCpmToolParser {
             ToolProtocolError("Invalid or truncated XML call", "no </function>, and text follows the last complete parameter"))
     }
 
-    private fun parsed(candidate: Candidate): Parsed {
+    private fun parsed(candidate: Candidate, ids: ToolCallIds): Parsed {
         if (!ToolCallLayout.blank(candidate.rest)) throw candidate.restError
         val (clean, replaced) = XmlCharacters.replaceInvalid(XmlTagSpacing.normalize(candidate.clean))
-        val calls = MiniCpmXmlCall.parse(clean)
+        val calls = MiniCpmXmlCall.parse(clean, ids)
         return Parsed(calls.singleOrNull() ?: throw ToolProtocolError("Invalid or truncated XML call", "${calls.size} calls in one segment"), replaced)
     }
 }

@@ -10,8 +10,8 @@ object PrefixWarmupChoice {
      * A saved Work signature is never replayed for chat: only the chat kind qualifies.
      */
     fun choose(saved: PrefixSignature?, current: PrefixSignature): Pair<PrefixSignature, PrefixWarmupSource> {
-        val usable = saved != null && PrefixSignature.kindOf(saved.tools) == PrefixSignature.CHAT &&
-            saved.copy(promptTokens = 0, prefillMillis = 0) == current.copy(promptTokens = 0, prefillMillis = 0)
+        val usable = saved != null && PrefixSignature.kindOf(saved.tools, saved.builtinTools, saved.externalServers) == PrefixSignature.CHAT &&
+            saved.copy(promptTokens = 0, rate = PrefixRate.NONE) == current.copy(promptTokens = 0, rate = PrefixRate.NONE)
         return if (usable) saved!! to PrefixWarmupSource.SAVED else current to PrefixWarmupSource.SYNTHESIZED
     }
 
@@ -21,7 +21,7 @@ object PrefixWarmupChoice {
      * the replay then reuses only the common prefix, which costs prefill time and no correctness.
      */
     fun chooseWork(saved: List<PrefixSignature>, current: PrefixSignature): PrefixSignature? = saved.firstOrNull {
-        PrefixSignature.kindOf(it.tools) != PrefixSignature.CHAT && it.owner == current.owner && it.personalInstructions == current.personalInstructions
+        PrefixSignature.kindOf(it.tools, it.builtinTools, it.externalServers) != PrefixSignature.CHAT && it.owner == current.owner && it.personalInstructions == current.personalInstructions
     }
 
     /** Log line of a Work warm-up that has no saved signature to replay; [saved] is the number of saved Work signatures. */

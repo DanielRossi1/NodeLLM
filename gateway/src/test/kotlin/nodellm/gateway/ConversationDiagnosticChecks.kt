@@ -45,14 +45,14 @@ fun main() {
     val now = java.time.ZonedDateTime.of(2026, 11, 23, 10, 0, 0, 0, java.time.ZoneId.of("Europe/Rome"))
     val asked = "Disegna un grafico delle vendite"
     val tailWithCode = TurnTail.render(now, "low", TurnTail.drawingHint(asked, VisualOutputFormat.NONE), codeTools = true)
-    check(TurnTail.CODE_REMINDER in tailWithCode && tailWithCode.endsWith("The node's local time is 10:00 (Europe/Rome). ${TurnTail.LANGUAGE}"))
+    check(TurnTail.CODE_REMINDER in tailWithCode && tailWithCode.endsWith("The node's local time is 10:00 (Europe/Rome, UTC+01:00; UTC 09:00). ${TurnTail.LANGUAGE}"))
     check(tailWithCode.contains(DeliberationGuidance.depth("low")) && VisualFormatting.hint(asked).isNotBlank() && VisualFormatting.hint(asked) in tailWithCode)
     check(TurnTail.CODE_REMINDER.length <= 140 && ToolCallInstructions.execution().contains("exact computation"))
     val withoutCode = TurnTail.render(now, "high", "", codeTools = false)
     check(TurnTail.CODE_REMINDER !in withoutCode && withoutCode.contains(DeliberationGuidance.depth("high")))
     check(TurnTail.drawingHint(asked, VisualOutputFormat.CHART).isEmpty() && TurnTail.drawingHint("Ciao", VisualOutputFormat.NONE).isEmpty())
-    // The chart and diagram examples leave the system text: only the short pointer stays there.
-    check(!ResponseFormatting.CONTEXT.contains("\"values\":[2,3]") && VisualFormatting.POINTER in ResponseFormatting.CONTEXT)
+    // The chart and diagram examples leave the system text: the short pointer is added only when a turn needs it.
+    check(!ResponseFormatting.CONTEXT.contains("\"values\":[2,3]") && VisualFormatting.POINTER !in ResponseFormatting.CONTEXT)
     check(VisualFormatting.hint(asked).contains("\"values\":[2,3]") && VisualFormatting.hint("Disegna un diagramma del processo").contains("\"edges\""))
     // Executor-neutral reminder; the code.run schema states the Python runtime limits (no os or sys, stdlib subset, pytest only for test files).
     check("code.run" !in TurnTail.CODE_REMINDER && "code tool" in TurnTail.CODE_REMINDER)

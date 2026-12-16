@@ -1,6 +1,7 @@
 // Regression (24 November, phone): a RAM estimate that cannot read the GGUF header says so, retries on demand, and the
 // browser waits longer than the node's 30 s header budget. Hugging Face search results survive leaving the Models page.
 import assert from 'node:assert/strict';
+import { resetUserState } from '../web/api.js';
 class Element {
   children = []; dataset = {}; attributes = {}; disabled = false; hidden = false; isConnected = true; tabIndex = 0;
   textContent = ''; className = ''; value = ''; onclick = null;
@@ -55,9 +56,8 @@ assert.deepEqual(session.hubSession(), { query: 'qwen3.5', repositories: [{ id: 
 session.rememberVariants('unsloth/Qwen3.5-4B-GGUF', { files: [file] });
 assert.equal(session.hubSession().repo, 'unsloth/Qwen3.5-4B-GGUF');
 assert.equal(session.hubSession().repositories.length, 1, 'opening a repository keeps the search list');
-session.forgetVariants();
-assert.equal(session.hubSession().variants, null);
-assert.equal(session.hubSession().query, 'qwen3.5');
+resetUserState('sign-out');
+assert.deepEqual(session.hubSession(), { query: '', repositories: null, repo: null, variants: null }, 'sign-out forgets the search and the opened repository');
 session.rememberSearch('new', []);
 assert.equal(session.hubSession().repositories.length, 0, 'a new search replaces the previous results');
 

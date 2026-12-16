@@ -11,16 +11,18 @@ fun main() {
     check(packagedDirectory.listFiles { file -> file.extension == "md" || file.name == "index.txt" }.isNullOrEmpty()) { "packaged skill assets must not ship" }
     val noPackaged = BuiltinSkills { null }
     check(noPackaged.skills.isEmpty() && noPackaged.reserved().isEmpty() && noPackaged.index(reader).isEmpty()) { "no packaged skills, no index" }
-    val harness = NodeInstructions.HARNESS
+    // The detail of each tool lives in its description: the model reads it only when that tool is offered.
+    val harness = NodeInstructions.HARNESS + listOf(CodeRunTool.schema().description, CsvTool.schema.description, ChartTool.schema.description,
+        DiagramTool.schema.description, ProjectWriteTool.schema.description).joinToString("\n")
     check(harness.startsWith("You are NodeLLM") && "not a product of any other company" in harness) { "harness identity stays NodeLLM" }
     for (phrase in listOf(
         "web.search", "web.fetch", "[Source title](https://...)", "nextOffset", "Snippets are leads only",
         "MicroPython 1.29", "Each run stops after 7 seconds, with 16 MiB of memory, 16 KiB of output and 32 KiB of source.",
-        "every `test_` function", "data.csv", "never split real CSV on commas", "documents.read",
+        "every test_ function", "data.csv", "never by splitting on commas", "documents.read",
         "never advance by an assumed character count", "chart type is bar, line or pie", "series at most six",
-        "Diagram nodes are at most 40", "AGENTS.md", "never secrets, passwords, keys", "README useful",
-        "CHANGELOG newest-first", "sound like a person", "Use emoji very sparingly",
-        "Skills listed in the prompt index", "skills.create"
+        "Diagram nodes are at most 40", "AGENTS.md", "never secrets", "Keep README useful",
+        "CHANGELOG newest-first", "use emoji only when the user does",
+        "Listed skills are procedural guides", "skills.create"
     )) check(phrase in harness) { "harness lost packaged-guide rule: $phrase" }
     check(listOf("charts", "code", "data-analysis", "documents", "web", "project-memory", "project-files").none { noPackaged.reserved().contains(it) }) { "removed guide names stay unreserved" }
 

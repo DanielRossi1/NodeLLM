@@ -37,16 +37,23 @@ class ImageEngine(
         check(authorized(identity)) { "Identity revoked" }
         check(backend.loaded != null) { "No image model loaded" }
         val resolved = request.copy(seed = request.resolvedSeed(randomSeed))
-        val job = scheduler.submit(identity, ENDPOINT)
-        synchronized(lock) {
-            work[job.id] = Work(identity, resolved, totalSteps = resolved.steps)
-            lock.notifyAll()
+        // Enqueue and record under one lock: the worker must never see a queued job without its work record.
+        return synchronized(lock) {
+            scheduler.submit(identity, ENDPOINT).also {
+                work[it.id] = Work(identity, resolved, totalSteps = resolved.steps)
+                work.keys.removeAll { id -> !scheduler.retains(id) } // records follow the scheduler's retained jobs
+                lock.notifyAll()
+            }
         }
-        return job
     }
 
-    fun result(identity: Identity, id: String): Map<String, Any?>? {
-        val job = scheduler.owned(identity, id) ?: return null
+    fun result(identity: Identity, id: String): Map<String, Any?>? = describe(scheduler.owned(identity, id), id)
+
+    /** Same view for the submitter's own job, which needs no read scope (the standard images-endpoint route waits on it). */
+    fun submittedResult(identity: Identity, id: String): Map<String, Any?>? = describe(scheduler.submitted(identity.userId, id), id)
+
+    private fun describe(job: Job?, id: String): Map<String, Any?>? {
+        job ?: return null
         val data = synchronized(lock) { work[id] } ?: return null
         val out = mutableMapOf<String, Any?>(
             "id" to job.id, "kind" to "image", "state" to job.state.name,
@@ -104,12 +111,12 @@ class ImageEngine(
             data.imageId = attachments.registerGenerated(data.identity.userId, png)
             success = true
         } catch (error: OutOfMemoryError) {
-            data.error = "Image generation ran out of memory. Try a smaller size."
+            data.error = ImageNotes.OUT_OF_MEMORY
         } catch (error: Exception) {
-            if (scheduler.live(job.id)) data.error = error.message?.take(200) ?: "Image generation failed."
+            if (scheduler.live(job.id)) data.error = error.message?.take(200) ?: ImageNotes.FAILED
         } catch (error: Throwable) {
             if (error is VirtualMachineError && error !is StackOverflowError) throw error
-            if (scheduler.live(job.id)) data.error = "Image generation failed unexpectedly."
+            if (scheduler.live(job.id)) data.error = ImageNotes.FAILED_UNEXPECTEDLY
         } finally {
             scheduler.finish(job.id, success)
             synchronized(lock) { lock.notifyAll() }

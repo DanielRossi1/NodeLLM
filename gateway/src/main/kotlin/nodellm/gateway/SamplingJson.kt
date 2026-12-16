@@ -29,7 +29,7 @@ object SamplingJson {
         fun integer(name: String, fallback: Long): Long {
             val value = data.get(name) ?: return fallback
             Field.number(value, shown(name))
-            return runCatching { value.asBigDecimal.longValueExact() }.getOrElse { throw InvalidField("\"${shown(name)}\" must be a whole number.") }
+            return WholeNumber.long(value, shown(name))
         }
         val seed = data.get("seed")?.takeUnless { it.isJsonNull }?.let { integer("seed",0) }
         val tokens = integer("maximumTokens",512); val topK = integer("topK",0); val lastN = integer("repeatLastN",64)

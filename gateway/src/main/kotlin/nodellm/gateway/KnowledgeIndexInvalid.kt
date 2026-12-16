@@ -24,9 +24,9 @@ internal class KnowledgeIndexInvalid : IllegalStateException(
                 require(primitive("id").isString && primitive("name").isString && primitive("characters").isNumber && primitive("addedAt").isNumber)
                 val id = primitive("id").asString.also { require(UUID.fromString(it).toString() == it) }
                 val name = primitive("name").asString.also { require(it.length <= 128) }
-                val characters = primitive("characters").asBigDecimal.intValueExact()
+                val characters = WholeNumber.int(entry.get("characters"), "characters")
                     .also { require(it in 0..KnowledgeBase.MAX_CHARACTERS) }
-                val addedAt = primitive("addedAt").asBigDecimal.longValueExact().also { require(it >= 0) }
+                val addedAt = WholeNumber.long(entry.get("addedAt"), "addedAt").also { require(it >= 0) }
                 KnowledgeBase.Document(id, name, characters, addedAt)
             }.also { documents -> require(documents.map { it.id }.toSet().size == documents.size) }
         } catch (error: Exception) {

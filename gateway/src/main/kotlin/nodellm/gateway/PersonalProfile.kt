@@ -12,7 +12,7 @@ object PersonalProfile {
     val themes=setOf("system","light","dark","midnight","forest","sand","ocean","contrast")
     fun defaults(profile: JsonObject): JsonObject = profile.apply { fields.keys.forEach { if(!has(it))addProperty(it,"") }; if(!has("theme"))addProperty("theme","") }
     fun update(profile: JsonObject,data: JsonObject): JsonObject {
-        val limits=fields+mapOf("displayName" to 64,"instructions" to 4000,"thinkingEffort" to 64,"approvalMode" to 64,"theme" to 16,"skillsOff" to 600)
+        val limits=fields+mapOf("displayName" to 64,"instructions" to 4000,"thinkingEffort" to 64,"approvalMode" to 64,"theme" to 16,"skillsOff" to 600,"historyKind" to 8)
         require(data.keySet().all { it in limits || it=="historyEnabled" })
         data.entrySet().forEach { (key,value) ->
             if(key=="historyEnabled")require(value.isJsonPrimitive && value.asJsonPrimitive.isBoolean)
@@ -22,6 +22,7 @@ object PersonalProfile {
                 if(key=="thinkingEffort")require(value.asString in setOf("auto","low","medium","high"))
                 if(key=="approvalMode")require(value.asString in setOf("ask","auto_read","auto_allowed"))
                 if(key=="theme")require(value.asString in themes)
+                if(key=="historyKind")require(value.asString in setOf("","all","text","image"))
                 if(key=="skillsOff")require(value.asString.isEmpty() || value.asString.split(',').all { it.matches(SKILL_NAME) })
             }
             profile.add(key,value)

@@ -18,6 +18,14 @@ fun main() {
     val parsed = AppUpdatePolicy.parseLatest(release, "1.2.0")!!
     check(parsed.version == "1.3.0" && parsed.apkName == "nodellm-1.3.0.apk" && parsed.apkUrl.endsWith(".apk") && parsed.sha256Url?.endsWith(".sha256") == true) { parsed.toString() }
     check(AppUpdatePolicy.parseLatest(release, "1.3.0") == null) { "same version is not an update" }
+    check(AppUpdatePolicy.checksumUrl(parsed).endsWith(".sha256")) { "a release with a checksum asset yields its URL" }
+    val unsigned = JsonParser.parseString("""{"tag_name":"v1.3.0","assets":[
+        {"name":"nodellm-1.3.0.apk","browser_download_url":"https://github.com/DanielRossi1/NodeLLM/releases/download/v1.3.0/nodellm-1.3.0.apk"}
+      ]}""").asJsonObject
+    val noChecksum = AppUpdatePolicy.parseLatest(unsigned, "1.2.0")!!
+    check(noChecksum.sha256Url == null)
+    val refusal = runCatching { AppUpdatePolicy.checksumUrl(noChecksum) }.exceptionOrNull()
+    check(refusal?.message == "The release has no checksum; update refused") { "an APK without a checksum asset must be refused before download" }
     val hostile = JsonParser.parseString("""{"tag_name":"v9.9.9","assets":[{"name":"nodellm-9.9.9.apk","browser_download_url":"https://evil.example/nodellm-9.9.9.apk"}]}""").asJsonObject
     check(AppUpdatePolicy.parseLatest(hostile, "1.2.0") == null) { "non-GitHub asset host must be refused" }
     val http = JsonParser.parseString("""{"tag_name":"v9.9.9","assets":[{"name":"nodellm-9.9.9.apk","browser_download_url":"http://github.com/x/nodellm-9.9.9.apk"}]}""").asJsonObject

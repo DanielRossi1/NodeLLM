@@ -22,7 +22,14 @@ svuotavano, e il prefisso veniva ricalcolato.
 - **RAM**: budget di 96 MiB (`kPrefixMemoryBytes`), LRU; un'istantanea più grande del budget non viene tenuta in RAM.
 - **Disco**: `files/prompt-cache/`, un file per istantanea, nome = tag del modello + hash di chiave e token. Scrittura
   atomica (file temporaneo, `fsync`, rename), validazione in lettura (magic, chiave, token esatti, dimensioni), file
-  non valido eliminato. Budget 256 MiB, rimozione dei più vecchi per data di modifica.
+  non valido eliminato. Budget dinamico (`prefix_disk_budget`, calcolato a ogni salvataggio su disco): un ottavo dello
+  spazio disponibile alla cache, cioè spazio libero del volume più i byte già occupati dai file della cache, limitato
+  tra 256 MiB (`kPrefixDiskMinBytes`, il vecchio budget fisso) e 1 GiB (`kPrefixDiskMaxBytes`). Così la cache non si
+  riduce solo perché ha riempito il disco. Con 256 MiB una istantanea da ~100 MB veniva eliminata dal salvataggio di
+  un'altra (log del telefono 16/12: il file a 1300 token rimosso al salvataggio del file a 529 token, poi il turno
+  successivo ricalcolava da zero). Rimozione dei più vecchi per data di modifica; l'istantanea appena scritta non viene
+  mai rimossa. Ogni rimozione registra una riga `Prefix snapshot evicted: tokens=<nome file>, bytes=…, budget=…, used=…`
+  (il nome file è un hash: i token non compaiono nel nome), così una futura miss è spiegabile dal log.
 - **Tag del modello**: FNV-1a 64 di nome, dimensione e data di modifica del file GGUF. Non è l'hash SHA-256 del file: un
   file sostituito con stessa dimensione e stessa data di modifica riuscirebbe a riusare la cache. Il rischio è accettato
   per evitare di leggere 1-2 GB a ogni caricamento; va rivisto se la libreria permette file con mtime invariato.
@@ -41,10 +48,12 @@ svuotavano, e il prefisso veniva ricalcolato.
   streaming salta il warm-up finché non esiste una firma misurata.
 - **Richieste in coda**: non interrompono il warm-up. Una richiesta arrivata durante il warm-up attende il lock nativo e
   riusa l'istantanea che il warm-up sta costruendo, invece di rifare lo stesso prefisso.
-- **Limite**: il warm-up occupa il lock per al massimo 60 s (`RUN_LIMIT_MILLIS`); oltre, si ferma al blocco successivo
-  (64 token). Si ferma anche al cambio del modello o all'inizio di un altro cambio (`PrefixWarmupPolicy.stopReason`).
-  Una richiesta con prefisso diverso attende al più il resto del warm-up prima del proprio prefill: è il costo
-  accettato per non duplicare il prefill di una richiesta corrispondente.
+- **Limite**: il warm-up procede a blocchi di 1024 token (`PrefixWarmupSchedule`). Ogni blocco salva il prefisso al suo
+  termine (`native/prefix-progress.hpp`); un warm-up interrotto riparte dall'ultimo blocco salvato, senza ricominciare. Il
+  limite di un blocco deriva dal tasso di prefill misurato nella firma (`PrefixWarmupPolicy.chunkLimitMillis`, con margine
+  1,25, tra 30 s e 600 s); senza tasso misurato vale 180 s. Un blocco oltre il limite si ferma al batch successivo, senza
+  salvare il blocco. Se l'intero prefisso è già salvato, il warm-up lo ripristina e non decodifica nulla.
+  Una richiesta in coda ferma il warm-up al batch successivo e riusa il blocco più lungo già salvato.
 - Modelli in streaming: saltato se il prefill misurato supera 60 s (`STREAMED_LIMIT_SECONDS`).
 - Nessun gate termico o di batteria: non esiste un segnale verificato su questo dispositivo. Da aggiungere dopo misure.
 - **Log** (tag `NodeLLM`): `Prefix warm-up done: N prefix tokens of M, source=ram|disk|built, ms=…`;
@@ -66,7 +75,7 @@ svuotavano, e il prefisso veniva ricalcolato.
   utente).
 - Il salvataggio su disco avviene nel thread della generazione dopo il prefisso: una scrittura lenta ritarda il primo
   token. Non misurato.
-- Non c'è controllo della RAM disponibile prima di tenere 56 MB di istantanea. Il budget è fisso.
+- Non c'è controllo della RAM disponibile prima di tenere 56 MB di istantanea. Il budget RAM è fisso; il budget disco è dinamico (vedi Disco).
 - Il ripristino avviene con `llama_state_seq_set_data_ext`; la correttezza numerica è verificata solo sul modello tiny.
 
 ## Verifiche
@@ -75,11 +84,13 @@ svuotavano, e il prefisso veniva ricalcolato.
 | --- | --- | --- |
 | Store RAM: cap, LRU, match esatto, sostituzione | PASS | `native/prefix-snapshot-tests.cpp` (check.sh) |
 | File su disco: round trip, chiave/token/troncatura/magic errati eliminati, prune, rimozione per tag | PASS | stesso file |
+| Budget disco dinamico: tabella (minimo 256 MiB, massimo 1 GiB, cache contata come disponibile, valori estremi senza overflow), riga di log di rimozione | PASS | `native/prefix-snapshot-tests.cpp` (check-native.sh) |
 | Logit: prefisso ripristinato da RAM e da disco == decodifica completa | PASS, differenza max 0 | `native/prefix-snapshot-llama-tests.cpp` (streaming-host-tests.sh) |
 | Stato danneggiato rifiutato, contesto vuoto | PASS | stesso file |
 | Politica core: coda, streaming, tag, codec, firma | PASS | `core/.../PrefixCacheChecks.kt` |
-| Generazione completa con proprietario reale e JNI | **non verificato su host** (richiede JNIEnv e template reale) | telefono |
-| Guadagno sul telefono | **non misurato** | telefono |
+| Generazione completa con proprietario reale e JNI | non verificato su host (richiede JNIEnv e template reale); **verificato sul telefono** il 16/12 (n=1) | telefono |
+| Guadagno sul telefono | **misurato in un solo caso** (turno «grazie» dopo un grafico, n=1, 16/12): vedi l'aggiornamento del 16 dicembre, seconda parte | telefono |
+| Budget disco dinamico sul telefono | in uso senza errori (n=1); la riga di rimozione **non è stata osservata**, perché non ci sono state rimozioni | telefono |
 
 ## Guadagno atteso (stima, da verificare)
 
@@ -102,3 +113,99 @@ prefill a qualche centinaio di millisecondi più il tempo di lettura del file (c
   web (`web/tool-controls.js`, `mode()`) è ancora una copia lato client; il lato server è l'unica definizione usata.
 - **Verifica**: `tools/prefix_invariance_checks.py` (template minicpm5 in `native/template-tests/fixtures`) e
   `PrefixKindChecksKt`. Nessuna misura sul telefono.
+
+## Aggiornamento (warm-up progressivo, solo host)
+
+- Causa: con un prefisso di 2869 token e 8,8 token/s il prefisso richiede circa 322 s, ma il limite fisso di 180 s
+  interrompeva il warm-up prima del salvataggio al confine: il lavoro era sempre scartato.
+- Nativo: `plan_prefix` riceve `prefill_until`; il ripristino prova il prefisso intero, poi i blocchi salvati sotto il bersaglio;
+  il salvataggio avviene al bersaglio. Il ripristino dei blocchi vale anche per i turni utente.
+- Verifiche host: `PrefixWarmupScheduleChecks` (ripresa dal blocco salvato, limite proporzionale al tasso, riuso del
+  prefisso intero senza decodifica, annullamento da turno utente, blocco oltre il limite non salvato) con motore finto che
+  segue le regole native; `prefix-progress-tests` (candidati di ripristino); tutti i 410 check Kotlin host PASS.
+- Non verificato: logit di un prefisso ripristinato da blocco rispetto alla decodifica completa, e tempi sul telefono.
+
+
+## Aggiornamento (memoria libera al salvataggio, solo host)
+
+- Causa: una misura sul telefono (5,4 GB, MemAvailable 2,4-2,7 GB a riposo con modello caricato) ha mostrato che il salvataggio
+  non controllava la memoria: il file su disco viene mappato condiviso e riempito (pagine sporche fino a 120-147 MB), poi
+  resta nella page cache. Un riavvio con «System is deadlocked on memory» è avvenuto durante un prefill freddo di 333 s con un
+  salvataggio di 147 MB; la causa non è confermata.
+- Salvataggio: `prefix-snapshot-save.hpp` controlla MemAvailable (lettore iniettabile, stessa regola e riserva di
+  `kv_growth_allowed`) prima di scrivere su disco o in RAM. Sotto la soglia il salvataggio è saltato con una riga di log
+  «Prefix snapshot save skipped: low memory ...» (non un errore); il warm-up si ferma con i blocchi già salvati.
+- Pagine: dopo `fsync` il file scritto viene rilasciato dalla page cache con `posix_fadvise(DONTNEED)`, best-effort.
+- Warm-up: il primo controllo di un blocco freddo verifica la RAM libera (512 MiB: riserva di 256 MiB più margine per il
+  blocco, valore di policy non misurato). Il ripristino da disco non decodifica e non viene trattenuto. Motivo di stop
+  `low-memory`, riportato come interruzione normale.
+- Verifiche host: `prefix-snapshot-guard-tests` (soglia con lettore finto, riga di log, fadvise non supportato) e
+  `prefix-snapshot-safety-tests` invariato; `PrefixWarmupScheduleChecks` (stop `low-memory` con blocchi conservati, nessun
+  ciclo, regola di soglia); tutti i test host prefix/kv-growth PASS.
+- Non verificato: sul telefono (nessun build APK né installazione in questa sessione), la causa del riavvio, la soglia
+  da misurare su MemAvailable, e l'effetto di `fadvise` sulla page cache reale.
+
+## Aggiornamento (14 dicembre 2026, misure sul telefono)
+
+Fonte: `build/screens-20261214T073615Z` (logcat, `mem.tsv`, `notes-summary.txt`); APK `cf44bf7b…`, 479.649.069 byte.
+Modello: Ternary-Bonsai-2-4B-Q2_0 (nome del file nei log), prefisso di 2946 token.
+
+- **Warm-up a blocchi, cache fredda**: tre blocchi salvati.
+
+  | Blocco | Confine | Token nuovi | Prefill | Tasso | Snapshot |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | 1 | 1024 | 1024 | 116,5 s | 8,8 token/s | 86.270.772 byte |
+  | 2 | 2048 | 1024 | 121,4 s | 8,4 token/s | 119.849.780 byte |
+  | 3 | 2869 | 821 | 101,3 s | 8,1 token/s | 146.772.012 byte |
+
+  Completamento in 339,8 s (`Prefix warm-up done … reused=2048`). Ogni blocco è salvato con `disk=mapped ram=page-cache`.
+- **Primo turno del master**: `prefill tokens=118 reused=2869 ms=13564` (13,6 s). Prima, lo stesso prefisso costava circa
+  333 s (run del 13/12, `build/screens-20261213T225510Z/logcat-warmup.txt`, 2948 token, reused 0).
+- **Ricarica dal disco**: `Prefix warm-up done … source=disk, ms=228, reused=2869` (0,2 s).
+- **Correzioni trovate sul telefono e fatte nel sorgente**:
+  - il tasso di prefill era calcolato sul prompt intero: il limite di blocco scendeva a 30 s e il blocco era annullato senza
+    salvataggio (`limit=30000ms … cancelled=true`). Ora `PrefixRate.measure` usa i soli token nuovi (`core/.../PrefixRate.kt`).
+    Il limite resta a 180 s finché non c'è un tasso misurato: in tutti e tre i blocchi del run è `limit=180000ms`.
+  - le chat con tipo derivato restavano congelate come «testo». Regola versione 2 (`gateway/.../ChatKind.kt`,
+    `RULE_VERSION = 2`).
+- **Memoria** (`mem.tsv`): MemAvailable minimo 2.383.832 kB, Dirty massimo 77.392 kB, Writeback massimo 61.716 kB. Swap usata
+  circa 484 MB e 519 MB in due istantanee. PSI e `swappiness` non sono leggibili dalla shell (`Permission denied`).
+- **Riavvio del 14/12**: `sys.boot.reason` = `kernel_panic` (`build/screens-20261214T065957Z-reboot-diag/boot.txt`). La
+  frase «System is deadlocked on memory» è riportata dalla sessione, non trovata con grep nei file `dropbox-*`. Il
+  coinvolgimento della cache non è confermato.
+- **Aperto**: `Cached` resta alto (2,52-2,65 GB nei campioni 07:39-07:44). Il sorgente di `native/prefix-snapshot-write.hpp`
+  (modificato alle 08:53, dopo l'APK delle 08:35) chiama `posix_fadvise` dopo `munmap`: la modifica non è nell'APK provato
+  e non è misurata.
+- **Non verificato**: la correttezza numerica del blocco ripristinato (logit contro decodifica completa) sul telefono; il
+  comportamento di `fadvise` sulla page cache reale; la dimensione del modello (2B o 2-4B), perché il GGUF non è sull'host.
+
+## Aggiornamento (16 dicembre 2026, seconda parte, telefono n=1)
+
+Fonte: `build/screens-20261216-verify2/` e `build/screens-20261216-final2/`; APK `6dc04710…` (457.571.071 byte).
+Nessun FATAL, nessun ANR, nessun riavvio, schermata di blocco mai mostrata.
+
+- **Causa del turno «grazie» freddo dopo un grafico**, in due parti:
+  - il puntatore visivo restava nel messaggio di sistema se un turno precedente citava un grafico. Il puntatore ora dipende
+    solo dal turno utente più recente e dagli strumenti offerti (test `ShortTurnPrefixChecks`);
+  - il budget del disco, fisso a 256 MiB, eliminava l'istantanea da 1300 token: le istantanee pesano 70–106 MB, tre confini
+    superavano il budget, e l'eliminazione era silenziosa. Il budget è dinamico, `clamp((spazio libero + cache)/8, 256 MiB, 1 GiB)`,
+    e ogni rimozione scrive `Prefix snapshot evicted: …`. Test nativi: `disk_budget_table_checks`, `disk_budget_checks`,
+    `evict_line_check`.
+- **Risultati sul telefono**:
+  - «grazie» dopo il grafico: `source=disk boundary=1300 reused=1300`, prefill di 169 token in 18,95 s (prima: `reused=0`,
+    1441 token, 169 s);
+  - turno successivo: reused 1300 di 1616 (316 token, 35,8 s);
+  - «ciao» poi «come stai?»: reused 1300 di 1448 (89,8%).
+- **Turno del grafico**: resta freddo, 1891 token, 211 s, confine 1618. Il blocco strumento del grafico cambia il messaggio di sistema.
+- **Non verificato**: il valore del budget non viene registrato al salvataggio (il log lo riporta solo nelle rimozioni, che non
+  ci sono state). Cache totale 359,5 MiB, spazio libero del dispositivo 53,4 GiB. Un file di cache da 95 MB non ha una riga
+  «saved» corrispondente: origine non spiegata. `std::filesystem::space` su Android non ha causato crash, ma il valore letto
+  non è stato verificato.
+- **Limite superato (prefisso comune più lungo)**: il ripristino prende la copia salvata più lunga i cui token esatti sono un prefisso
+  del prompt (RAM, poi disco; stesso owner e chiave runtime; confronto token per token). Una copia di n token è lo stato esatto dopo
+  quei n token, quindi è valida anche se il messaggio di sistema è cambiato dopo n. Il contesto non viene mai troncato: il resto viene
+  decodificato e salvato al nuovo confine. Verificato su host con modello tiny (`prefix-snapshot-llama`, differenza 0) e con i test
+  `prefix-snapshot`. Sul telefono: da confermare con il log `Prefix reuse ... reused=` sul turno del grafico.
+- **Ordine degli strumenti**: gli strumenti visuali opzionali vanno dopo quelli predefiniti (`NativeToolSchema`), e il blocco grafici
+  dell'istruzione di sistema è l'ultimo tra i blocchi. Il conteggio dei token del prefisso condiviso non è misurato sull'host (nessun GGUF
+  presente): va letto dal telefono.

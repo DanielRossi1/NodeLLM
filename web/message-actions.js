@@ -1,11 +1,18 @@
 import { openDialog } from './dialog-open.js';
-import {splitReasoning} from './message-renderer.js';
+import {splitReasoning} from './message-reasoning-split.js';
 import {includeInContext,parsingState} from './chat-recovery.js';
 import {isTerminal} from './request-state.js';
 import {bind as hold} from './message-hold.js';
 import {placeMenu} from './menu-place.js';
-let binding=null;
+import {isImageRow} from './chat-kind.js';
+import {isImageChatOpen} from './chat-kind-view.js';
+import {onUserReset} from './api.js';
+let binding=null, dropSelection=()=>{};
+// Sign-out or another key: an open menu closes and forgets the message it was opened on.
+onUserReset(()=>dropSelection());
 export function available(message) {
+  // An image chat has no edit or regenerate: those would start a text answer inside it.
+  if(isImageChatOpen()) return message.complete===false?[]:isImageRow(message)?['delete']:['copy','delete'];
   if(message.type==='error' && message.runId && message.outputStarted===true && message.text?.trim())return ['copy'];
   if(message.type==='user')return ['copy','edit','delete'];
   if(message.type==='assistant' && message.complete!==false && message.outputStarted!==false)return ['copy','regenerate','delete'];
@@ -30,6 +37,7 @@ export function bind(read,change) {
   const note=document.querySelector('#message-actions-note'),input=edit.querySelector('textarea');let anchor=null,selected=null;
   const restore=()=>{if(anchor){delete anchor.dataset.actionOpen;if(anchor.isConnected)anchor.focus({preventScroll:true});else document.querySelector('#chat-scroll')?.focus({preventScroll:true});}};
   const close=()=>{for(const dialog of [menu,edit,deletion])if(dialog.open)dialog.close();restore();};
+  dropSelection=()=>{close();anchor=null;selected=null;note.textContent='';};
   const apply=async(mode,text)=>{
     const state=read();
     if(state.busy || state.messages[selected.index]!==selected.message)throw Error('The chat has changed. Reopen the message menu.');
@@ -74,5 +82,5 @@ export function bind(read,change) {
   deletion.querySelector('[data-delete-confirm]').onclick=async()=>{
     deletion.close();try{await apply('delete');}catch(error){note.textContent=error.message;}restore();
   };
-  binding={menu,edit,deletion};return()=>{release();close();binding=null;};
+  binding={menu,edit,deletion};return()=>{release();close();binding=null;dropSelection=()=>{};};
 }

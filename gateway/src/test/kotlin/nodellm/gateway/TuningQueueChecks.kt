@@ -12,17 +12,18 @@ private class QueueBackend(private val onBench: () -> Unit) : InferenceBackend, 
     override fun generate(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
                           cancelled: () -> Boolean, onText: (String) -> Unit) = GenerationOutcome(FinishReason.STOP, 1, 1)
     override fun close() {}
-    // Two decode threads are clearly faster than the default, so a completed sweep has a real, plausible winner.
+    // Three decode threads are clearly faster than the default, so a completed sweep has a real, plausible winner.
     private var decodeThreads = 4
     override fun setThreads(decode: Int, batch: Int) { decodeThreads = decode }
     private var benchRuns = 0
     override fun bench(promptTokens: Int, decodeTokens: Int): DoubleArray {
         benchCalls++; onBench(); Thread.sleep(5)
         // Distinct times per run, as real timings are; identical samples are rejected by the sanity rule.
-        val jitter = (1.0 + 0.002 * (++benchRuns % 3)) * if (decodeThreads == 2) 0.7 else 1.0
+        val jitter = (1.0 + 0.002 * (++benchRuns % 3)) * if (decodeThreads == 3) 0.7 else 1.0
         return doubleArrayOf(10.0 * jitter, promptTokens.toDouble(), 10.0 * jitter, decodeTokens.toDouble())
     }
     override fun thermal() = ThermalReading(0, Double.NaN, null)
+    override fun coolDown(cpuCelsius: Double, limitCelsius: Double, millis: Long) = error("the queue fixture never runs hot")
 }
 
 private var benchCalls = 0

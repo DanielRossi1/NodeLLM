@@ -12,7 +12,7 @@ const location={origin:'https://192.0.2.1:8080',pathname:'/',search:'',hash:(sce
 location.replace=()=>{throw new Error('Injected fixture failure');};
 const store=new Map(scenario.endsWith('saved')?[['nodellm-client-access-v1',JSON.stringify({version:1,secret:oldKey})]]:[]);
 const context=vm.createContext({console,setTimeout,clearTimeout,AbortController,location,
- document:{body:element(),querySelector(s){if(!elements.has(s))elements.set(s,element());return elements.get(s);},
+ document:{body:element(),addEventListener(){},querySelector(s){if(!elements.has(s))elements.set(s,element());return elements.get(s);},
  createElement:element,createTextNode:()=>element()},
  localStorage:{getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)},
  history:{replaceState(){if(scenario.startsWith('blocked'))throw new Error('Injected fixture failure');events.push({kind:'fragment-clear'});location.hash='';}},

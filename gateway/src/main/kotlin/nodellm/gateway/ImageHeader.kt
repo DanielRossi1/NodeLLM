@@ -35,7 +35,7 @@ object ImageHeader {
                     var end = tail.size; while (end > 0 && tail[end - 1].toInt() == 0) end--
                     end >= 2 && tail.u(end - 2) == 0xFF && tail.u(end - 1) == 0xD9
                 }
-                else -> head.le32(4) + 8L <= length
+                else -> Integer.toUnsignedLong(head.le32(4)) + 8L <= length
             }
         }
     }.getOrDefault(false)

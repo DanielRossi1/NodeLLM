@@ -27,7 +27,7 @@ class NodeRuntime(val context: Context) {
     val toolPolicy = ToolPolicy(masterOnly = setOf(nodellm.gateway.McpFindTool.NAME, nodellm.gateway.McpCallTool.NAME),
         initialRules = mapOf(nodellm.gateway.CodeRunTool.NAME to Decision.ASK, "web.search" to Decision.ALLOW, "web.fetch" to Decision.ALLOW, nodellm.gateway.UserQuestion.NAME to Decision.ALLOW, nodellm.gateway.CsvTool.NAME to Decision.ALLOW, nodellm.gateway.DocumentReadTool.NAME to Decision.ALLOW, nodellm.gateway.ProjectWriteTool.NAME to Decision.ASK, nodellm.gateway.ProjectWriteTool.READ to Decision.ALLOW, nodellm.gateway.ProjectListTool.NAME to Decision.ALLOW, nodellm.gateway.ProjectDeleteTool.NAME to Decision.ASK, nodellm.gateway.ProjectMoveTool.NAME to Decision.ASK, nodellm.gateway.BuiltinSkills.NAME to Decision.ALLOW,
         nodellm.gateway.ProjectEditTool.NAME to Decision.ASK, nodellm.gateway.ChatSearchTool.NAME to Decision.ALLOW, nodellm.gateway.ModelSkills.CREATE to Decision.ASK,
-        nodellm.gateway.KnowledgeSearchTool.NAME to Decision.ALLOW, nodellm.gateway.ChartTool.NAME to Decision.ALLOW, nodellm.gateway.DiagramTool.NAME to Decision.ALLOW, nodellm.gateway.WebImageSearchTool.NAME to Decision.ALLOW, nodellm.gateway.BuiltinSkills.RUN to Decision.ALLOW, nodellm.gateway.McpFindTool.NAME to nodellm.gateway.McpFindTool.DEFAULT_DECISION, nodellm.gateway.McpCallTool.NAME to Decision.ASK, nodellm.gateway.DeepResearch.NAME to Decision.ALLOW) +
+        nodellm.gateway.KnowledgeSearchTool.NAME to Decision.ALLOW, nodellm.gateway.ChartTool.NAME to Decision.ALLOW, nodellm.gateway.DiagramTool.NAME to Decision.ALLOW, nodellm.gateway.WebImageSearchTool.NAME to Decision.ALLOW, nodellm.gateway.BuiltinSkills.RUN to Decision.ALLOW, nodellm.gateway.McpFindTool.NAME to nodellm.gateway.McpFindTool.DEFAULT_DECISION, nodellm.gateway.McpCallTool.NAME to Decision.ASK, nodellm.gateway.DeepResearch.NAME to Decision.ALLOW, nodellm.gateway.MathTool.NAME to Decision.ALLOW) +
         nodellm.gateway.BrowserTool.NAMES.associateWith { if (it == "browser.type") Decision.ASK else Decision.ALLOW } + NodePreferences.toolRules(preferences)) { rules ->
         check(NodePreferences.saveToolRules(preferences, rules)) { "Could not save tool policies" }
     }
@@ -55,15 +55,11 @@ class NodeRuntime(val context: Context) {
         modelWanted = { parkedWake.wake() },
         queuesWithoutModel = true)
     private val diagnostics = NodeDiagnostics(this)
-    /** Refused tool calls: one logcat line each with the reason. Debug builds add a bounded, escaped excerpt of the raw call and
-     *  one line per rejected argument set (tool, field names, reason; no values); the master run record keeps the excerpt on the device. */
+    /** Refused tool calls and generation steps: one logcat line each with sizes, reasons and digests, never prompt or output text.
+     *  Debug builds add one line per rejected argument set (tool, field names, reason; no values). */
     init {
         ToolCallDiagnostics.sink = { android.util.Log.w("NodeLLM", it) }
         GenerationStepLog.sink = { android.util.Log.i("NodeLLM", it) }
-        if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            ToolCallDiagnostics.excerptSink = { android.util.Log.w("NodeLLM", it) }
-            GenerationStepLog.excerptSink = { android.util.Log.w("NodeLLM", it) }
-        }
         if ((context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
             ToolCallDiagnostics.argumentSink = { android.util.Log.w("NodeLLM", it) }
     }
@@ -76,25 +72,26 @@ class NodeRuntime(val context: Context) {
     val skillOverrides = NodeSkillStores.overrides(context)
     val builtinSkills = nodellm.gateway.BuiltinSkills(modelSkills) { null }
     val knowledge = nodellm.gateway.KnowledgeBase(java.io.File(context.filesDir, "knowledge"), attachments.store)
-    val mcp = nodellm.gateway.McpServers(java.io.File(context.filesDir, "mcp"), McpSecretCodec(context))
+    /** Android permissions of the service bridges; MainActivity asks for them when the owner turns a service on. */
+    internal val servicePermissions = AndroidServicePermissions(context)
+    val mcp = nodellm.gateway.McpServers(java.io.File(context.filesDir, "mcp"), McpSecretCodec(context),
+        builtin = nodellm.gateway.BuiltinTools.standard(device = AndroidDeviceStatus(context), sources = nodellm.gateway.ServiceSources(
+            calendar = AndroidCalendarSource(context, servicePermissions), contacts = AndroidContactsSource(context, servicePermissions),
+            location = AndroidLocationSource(context, servicePermissions), network = AndroidNetworkSource(context), permissions = servicePermissions)))
     /** Model browser: an offscreen WebView in the :browser process; one live session for the whole node. */
     val browserSessions = nodellm.gateway.BrowserSessions({ AndroidBrowserEngine(context) })
     private val nodeTools = listOf(nodellm.gateway.ProjectEditTool(workspace), nodellm.gateway.ProjectListTool(workspace), nodellm.gateway.ProjectDeleteTool(workspace), nodellm.gateway.ProjectMoveTool(workspace), nodellm.gateway.ChatSearchTool(workspace),
-        modelSkills.CreateTool(builtinSkills::reserved), nodellm.gateway.KnowledgeSearchTool(knowledge), nodellm.gateway.ChartTool, nodellm.gateway.DiagramTool, nodellm.gateway.WebImageSearchTool(),
+        modelSkills.CreateTool(builtinSkills::reserved), nodellm.gateway.KnowledgeSearchTool(knowledge), nodellm.gateway.ChartTool, nodellm.gateway.DiagramTool, nodellm.gateway.WebImageSearchTool(), nodellm.gateway.MathTool,
         nodellm.gateway.McpFindTool(mcp), nodellm.gateway.McpCallTool(mcp)) + nodellm.gateway.BrowserTool.all(browserSessions)
     val toolBroker = ToolBroker(toolPolicy, AndroidTools(context, searchSecret), active, projects = workspace, skills = builtinSkills, documents = attachments.store, nodeTools = nodeTools)
     // Tool conversations span several long model turns plus an approval wait (measured 2–5 min per turn on the phone).
     val conversationStore = ConversationStore(java.io.File(context.filesDir, "conversations"))
-    val conversations = ConversationEngine(engine, toolBroker, active, conversationStore, timeoutMillis = 1_800_000)
+    val conversations = ConversationEngine(engine, toolBroker, active, conversationStore, timeoutMillis = 1_800_000, builtinHints = { mcp.builtinHints() }, externalHints = { mcp.enabledExternalNames() })
     val modelTask = ModelTask()
     val operations = NodeActivity({ !engine.idle() || !imageEngine.idle() }, conversations::busy, toolBroker::busy,
         { modelTask.state in setOf("IMPORTING", "LOADING") })
     val modelPresets = ModelPresets(java.io.File(context.filesDir,"model-presets"))
     val skills = SkillLibrary(java.io.File(context.filesDir, "skills"))
-    /** Startup housekeeping: runs whose chat or project is gone are removed off the UI thread; a repeat finds nothing new. */
-    init { Thread({ runCatching { nodellm.gateway.removeOrphanRuns(conversations, workspace) }
-        .onSuccess { android.util.Log.i("NodeLLM", "Orphan run sweep: removed=${it.removed} kept=${it.kept}") }
-        .onFailure { android.util.Log.w("NodeLLM", "Orphan run sweep failed: ${it.javaClass.simpleName}: ${it.message}") } }, "nodellm-run-sweep").apply { isDaemon = true; start() } }
     val control = AndroidNodeControl(this)
     val prompts = PromptStore(java.io.File(context.filesDir, "prompts"))
     /** Each chat's selected guides, and the owner-keyed copies of packaged guides (see NodeSkillStores). */
@@ -111,6 +108,8 @@ class NodeRuntime(val context: Context) {
         nodeInfo = { diagnostics.snapshot() })
     /** Set by the visible activity: opens the system file picker for a model. */
     @Volatile var modelPicker: (() -> Unit)? = null
+    /** Set by the visible activity: shows the Android permission prompt of one built-in service bridge. */
+    @Volatile var servicePermissionPrompt: ((nodellm.gateway.BuiltinService) -> Unit)? = null
     /** Set by the visible activity: tells the master UI that node state changed. */
     @Volatile var uiListener: (() -> Unit)? = null
     /** True while MainActivity is resumed: phone notifications are posted only when the app is not in front. */
@@ -133,6 +132,11 @@ class NodeRuntime(val context: Context) {
         NodePreferences.migratePort(preferences); backend.systemPrompt = preferences.getString("system-prompt", null) ?: backend.systemPrompt
         backend.harnessPrompt = preferences.getString("harness-prompt", null)?.takeIf { it.isNotBlank() } ?: backend.harnessPrompt; backend.compactionEnabled = preferences.getBoolean("compaction-enabled", false)
     }
+
+    /** Startup housekeeping: runs whose chat or project is gone are removed off the UI thread; a repeat finds nothing new. */
+    init { Thread({ runCatching { nodellm.gateway.removeOrphanRuns(conversations, workspace) }
+        .onSuccess { android.util.Log.i("NodeLLM", "Orphan run sweep: removed=${it.removed} kept=${it.kept}") }
+        .onFailure { android.util.Log.w("NodeLLM", "Orphan run sweep failed: ${it.javaClass.simpleName}: ${it.message}") } }, "nodellm-run-sweep").apply { isDaemon = true; start() } }
 
     fun notifyUi() { uiListener?.invoke() }
 

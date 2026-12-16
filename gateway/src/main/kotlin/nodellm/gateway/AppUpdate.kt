@@ -16,6 +16,9 @@ object AppUpdatePolicy {
         return state to knownVersion
     }
 
+    /** The checksum asset an update must be verified against. A release without one is refused before any APK byte is fetched. */
+    fun checksumUrl(release: Release): String = release.sha256Url ?: error("The release has no checksum; update refused")
+
     fun isNewer(current: String, latestTag: String): Boolean {
         val a = parts(current); val b = parts(latestTag.removePrefix("v"))
         if (a == null || b == null) return false

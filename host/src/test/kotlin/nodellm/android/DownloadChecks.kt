@@ -2,12 +2,12 @@ package nodellm.android
 
 import nodellm.core.ModelRegistry
 import java.io.File
-import java.net.URL
+import java.net.URI
 import java.util.concurrent.CountDownLatch
 import javax.net.ssl.HttpsURLConnection
 
 private class FixtureConnection(private val data: ByteArray, private val offset: Int, private val range: String?,
-                                private val gate: CountDownLatch? = null) : HttpsURLConnection(URL("https://huggingface.co/fixture")) {
+                                private val gate: CountDownLatch? = null) : HttpsURLConnection(URI("https://huggingface.co/fixture").toURL()) {
     override fun connect() = Unit
     override fun disconnect() = Unit
     override fun usingProxy() = false
@@ -22,7 +22,7 @@ private class FixtureConnection(private val data: ByteArray, private val offset:
 }
 
 /** A connection that yields a single byte per attempt before EOF, with a valid resume range each time. */
-private class TrickleConnection(private val data: ByteArray, private val offset: Int) : HttpsURLConnection(URL("https://huggingface.co/fixture")) {
+private class TrickleConnection(private val data: ByteArray, private val offset: Int) : HttpsURLConnection(URI("https://huggingface.co/fixture").toURL()) {
     override fun connect() = Unit
     override fun disconnect() = Unit
     override fun usingProxy() = false

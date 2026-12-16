@@ -1,6 +1,7 @@
 // Run gating from the node's language list: one request per session, fallback when it fails, extension-based gating.
 import assert from 'node:assert/strict';
-import { sandboxLanguages, runLanguageFor, forgetSandboxLanguages, FALLBACK_LANGUAGES } from '../web/sandbox-languages.js';
+import { sandboxLanguages, runLanguageFor, FALLBACK_LANGUAGES } from '../web/sandbox-languages.js';
+import { resetUserState } from '../web/api.js';
 
 const ids = list => list.map(language => language.id);
 const serverList = { languages: [
@@ -31,7 +32,7 @@ assert.equal(runLanguageFor('a.py', []), null, 'an empty server list gates every
 assert.equal(runLanguageFor('src/app.js', first).label, 'JavaScript');
 
 // A dead or malformed node gives the built-in pair, and that answer is not cached: the next open asks again.
-forgetSandboxLanguages();
+resetUserState();
 const offline = async () => { throw new Error('offline'); };
 const fallback = await sandboxLanguages(offline);
 assert.deepEqual(ids(fallback), ['javascript', 'python'], 'fallback is JavaScript and Python');
@@ -41,18 +42,18 @@ assert.deepEqual(ids(FALLBACK_LANGUAGES), ['javascript', 'python']);
 const later = await sandboxLanguages(answering);
 assert.equal(ids(later).includes('lua'), true, 'after a failure the node is asked again');
 
-forgetSandboxLanguages();
+resetUserState();
 const malformed = [{ languages: 'nope' }, { languages: [{ id: 'lua' }] }, { languages: [{ id: 'lua', label: 'Lua', extensions: [3] }] }, {}];
 for (const body of malformed) assert.deepEqual(ids(await sandboxLanguages(async () => body)), ['javascript', 'python'], JSON.stringify(body));
 // One unreadable entry fails the whole answer, so a partial list never hides a language silently.
-forgetSandboxLanguages();
+resetUserState();
 assert.deepEqual(ids(await sandboxLanguages(async () => ({ languages: [serverList.languages[2], { id: 'x' }] }))), ['javascript', 'python']);
 // A request still waiting on one client must not block a caller that holds another client.
-forgetSandboxLanguages();
+resetUserState();
 let release;const stalled=new Promise(done=>{release=done;});
 const waiting=sandboxLanguages(async()=>stalled);
 const direct=await sandboxLanguages(answering);
 assert.equal(ids(direct).includes('lua'), true, 'a second client is answered without waiting');
 release(serverList);await waiting;
-forgetSandboxLanguages();
+resetUserState();
 console.log('Sandbox language checks passed: one request per session, extension gating, fallback and malformed answers not cached');

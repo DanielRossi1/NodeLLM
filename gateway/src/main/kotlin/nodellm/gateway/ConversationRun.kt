@@ -103,6 +103,10 @@ internal class ConversationRun(val identity: Identity, val request: GenerationRe
     var waitingForModel = false
     /** Reasoning block opened by the template for the turns of this run (see [ReasoningStart]); set once at submission. */
     var reasoningPrefilled = false
+    /** Built-in tools switched on when the run was admitted; the step names them only while mcp.call is offered (see [ConversationParameters]). */
+    var builtinTools: List<BuiltinToolHint> = emptyList()
+    /** Enabled external MCP server names read at admission; the step names them only while mcp.tools and mcp.call are offered. */
+    var externalServers: List<String> = emptyList()
     var modelLoading = false
     /** Calls the master denied in this run, keyed by [ConversationDenials.key]; a repeat gets the same refusal text. */
     val deniedCalls = mutableMapOf<String, String>()

@@ -18,7 +18,7 @@ import { initializeTheme } from './theme.js';
 import { bindThemeChoiceSaving, syncThemeWithAccount } from './theme-sync.js';
 import { navigationIcon } from './navigation-icons.js';
 import * as back from './back-navigation.js';
-import { keyboardTracker } from './keyboard-viewport.js';
+import { isEditableElement, keyboardTracker } from './keyboard-viewport.js';
 const handoffError = handoff.cleared ? '' : 'The sign-in code could not be removed from this tab. Close the tab, then open the node address again without the code.';
 // The Skills page is reached from Profile and the composer, so it is not a navigation tab.
 const pages = {chat:['Chat'],node:['Status'],models:['Models'],admin:['Administration'],profile:['Profile'],skills:['Skills']};
@@ -49,10 +49,12 @@ async function access() {
   if (!api.connected()) { openDialog(dialog); return; }
   if (native.available()) return;
   if (!await confirmAction({title:'Disconnect this device?',text:'Disconnect this device from the node?',confirmLabel:'Disconnect',danger:false})) return;
-  drawer.close(); work.clear(); chat.reset().catch(error => toast(error.message)); draft.clear();const forgotten=api.disconnect();render('profile');if(!forgotten)toast('Signed out for now. Clear this site’s data to remove saved access.');
+  const forgotten=api.disconnect();render('profile');if(!forgotten)toast('Signed out for now. Clear this site’s data to remove saved access.');
 }
 /** The + menu's Skills sheet opens the Skills page on one guide (or on the list). */
 window.addEventListener('nodellm:open-skills', event => { skillsLibrary.focus(event.detail); render('skills'); });
+/** The image dock's notice links here when no text model is known; Models is a master page, so only the master can reach it. */
+window.addEventListener('nodellm:open-models', () => render('models'));
 function render(view) {
   if (view === 'history') { drawer.open(); return; }
   const aliases = {server:'admin',clients:'admin',queue:'node',settings:'profile'};
@@ -72,10 +74,13 @@ function render(view) {
   content.querySelectorAll('[data-view]').forEach(button => button.onclick = () => render(button.dataset.view));
   nodeState.refresh(); if (current !== 'chat') content.scrollTop = 0;
 }
+/** The one reset of the screens for a user change: sign-out, a key change, a revoked key or access changed in another tab. Drops the open chat, drawers, draft and work state. */
+function resetScreens() { drawer.close(); work.clear(); draft.clear(); render('chat'); }
+window.addEventListener('nodellm:user-reset', event => { resetScreens(); if (event.detail?.reason === 'revoked') toast('Saved access has expired or was revoked. Sign in with a valid key.'); });
 document.querySelector('#login-close').onclick = () => dialog.close();
 document.querySelector('#login-form').onsubmit = async event => {
   event.preventDefault(); if(handoffError){document.querySelector('#login-error').textContent=handoffError;return;} const input = document.querySelector('#api-key'), button = event.currentTarget.querySelector('[type=submit]'); button.disabled = true;
-  try { await api.connect(input.value.replace(/\s+/g,''),{remember:document.querySelector('#remember-access').checked}); draft.clear();drawer.close();work.clear(); input.value = ''; document.querySelector('#login-error').textContent = ''; dialog.close(); render(current); maybePinSidebar(true); syncThemeWithAccount(); if(api.storageWarning())toast(api.storageWarning()==='save'?'Signed in for this session. Browser storage is unavailable.':'Clear this site’s data to remove previously saved access.'); }
+  try { await api.connect(input.value.replace(/\s+/g,''),{remember:document.querySelector('#remember-access').checked}); resetScreens(); input.value = ''; document.querySelector('#login-error').textContent = ''; dialog.close(); render(current); maybePinSidebar(true); syncThemeWithAccount(); if(api.storageWarning())toast(api.storageWarning()==='save'?'Signed in for this session. Browser storage is unavailable.':'Clear this site’s data to remove previously saved access.'); }
   catch (error) { if(error.code!=='SIGN_IN_SUPERSEDED')document.querySelector('#login-error').textContent = error.message + (error.status===401?' Check that you pasted the full key copied from the app.':''); }
   finally { button.disabled = false; }
 };
@@ -95,13 +100,18 @@ if (native.available()) {
     if(api.hasSavedAccess())document.querySelector('#login-error').textContent='This device already has saved access. Signing in with this key replaces it; Cancel keeps the saved access.';
     dialog.addEventListener('close',()=>{if(!api.connected())restore();},{once:true});openDialog(dialog);}
   else{document.querySelector('#remember-access').checked=api.hasSavedAccess();restore();}
-  window.addEventListener('storage',event=>{if(api.savedAccessChanged(event)){drawer.close();work.clear();draft.clear();chat.reset().catch(error=>toast(error.message));render('profile');toast('Access changed in another tab. Sign in again.');}});
+  window.addEventListener('storage',event=>{if(api.savedAccessChanged(event)){render('profile');toast('Access changed in another tab. Sign in again.');}});
 }
 // The keyboard decision lives in keyboard-viewport.js; this only feeds it the visual viewport and toggles the nav.
-const keyboard = keyboardTracker(window.visualViewport?.width ?? window.innerWidth, window.visualViewport?.height ?? window.innerHeight);
+const keyboard = keyboardTracker();
 function updateKeyboardOpen(resetBaseline = false) {
   const viewport = window.visualViewport; if (!viewport) return;
-  document.body.classList.toggle('keyboard-open', keyboard.update(viewport.width, viewport.height, resetBaseline));
+  const editableFocused = isEditableElement(document.activeElement);
+  document.body.classList.toggle('keyboard-open', keyboard.update(viewport.width, viewport.height, { editableFocused, reset: resetBaseline }));
 }
 window.visualViewport?.addEventListener('resize', () => updateKeyboardOpen());
 window.addEventListener('orientationchange', () => updateKeyboardOpen(true));
+// Focus leaves the element before the focus moves on, so focusout re-checks on the next task.
+document.addEventListener('focusin', () => updateKeyboardOpen());
+document.addEventListener('focusout', () => setTimeout(() => updateKeyboardOpen()));
+updateKeyboardOpen();

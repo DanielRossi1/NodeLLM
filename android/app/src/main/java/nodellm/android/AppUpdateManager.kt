@@ -65,14 +65,12 @@ class AppUpdateManager(private val node: NodeRuntime) {
     private fun downloadedFile(): File? = availableVersion()?.let { File(updateDir(), "nodellm-$it.apk").takeIf { file -> file.isFile && file.length() > 0 } }
     private fun updateDir(): File = File(node.context.cacheDir, "updates").apply { mkdirs() }
     private fun download(release: AppUpdatePolicy.Release) {
+        val expected = hashToken(readHttpsText(AppUpdatePolicy.checksumUrl(release))) ?: error("Checksum asset is unreadable")
         put("downloading", version = release.version, progress = 0)
-        val expected = release.sha256Url?.let { hashToken(readHttpsText(it)) ?: error("Checksum asset is unreadable") }
         val target = File(updateDir(), release.apkName.ifBlank { "nodellm-${release.version}.apk" })
         val temp = File(updateDir(), target.name + ".part")
         streamHttps(release.apkUrl, temp, onProgress = { percent -> if (percent % 5 == 0) put("downloading", version = release.version, progress = percent) })
-        if (expected != null) {
-            val actual = sha256(temp); check(actual == expected) { "Downloaded APK checksum mismatch" }
-        }
+        check(sha256(temp) == expected) { "Downloaded APK checksum mismatch" }
         check(temp.renameTo(target) || target.exists()) { "Could not save the downloaded update" }
         prefs.edit().putString(KEY_APK_URL, release.apkUrl).putString(KEY_APK_NAME, release.apkName).putString(KEY_SHA_URL, release.sha256Url).commit()
         put("downloaded", version = release.version, progress = 100)

@@ -47,6 +47,8 @@ fun main() {
         "RIFF".toByteArray().copyInto(it); it[4] = 22; "WEBPVP8X".toByteArray().copyInto(it, 8); it[24] = 0x63; it[27] = 0x31; it[28] = 0x01
     }
     check(ImageHeader.size(file("x.webp", webp)) == ImageHeader.Size(100, 306) && ImageHeader.complete(root.resolve("x.webp")))
+    val highBitRiff = webp.copyOf().also { it[4] = 0; it[5] = 0; it[6] = 0; it[7] = 0x80.toByte() }
+    check(!ImageHeader.complete(file("riff-high-bit.webp", highBitRiff))) { "A RIFF size with the high bit set is far past a 30-byte file" }
     lifecycle(root.resolve("store"), good)
     println("Image checks passed: header limits, EXIF, truncation, geometry, READY/FAILED lifecycle")
 }

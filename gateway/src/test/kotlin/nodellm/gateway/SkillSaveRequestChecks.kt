@@ -17,8 +17,8 @@ fun main() {
 
     val all = setOf(BuiltinSkills.NAME, UserQuestion.NAME, ModelSkills.CREATE)
     check(DefaultChatTools.names(all) == listOf(BuiltinSkills.NAME, UserQuestion.NAME)) { "default chat omits skills.create" }
-    check(ConversationRoutes.automatic(listOf(BuiltinSkills.NAME, UserQuestion.NAME), false, false, saveSkill = false).isEmpty()) { "no save request, no skills.create" }
-    check(ConversationRoutes.automatic(listOf(BuiltinSkills.NAME), false, false, saveSkill = true) == listOf(ModelSkills.CREATE)) { "save request adds it next to skills.read" }
-    check(ConversationRoutes.automatic(listOf(UserQuestion.NAME), false, false, saveSkill = true).isEmpty()) { "skills.create needs the skill reader" }
+    check(ConversationRoutes.automatic(listOf(BuiltinSkills.NAME, UserQuestion.NAME), false, false, saveSkill = false) == listOf(MathTool.NAME)) { "no save request, no skills.create (the calculator is a default)" }
+    check(ConversationRoutes.automatic(listOf(BuiltinSkills.NAME), false, false, saveSkill = true) == listOf(ModelSkills.CREATE, MathTool.NAME)) { "save request adds it next to skills.read" }
+    check(ConversationRoutes.automatic(listOf(UserQuestion.NAME), false, false, saveSkill = true) == listOf(MathTool.NAME)) { "skills.create needs the skill reader" }
     println("Skill save request checks passed: skills.create follows an explicit IT/EN request or the master's ALLOW, not every chat")
 }

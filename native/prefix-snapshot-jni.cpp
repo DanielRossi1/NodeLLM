@@ -1,5 +1,6 @@
 #include "engine.hpp"
 #include "jni-guard.hpp"
+#include "prefix-snapshot-file.hpp"
 
 namespace {
 // The tag becomes part of a file name: only lowercase hex, so no separator or traversal can reach the path.
@@ -21,6 +22,17 @@ Java_nodellm_android_NativeBackend_nativeConfigurePrefixCache(JNIEnv *env, jobje
         engine.prefix.model_tag = tag;
         engine.prefix.memory.clear();
     } JNI_CATCH_VOID(env)
+}
+
+/** Deletes the snapshot files of one model tag under [directory], e.g. when the model leaves the library. Returns the files removed. */
+extern "C" JNIEXPORT jint JNICALL
+Java_nodellm_android_NativeBackend_nativeRemovePrefixFiles(JNIEnv *env, jobject, jbyteArray directory, jbyteArray model_tag) {
+    try {
+        const std::string path = bytes(env, directory);
+        const std::string tag = bytes(env, model_tag);
+        if (path.empty() || !hex_tag(tag)) throw std::runtime_error("Invalid prefix cache model tag");
+        return remove_prefix_files_of(path, tag);
+    } JNI_CATCH(env, 0)
 }
 
 /** [bytes in RAM, entries in RAM, RAM hits, disk hits, misses, disk saves]; diagnostic only. */

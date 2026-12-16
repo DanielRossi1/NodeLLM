@@ -16,7 +16,7 @@ function cells(line) {
 }
 export function table(root,lines,index,inline) {
   const header = cells(lines[index]), rules = cells(lines[index+1] || '');
-  if (!header || !rules || header.length!==rules.length || !rules.every(cell=>/^:?-{3,}:?$/.test(cell))) return null;
+  if (!header || !rules || header.length!==rules.length || !rules.every(cell=>/^(?::-+:|:-+|-+:|-{3,})$/.test(cell))) return null;
   const wrapper=node('div'), body=node('table'), head=node('thead'), rows=node('tbody');
   wrapper.className='markdown-table'; wrapper.tabIndex=0; wrapper.setAttribute('role','region'); wrapper.setAttribute('aria-label','Table, scroll to read all columns');
   const addRow = (values,parent,tag) => {
@@ -35,11 +35,17 @@ export function table(root,lines,index,inline) {
   body.append(head,rows); wrapper.append(body); root.append(wrapper); return index;
 }
 const marker = line => /^( {0,32})([-*+] |\d+[.)] )(.+)$/.exec(line);
+// A wrapped line without a marker continues the item above it (CommonMark lazy continuation), unless it starts another block.
+const continues = (line, item) => !!item && line.trim() !== '' && !/^\s*(`{3,}|~{3,}|#{1,4}\s|>)/.test(line);
 export function list(root,lines,index,inline) {
   if (!marker(lines[index])) return null;
   const stack=[];
   for (let count=0;index<lines.length && count<512;count++,index++) {
-    const match=marker(lines[index]); if (!match) break;
+    const match=marker(lines[index]);
+    if (!match) {
+      const item=stack.at(-1)?.item; if (!continues(lines[index],item)) break;
+      item.append(document.createTextNode(' ')); inline(item,lines[index].trim()); continue;
+    }
     const indent=match[1].length, ordered=/^\d/.test(match[2]);
     while (stack.length && indent<stack.at(-1).indent) stack.pop();
     if (stack.length && indent===stack.at(-1).indent && ordered!==stack.at(-1).ordered) stack.pop();

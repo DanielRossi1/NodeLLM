@@ -2,6 +2,7 @@ package nodellm.core
 
 import com.google.gson.Gson
 import java.security.MessageDigest
+import java.util.Locale
 
 /** What the self-test result depends on: any change forces a new run (docs/inference-device.md). */
 data class GpuSelfTestKey(val device: String, val driver: String, val fingerprint: String, val modelSha256: String, val build: String) {
@@ -32,7 +33,7 @@ object GpuSelfTestVerdict {
             raw.gpu.error != null -> "the GPU run failed (${raw.gpu.error})"
             raw.decodeTokens <= 0 -> "the GPU decode produced no tokens to compare"
             !raw.firstTopMatch -> "the first token differs between CPU and GPU"
-            raw.maxLogitDiff > MAX_LOGIT_DIFF -> "first-step logits differ by %.2f (limit %.1f)".format(raw.maxLogitDiff, MAX_LOGIT_DIFF)
+            raw.maxLogitDiff > MAX_LOGIT_DIFF -> "first-step logits differ by %.2f (limit %.1f)".format(Locale.ROOT, raw.maxLogitDiff, MAX_LOGIT_DIFF)
             raw.agreeingTokens < Math.ceil(raw.decodeTokens * MIN_AGREEMENT) -> "only ${raw.agreeingTokens} of ${raw.decodeTokens} greedy tokens agree"
             else -> null
         }

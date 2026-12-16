@@ -4,19 +4,20 @@ import * as controls from '../web/tool-controls.js';
 const fields = new Map(),documentListeners=new Map();let focused=0;
 const node = () => ({value:0,textContent:'',hidden:true,disabled:true,attrs:{},setAttribute(k,v){this.attrs[k]=v;},contains:()=>false,focus(){focused++;}});
 for (const id of ['composer-plus','composer-menu','tool-selection-note','chat-effort','chat-effort-value','chat-approvals','chat-approvals-value']) fields.set(id,node());
-const buttons = ['web.search','deep.research','code.run','web.images','mcp.call'].map(tool=>({...node(),dataset:{tool},querySelector:()=>node()}));
+const buttons = ['web.search','deep.research','code.run','web.images','mcp.call'].map(tool=>{const parts={span:node(),small:node()};return {...node(),dataset:{tool},querySelector:selector=>parts[selector]};});
+const smallText = button => button.querySelector('small').textContent;
 fields.get('composer-menu').querySelectorAll = () => buttons;
 const menuListeners=new Map();fields.get('composer-menu').addEventListener=(name,fn)=>menuListeners.set(name,fn);fields.get('composer-menu').removeEventListener=name=>menuListeners.delete(name);
 fields.get('composer-menu').querySelector = () => node(); // the Skills entry inside the menu (it opens the sheet)
 globalThis.document = {querySelector:selector=>fields.get(selector.slice(1)),addEventListener:(name,fn)=>documentListeners.set(name,fn),removeEventListener:name=>documentListeners.delete(name)};
 const listeners=new Map();
 globalThis.window = {addEventListener:(name,fn)=>listeners.set(name,fn),removeEventListener:name=>listeners.delete(name)};
-let fail = false, patches = [], modelTools=true, protocol=null,codeAvailable=true,webTools=[];
+let fail = false, patches = [], modelTools=true, protocol=null,codeAvailable=true,codePolicy='ASK',webTools=[];
 globalThis.fetch = async (path,options) => {
   if (path === '/api/session') return new Response('{"userId":"first"}');
   if (path === '/api/profile' && options.method === 'PATCH') { patches.push(JSON.parse(options.body)); return fail ? new Response('{"message":"Save failed"}',{status:503}) : new Response('{}'); }
   if (path === '/api/profile') return new Response('{"thinkingEffort":"medium","approvalMode":"auto_read"}');
-  if (path === '/api/tools') return new Response(JSON.stringify({tools:[{id:'code.run',available:codeAvailable,ready:true,policy:codeAvailable?'ASK':'DENY'},...webTools]}));
+  if (path === '/api/tools') return new Response(JSON.stringify({tools:[{id:'code.run',available:codeAvailable,ready:true,policy:codeAvailable?codePolicy:'DENY'},...webTools]}));
   if (path === '/api/capabilities') return new Response(JSON.stringify({models:[{tools:modelTools,toolProtocol:protocol}]}));
   throw new Error(path);
 };
@@ -33,19 +34,32 @@ menu.hidden=false;menuListeners.get('click')({target:{closest:()=>null}});assert
 assert.equal(fields.get('chat-effort').value,2); assert.equal(fields.get('chat-approvals').value,1);
 assert.equal(buttons.find(b=>b.dataset.tool === 'code.run').disabled,false);
 assert.ok(buttons.filter(b=>b.dataset.tool !== 'code.run').every(b=>b.disabled));
-const code=buttons.find(b=>b.dataset.tool==='code.run');code.onclick();assert.deepEqual(controls.mode(),['code.run']);
+const code=buttons.find(b=>b.dataset.tool==='code.run');assert.equal(smallText(code),'Off','an enabled row shows Off until it is turned on');code.onclick();assert.equal(smallText(code),'On','a selected row shows On');assert.deepEqual(controls.mode(),['code.run']);code.onclick();assert.equal(smallText(code),'Off');code.onclick();
 modelTools=false;await listeners.get('nodellm:updated')();assert.equal(code.disabled,true);assert.deepEqual(controls.mode(),[]);
 modelTools=true;await listeners.get('nodellm:updated')();assert.equal(code.disabled,false);
 codeAvailable=false;await listeners.get('nodellm:updated')();assert.equal(code.disabled,true,'Code execution is off when no language is turned on');
 codeAvailable=true;await listeners.get('nodellm:updated')();assert.equal(code.disabled,false);code.onclick();assert.deepEqual(controls.mode(),['code.run']);code.onclick();assert.deepEqual(controls.mode(),[]);
 const web=buttons.find(b=>b.dataset.tool==='web.search');
+webTools=[{id:'web.search',available:false,ready:false,policy:'ASK'}];await listeners.get('nodellm:updated')();assert.equal(web.disabled,true);assert.equal(smallText(web),'Setup required','a row that needs setup says so');
+webTools=[];
 webTools=[{id:'web.search',available:false,ready:true,policy:'DENY'},{id:'web.fetch',available:true,ready:true,policy:'ALLOW'}];
 await listeners.get('nodellm:updated')();assert.equal(web.disabled,false);web.onclick();assert.deepEqual(controls.mode(),['web.fetch']);web.onclick();
-webTools[0].available=true;webTools[1].available=false;await listeners.get('nodellm:updated')();web.onclick();assert.deepEqual(controls.mode(),['web.search']);web.onclick();
+webTools[0].available=true;webTools[0].policy='ASK';webTools[1].available=false;await listeners.get('nodellm:updated')();web.onclick();assert.deepEqual(controls.mode(),['web.search']);web.onclick();
 webTools.forEach(tool=>tool.available=false);await listeners.get('nodellm:updated')();assert.equal(web.disabled,true);assert.deepEqual(controls.mode(),[]);
 const mcp=buttons.find(b=>b.dataset.tool==='mcp.call');webTools=[{id:'mcp.tools',available:true,ready:true,policy:'ALLOW'},{id:'mcp.call',available:true,ready:true,policy:'ASK'}];
 await listeners.get('nodellm:updated')();assert.equal(mcp.disabled,false);mcp.onclick();assert.deepEqual(controls.mode(),['mcp.tools','mcp.call'],'MCP offers discovery together with calls');mcp.onclick();
 webTools=[];await listeners.get('nodellm:updated')();assert.equal(mcp.disabled,true,'MCP without configured servers stays off');
+// Regression: a DENY tool (MCP for non-owners, node policy) renders disabled with an explanation, is not toggled by click, and never reaches requests.
+const OWNER_ONLY='Only the node owner can use this';
+webTools=[{id:'mcp.tools',available:true,ready:true,policy:'DENY'},{id:'mcp.call',available:true,ready:true,policy:'DENY'}];
+await listeners.get('nodellm:updated')();assert.equal(mcp.disabled,true,'DENY MCP renders disabled');assert.equal(mcp.title,OWNER_ONLY);
+mcp.onclick();assert.deepEqual(controls.mode(),[],'DENY MCP is not toggled by click');assert.equal(mcp.attrs['aria-pressed'],'false');
+webTools=[{id:'mcp.tools',available:true,ready:true,policy:'ALLOW'},{id:'mcp.call',available:true,ready:true,policy:'DENY'}];
+await listeners.get('nodellm:updated')();assert.equal(mcp.disabled,true,'MCP call denied keeps MCP off even when discovery is allowed');assert.deepEqual(controls.mode(),[]);
+webTools=[];
+codePolicy='DENY';await listeners.get('nodellm:updated')();assert.equal(code.disabled,true,'DENY code execution renders disabled');assert.equal(code.title,OWNER_ONLY);assert.equal(smallText(code),'Denied','a disabled row keeps its reason instead of On/Off');
+code.onclick();assert.deepEqual(controls.mode(),[],'DENY code execution is not toggled by click');codePolicy='ASK';
+await listeners.get('nodellm:updated')();assert.equal(code.disabled,false,'ASK code execution is offered again');code.onclick();assert.deepEqual(controls.mode(),['code.run']);code.onclick();assert.deepEqual(controls.mode(),[]);
 protocol='node-xml-v1';await listeners.get('nodellm:updated')();assert.ok(fields.get('tool-selection-note').textContent.includes('no tool format of its own'),'generic tool format is explained');
 protocol='qwen-xml-v1';await listeners.get('nodellm:updated')();assert.equal(fields.get('tool-selection-note').textContent,'');
 fields.get('chat-approvals').value=2; fields.get('chat-approvals').oninput(); fields.get('chat-approvals').onchange();

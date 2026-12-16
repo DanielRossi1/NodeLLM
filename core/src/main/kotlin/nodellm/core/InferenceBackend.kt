@@ -36,6 +36,8 @@ data class GenerationParameters(
     val cacheOwner: String = "",
     /** Only a live owner-authenticated user.ask answer; request JSON and archived tool text cannot set this. */
     val latestUserReply: String = "",
+    /** A user.ask question was already asked in this run: the decision text then invites no further question in reply. */
+    val questionAsked: Boolean = false,
     /** Size class fixed by a Work run at its first step: injected run messages never change it. Null: decided by the messages. */
     val turnWeight: TurnWeight? = null,
     /** Internal, live format-correction job only; not a profile, API option or model-supplied grammar. */
@@ -50,12 +52,18 @@ data class GenerationParameters(
     val reasoningStage: ReasoningStage = ReasoningStage.FIRST,
     /** Warm-up only: decode the stable system prefix, save it in the prefix cache, then stop without sampling. */
     val prefillOnly: Boolean = false,
+    /** Warm-up chunk only: the prefix ends at this many tokens, saved there (0: the whole stable prefix). See PrefixWarmupSchedule. */
+    val prefillUntil: Int = 0,
     /** Node clock of the conversation run, fixed at its start so every step renders the same date and time; null uses the render time. */
     val nodeClock: ZonedDateTime? = null,
     /** Tool calls are closed for this step although the run offered tools: the sampler bans every call opening (native side). */
     val callsBlocked: Boolean = false,
     /** Per-turn notes (Work file list, project notes, step facts): rendered in the latest user turn, never in the system message, so the system prefix stays byte-stable. */
-    val turnNotes: String = ""
+    val turnNotes: String = "",
+    /** Enabled built-in tools named by the stable prompt when mcp.call is offered; set per step from the switches, never by a client. */
+    val builtinTools: List<BuiltinToolHint> = emptyList(),
+    /** Enabled external MCP server names, master order; named in the system message only while mcp.tools and mcp.call are offered (see [ExternalServerNotice]). */
+    val externalServers: List<String> = emptyList()
 ) {
     val sampling get() = SamplingSettings(maximumTokens,temperature,topP,topK,minP,repeatPenalty,repeatLastN,seed,
         presencePenalty,frequencyPenalty,dryMultiplier,dryBase,dryAllowedLength,dryPenaltyLastN,sequenceBreakers)
@@ -63,9 +71,11 @@ data class GenerationParameters(
         sampling
         require(thinkingEffort in setOf("auto", "low", "medium", "high") && personalInstructions.length <= 6000)
         require(maximumTokens > 0)
+        require(prefillUntil >= 0 && (prefillUntil == 0 || prefillOnly))
         require(temperature.isFinite() && temperature in 0.0..2.0)
         require(topP.isFinite() && topP > 0 && topP <= 1)
         require(tools.size <= MAXIMUM_TOOLS_PER_REQUEST && tools.map { it.name }.distinct().size == tools.size)
+        require(builtinTools.size <= BuiltinToolHint.MAXIMUM && builtinTools.map { it.name }.distinct().size == builtinTools.size)
         require(approvalMode in setOf("ask", "auto_read", "auto_allowed") && skillContext.length <= 16_384)
         require(clientInstructions.length <= 32000 && '\u0000' !in clientInstructions)
         require(cacheOwner.length <= 128)

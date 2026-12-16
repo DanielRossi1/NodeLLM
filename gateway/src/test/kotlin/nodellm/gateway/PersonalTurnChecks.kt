@@ -24,7 +24,7 @@ fun main() {
     check(real.thinkingEffort == "high" && real.personalInstructions.contains("Be brief.")) { "the profile reaches the real turn" }
     check(real.tools.map { it.name } == listOf(BuiltinSkills.NAME, UserQuestion.NAME) && real.cacheOwner.isNotEmpty()) { "default composer tools, keyed by the master" }
     check(synthesized == real) { "synthesized default turn equals the real default turn" }
-    check(PrefixSignature.of(synthesized, 1331, 26_000) == PrefixSignature.of(real, 1331, 26_000)) { "same signature" }
+    check(PrefixSignature.of(synthesized, 1331, PrefixRate(1024, 26_000)) == PrefixSignature.of(real, 1331, PrefixRate(1024, 26_000))) { "same signature" }
     check(PersonalTurn.defaultMaster(storage, master, { "Other skill" }, tools, ToolProtocols.MINICPM_XML).skillContext.startsWith("Other skill")) { "skills are read at synthesis time" }
     println("Personal turn checks passed: synthesized default master turn equals the first real turn's parameters")
 }

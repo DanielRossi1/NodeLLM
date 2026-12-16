@@ -74,8 +74,15 @@ class StreamAccumulator {
     var firstStage = false; private set
     var clipG = false; private set
 
+    /** Weight elements per ggml type (tensors of two or more dimensions): the dominant type names the quantisation. */
+    private val weightElements = HashMap<Int, Long>()
+    /** ggml type holding most weight elements, or null when the table has no weight tensor. */
+    val dominantType: Int? get() = weightElements.maxByOrNull { it.value }?.key
+
     fun add(tensor: TensorSpan) {
         tensors++
+        if (tensor.dims.size >= 2) runCatching { tensor.dims.fold(1L) { total, dimension -> Math.multiplyExact(total, dimension) } }
+            .onSuccess { weightElements.merge(tensor.type, it, Long::plus) } // an overflowing shape is left out of the tally
         when {
             tensor.name.startsWith("model.diffusion_model.") -> diffusionModel = true
             tensor.name.startsWith("cond_stage_model.") -> { condStage = true; if (tensor.name.contains("clip_g") || tensor.name.startsWith("cond_stage_model.1.")) clipG = true }

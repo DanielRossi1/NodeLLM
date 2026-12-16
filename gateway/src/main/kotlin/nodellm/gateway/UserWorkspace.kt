@@ -1,14 +1,13 @@
 package nodellm.gateway
 
-import nodellm.core.AtomicWrite
 import com.google.gson.JsonObject
 import java.io.File
-import java.security.MessageDigest
 import java.util.UUID
 
 /** Platform-private, per-user storage; no caller-supplied filesystem names. */
 class UserWorkspace(private val root: File? = null,attachments: AttachmentStore? = null) {
     private val memory = java.util.concurrent.ConcurrentHashMap<Pair<String,String>,JsonObject>()
+    private val records = WorkspaceRecordStore(root, memory)
     private val lastTimestamps = java.util.concurrent.ConcurrentHashMap<String,Long>()
     private val owners = OwnerWorkspaceLocks()
     private fun <T> owned(user: String,body: ()->T): T = owners.withOwner(user,body)
@@ -26,6 +25,7 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
     /** Model writes, edits, deletes, reads and restores run under the owner lock inside [ProjectWrites] (re-entrant). */
     internal fun <T> ownedProjects(user: String,body: (ProjectWrites)->T): T = owned(user) { body(projects.writes) }
     private val titles = ChatTitles(::read,::write,::removeFile)
+    private val deletion = ChatDeletion(::chat,::listing,::rawNames,::removeFile,paged,links,titles)
     private val branches = ChatBranches(this,paged)
     private val transfers = HistoryTransfers(HistoryExport(this,projects)::snapshot,HistoryImport(this,paged,projects,journal,::read,::write)::restore)
     internal fun historyRoute(user: String,method: String,path: String,body: ByteArray,master: Boolean=false): Reply? = owned(user) { journal.prepare(user);return@owned HistoryRoutes(transfers,this).handle(user,method,path,body,master) }
@@ -46,29 +46,10 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
         val previous = lastTimestamps.getOrPut(user) { listing(user).readable.firstOrNull()?.get("updatedAt")?.asLong ?: 0L }
         return maxOf(System.currentTimeMillis(),previous+1).also { lastTimestamps[user] = it }
     }
-    /** Project text records carry up to a whole file in JSON; every other record keeps the 512 KiB cap. */
-    private fun recordLimit(name: String): Int = if (name.startsWith("project.")) ProjectLimits.MAX_FILE_RECORD_BYTES else 524_288
-    private fun directory(user: String): File? = root?.resolve(MessageDigest.getInstance("SHA-256")
-        .digest(user.toByteArray()).joinToString("") { "%02x".format(it.toInt() and 255) })
+    private fun directory(user: String): File? = records.directory(user)
     private fun read(user: String,name: String): JsonObject? { journal.prepare(user);return readRaw(user,name) }
-    private fun readRaw(user: String, name: String): JsonObject? {
-        val file = directory(user)?.resolve("$name.json")
-        if (file != null) {
-            if (!file.exists()) return null
-            val limit=recordLimit(name)
-            if(file.length()>limit)throw WorkspaceRecordInvalid("Saved workspace record exceeds its limit")
-            val bytes=file.readBytes();return WorkspaceRecordInvalid.checked { JsonInput.objectFrom(bytes,limit) }
-        }
-        return memory[user to name]?.deepCopy()
-    }
-    private fun write(user: String, name: String, value: JsonObject) {
-        val bytes = value.toString().toByteArray()
-        require(bytes.size <= recordLimit(name))
-        val dir = directory(user)
-        if (dir == null) { memory[user to name] = value.deepCopy(); return }
-        check(dir.isDirectory || dir.mkdirs()) { "Cannot create user storage" }
-        AtomicWrite.write(dir.resolve("$name.json"), bytes, "Cannot commit user storage", dir.resolve("$name.partial"))
-    }
+    private fun readRaw(user: String, name: String): JsonObject? = records.readRaw(user,name)
+    private fun write(user: String, name: String, value: JsonObject) = records.write(user,name,value)
     fun profile(user: String): JsonObject = owned(user) { PersonalProfile.defaults(read(user, "profile") ?: JsonObject().apply {
         addProperty("displayName", user); addProperty("instructions", "")
         addProperty("thinkingEffort", PersonalProfile.DEFAULT_THINKING_EFFORT); addProperty("historyEnabled", true)
@@ -86,11 +67,11 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
     /** Deletes the whole storage folder and in-memory records of one user; an unknown user is a no-op. */
     fun purge(user: String) = owned(user) { directory(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.keys.removeAll { it.first == user }; lastTimestamps.remove(user) }
     fun chat(user: String,id: String): JsonObject? = owned(user) {
-        UUID.fromString(id); return@owned (paged.header(user,id)?.let { paged.view(it) } ?: read(user,id))?.also { WorkspaceRecordInvalid.checked { WorkspaceSummary.chat(id,it) } }?.let { titles.decorate(user,it) }?.apply { if(has("projectId")&&!projects.known(user,get("projectId").asString))remove("projectId") }
+        UUID.fromString(id); return@owned (paged.header(user,id)?.let { paged.view(it) } ?: read(user,id)?.let { ChatKind.ensureLegacy(it) { value -> write(user,id,value) } })?.also { WorkspaceRecordInvalid.checked { WorkspaceSummary.chat(id,it) } }?.let { titles.decorate(user,it) }?.apply { if(has("projectId")&&!projects.known(user,get("projectId").asString))remove("projectId") }
     }
     fun saveChat(user: String, id: String?, data: JsonObject): JsonObject = owned(user) {
         require(profile(user).get("historyEnabled").asBoolean) { "Chat history is disabled" }
-        require(data.keySet().containsAll(setOf("title", "messages")) && data.keySet().all { it in setOf("title","messages","projectId") })
+        require(data.keySet().containsAll(setOf("title", "messages")) && data.keySet().all { it in setOf("title","messages","projectId","kind") }); ChatKind.requestedFrom(data)
         val projectId=data.get("projectId")?.also { require(it.isJsonPrimitive&&it.asJsonPrimitive.isString&&projects.known(user,it.asString)) }?.asString
         val title = data.get("title")
         require(title.isJsonPrimitive && title.asJsonPrimitive.isString && title.asString.length in 1..120)
@@ -100,42 +81,48 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
         val key = id ?: UUID.randomUUID().toString()
         if (id != null) { require(chat(user,id) != null) { "Chat unavailable" }; require(paged.header(user,id) == null) { "Use the incremental protocol for this chat" } }
         else check(count(user) < 100) { "Delete a chat before creating another (limit 100)" }
-        val result = data.deepCopy().apply {
-            addProperty("id", key); addProperty("updatedAt",timestamp(user)); addProperty("archived", false)
-        }
+        val result = data.deepCopy().apply { addProperty("id", key); addProperty("updatedAt",timestamp(user)); addProperty("archived", false) }.also { ChatKind.stampSaved(it, id?.let { old -> read(user,old) }, ChatKind.requestedFrom(data), messages.asSequence().map { row -> row.asJsonObject }) }
         val previous=id?.let { chat(user,it)?.get("projectId")?.asString };if(id!=null&&projectId!=null)require(projectId==previous)
         (previous?:projectId)?.let { result.addProperty("projectId",it) };write(user, key, result)
-        return@owned result
+        return@owned ChatKind.withoutMarkers(result)
     }
-    fun archive(user: String, id: String, archived: Boolean): JsonObject = owned(user) {
-        if (paged.header(user,id) != null) return@owned paged.archive(user,id,archived)
-        val value = chat(user, id) ?: throw IllegalArgumentException("Chat unavailable")
-        value.addProperty("archived", archived); write(user, id, value); return@owned value
+    fun archive(user: String, id: String, archived: Boolean, expected: Long? = null): JsonObject = owned(user) {
+        if (paged.header(user,id) != null) return@owned paged.archive(user,id,archived,expected)
+        val raw = read(user, id) ?: throw IllegalArgumentException("Chat unavailable")
+        if (expected != null) {
+            val version = raw.get("version")?.let { WholeNumber.long(it, "version") } ?: 0L
+            if (version != expected) throw ChatVersionConflict()
+        }
+        write(user, id, raw.apply { addProperty("archived", archived) }); return@owned chat(user, id) ?: throw IllegalArgumentException("Chat unavailable")
     }
-    fun delete(user: String, id: String): Boolean = owned(user) {
-        UUID.fromString(id)
-        val remaining=list(user);val original=chat(user,id);val expired=links.pendingDeletion(user,id)
-        paged.delete(user,id); removeFile(user,id); links.delete(user,expired);titles.prune(user,original,remaining.filter { it.get("id").asString!=id });return@owned true
-    }
-    fun createPaged(user: String,title: String,contextEdited: Boolean=false,projectId: String?=null): JsonObject = owned(user) {
+    fun delete(user: String, id: String): Boolean = owned(user) { deletion.delete(user, id) }
+    /** Whether any record of [id] is stored, readable or damaged: removal must find a damaged chat without reading it. */
+    internal fun stored(user: String, id: String): Boolean = owned(user) { UUID.fromString(id); id in storedIds(user) }
+    internal fun requireDeletable(user: String, id: String) = owned(user) { deletion.requireDeletable(user, id) }
+    /** The chat when it reads cleanly, otherwise null; a damaged header is not an error for callers that only need its references. */
+    internal fun readableChat(user: String,id: String): JsonObject? = owned(user) { ChatDeletion.readable { chat(user,id) } }
+    fun createPaged(user: String,title: String,contextEdited: Boolean=false,projectId: String?=null,kind: String?=null): JsonObject = owned(user) {
         if(projectId!=null)require(projects.known(user,projectId))
-        require(profile(user).get("historyEnabled").asBoolean); check(count(user) < 100); return@owned paged.create(user,title,branch=JsonObject().apply { if(contextEdited)addProperty("contextEdited",true);if(projectId!=null)addProperty("projectId",projectId) })
+        require(profile(user).get("historyEnabled").asBoolean); check(count(user) < 100); return@owned paged.create(user,title,branch=JsonObject().apply { if(contextEdited)addProperty("contextEdited",true);if(projectId!=null)addProperty("projectId",projectId);if(kind!=null){ChatKind.stamp(this,ChatKind.requested(kind),explicit=true)} })
     }
+    fun kindChosen(user: String,id: String): Boolean = owned(user) { (paged.header(user,id) ?: read(user,id))?.let(ChatKind::explicit) == true }
     fun migrate(user: String,id: String): JsonObject = owned(user) {
         paged.header(user,id)?.let { return@owned paged.view(it) }
         val old = read(user,id) ?: throw IllegalArgumentException("Chat unavailable")
-        val result = paged.create(user,old.get("title").asString,id,old.getAsJsonArray("messages").map { it.asJsonObject },JsonObject().apply { old.get("projectId")?.let { add("projectId",it) } })
+        val rows = old.getAsJsonArray("messages").map { it.asJsonObject }
+        val result = paged.create(user,old.get("title").asString,id,rows,JsonObject().apply { old.get("projectId")?.let { add("projectId",it) } }.also { ChatKind.stampSaved(it,old,null,rows.asSequence()) })
         removeFile(user,id); return@owned result
     }
     fun removeExchange(user: String,id: String,expected: Long,index: Int): JsonObject = owned(user) {
-        list(user);val expired = links.pendingDeletion(user,id)
+        val listing = listing(user).complete()
+        val expired = links.pendingDeletion(user,id,listing.filter { it.get("id").asString != id })
         val result = paged.removeExchange(user,id,expected,index)
         // The archive is already committed. A failed attachment cleanup must not report a failed deletion.
-        if (runCatching { links.delete(user,expired-links.pendingDeletion(user,id)) }.isFailure) result.addProperty("attachmentCleanupPending",true)
+        if (runCatching { links.delete(user,expired-links.inChat(user,id)) }.isFailure) result.addProperty("attachmentCleanupPending",true)
         return@owned result
     }
     fun detachContext(user: String,id: String,expected: Long) = owned(user) { paged.detach(user,id,expected) }
-    fun rows(user: String,id: String,start: Int) = owned(user) { paged.rows(user,id,start) }
+    fun rows(user: String,id: String,start: Int) = owned(user) { paged.rows(user,id,start) }; internal fun archivedRows(user: String,id: String): List<JsonObject?> = owned(user) { paged.allRows(user,id) }
     fun fork(user: String,id: String,expected: Long,index: Int,mode: String,text: String?) = owned(user) { branches.fork(user,id,expected,index,mode,text) }
     fun renameFamily(user: String,id: String,expected: Long,title: String) = owned(user) { titles.rename(user,chat(user,id) ?: throw IllegalArgumentException("Chat unavailable"),expected,title) }
     fun family(user: String,id: String) = owned(user) { branches.family(user,id) }

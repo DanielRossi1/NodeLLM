@@ -11,6 +11,11 @@ assert.ok(saved.indexOf('Content-Security-Policy') < saved.indexOf('<p>hi</p>'),
 for (const directive of ["default-src 'none'", "connect-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-src 'none'"])
   assert.ok(PREVIEW_CSP.includes(directive), `policy has ${directive}`);
 assert.ok(!PREVIEW_CSP.includes('blob:') && !PREVIEW_CSP.includes('http'), 'no network or blob sources in the policy');
+assert.ok(PREVIEW_CSP.includes("font-src data:"), 'fonts come only from data: URLs');
+// The live frame carries the same policy as a meta, before its script, so a frame served without the header is still restricted.
+const liveFrame = fs.readFileSync(new URL('../web/sandbox-frame.html', import.meta.url), 'utf8');
+assert.ok(liveFrame.includes(`http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"`), 'live frame carries the shared CSP meta');
+assert.ok(liveFrame.indexOf('Content-Security-Policy') < liveFrame.indexOf('<script>'), 'live frame CSP meta precedes its script');
 
 // 2. The sandbox frame script: run it against a fake DOM and check the guards.
 const html = fs.readFileSync(new URL('../web/sandbox-frame.html', import.meta.url), 'utf8');

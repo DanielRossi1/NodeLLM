@@ -23,7 +23,7 @@ internal object PrefixSignatureFiles {
     /** The Work signatures of [tag] that decode, newest first; damaged or chat files are skipped without a log (host-testable). */
     fun workSignatures(directory: File, tag: String): List<PrefixSignature> = listed(directory, tag).mapNotNull { file ->
         runCatching { PrefixSignature.decode(file.readText()) }.getOrNull()
-    }.filter { PrefixSignature.kindOf(it.tools) != PrefixSignature.CHAT }
+    }.filter { PrefixSignature.kindOf(it.tools, it.builtinTools, it.externalServers) != PrefixSignature.CHAT }
 
     /** Deletes any old single-file form, then every signature of [tag] beyond the [KEPT] newest. */
     fun prune(directory: File, tag: String) {

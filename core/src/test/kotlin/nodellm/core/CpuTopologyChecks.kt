@@ -46,10 +46,8 @@ fun main() {
     // Automatic planning never uses the LITTLE cluster, even when a stored batch value asks for more threads.
     check(ThreadPlanning.resolve(true, 1, 2, tri) == ThreadSettings(4, 4) && ThreadPlanning.resolve(true, 1, 8, fourFour) == ThreadSettings(4, 4))
     check(ThreadPlanning.performanceCores(tri) == 4 && ThreadPlanning.performanceCores(twoSix) == 6 && ThreadPlanning.performanceCores(identical) == 8)
-    // Manual counts are kept, and only a heterogeneous SoC warns when they exceed the performance cores.
-    check(ThreadPlanning.resolve(false, 8, 0, fourFour) == ThreadSettings(8, 8) && ThreadPlanning.exceedsPerformanceCores(8, fourFour))
-    check(!ThreadPlanning.exceedsPerformanceCores(4, fourFour) && !ThreadPlanning.exceedsPerformanceCores(8, identical))
-    check(ThreadPlanning.exceedsPerformanceCores(5, tri) && !ThreadPlanning.exceedsPerformanceCores(4, tri))
+    // Manual counts are kept as entered.
+    check(ThreadPlanning.resolve(false, 8, 0, fourFour) == ThreadSettings(8, 8))
 
     // Presets saved before the thread fields read as manual with batch following decode.
     val legacy = com.google.gson.Gson().fromJson("""{"contextSize":2048,"threads":4,"systemPrompt":"","generation":{"maximumTokens":512}}""", ModelPreset::class.java)

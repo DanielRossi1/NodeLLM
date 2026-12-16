@@ -14,8 +14,8 @@ struct SamplingOptions {
     std::string cache_owner; // keeps the KV cache for this owner's next request; empty = clear after use
     int visual_format = 0; // internal correction only: 0 ordinary, 1 chart, 2 diagram
     bool prefilled_reasoning = false; // derived from the exact counted prompt, not a client field
-    float presence_penalty = 0;  // OpenAI-style, -2..2; 0 = disabled
-    float frequency_penalty = 0; // OpenAI-style, -2..2; 0 = disabled
+    float presence_penalty = 0;  // chat-completions style, -2..2; 0 = disabled
+    float frequency_penalty = 0; // chat-completions style, -2..2; 0 = disabled
     float dry_multiplier = 0;    // DRY sampler strength, 0..5; 0 = DRY not added to the chain
     float dry_base = 1.75f;      // 1..4
     int dry_allowed_length = 2;  // 1..20

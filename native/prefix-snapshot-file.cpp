@@ -1,5 +1,6 @@
 #include "prefix-snapshot-file.hpp"
 #include "prefix-snapshot-map.hpp"
+#include "prefix-snapshot-write.hpp"
 #include <cstdio>
 #include <cstring>
 #include <dirent.h>
@@ -7,7 +8,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
-#include <cstdint>
+#include <filesystem>
+#include <system_error>
 
 namespace {
 constexpr char kSuffix[] = ".nlpc";
@@ -72,22 +74,25 @@ bool write_prefix_file(const std::string &path, const PrefixSnapshot &snapshot) 
 
 PrefixFileIssue map_prefix_file(const std::string &path, const std::string &key, const std::vector<int32_t> &tokens,
                                 MappedPrefixState &mapped, std::string &detail) {
-    bool absent = false;
+    const auto invalid = [&](const char *problem) { // corrupt or foreign: deleted, so the next save replaces it
+        std::remove(path.c_str()); detail = std::string(problem) + "; file removed"; return PrefixFileIssue::Invalid;
+    };
     mapped.file.release();
-    const bool opened = mapped.file.open(path, absent);
-    if (absent) return PrefixFileIssue::Absent;
-    size_t body = 0;
-    uint64_t state_size = 0;
-    const char *problem = opened ? prefix_map::parse_header(mapped.file.data(), mapped.file.size(), key, tokens, body, state_size) : "unreadable or empty file";
-    if (!problem) {
-        mapped.state = mapped.file.data() + body; mapped.size = static_cast<size_t>(state_size);
-        touch_modified(path);
-        return PrefixFileIssue::None;
+    switch (mapped.file.open(path)) {
+    case prefix_map::OpenStatus::Absent: return PrefixFileIssue::Absent;
+    // Not corrupt: a transient failure (descriptor limit, I/O error) must not cost a valid snapshot, so the file stays.
+    case prefix_map::OpenStatus::Unreadable: detail = "file could not be opened or mapped; kept"; return PrefixFileIssue::Unreadable;
+    case prefix_map::OpenStatus::Empty: return invalid("empty file");
+    case prefix_map::OpenStatus::Mapped: break;
     }
-    mapped.file.release();
-    std::remove(path.c_str());
-    detail = std::string(problem) + "; file removed";
-    return PrefixFileIssue::Invalid;
+    size_t body = 0; uint64_t state_size = 0;
+    if (const char *problem = prefix_map::parse_header(mapped.file.data(), mapped.file.size(), key, tokens, body, state_size)) {
+        mapped.file.release();
+        return invalid(problem);
+    }
+    mapped.state = mapped.file.data() + body; mapped.size = static_cast<size_t>(state_size);
+    touch_modified(path);
+    return PrefixFileIssue::None;
 }
 
 PrefixFileIssue read_prefix_file(const std::string &path, const std::string &key, const std::vector<int32_t> &tokens,
@@ -120,7 +125,61 @@ std::vector<Candidate> list_files(const std::string &directory, const std::strin
 }
 } // namespace
 
-void prune_prefix_files(const std::string &directory, uint64_t limit, const std::string &keep) {
+namespace {
+/** True when the header at [path] holds [key] and exactly the first [length] of [tokens], with min_tokens < length <= tokens.size(). */
+bool header_prefix_length(const std::string &path, const std::string &key, const std::vector<int32_t> &tokens, size_t min_tokens, size_t &length) {
+    FILE *file = std::fopen(path.c_str(), "rb");
+    if (!file) return false;
+    bool matches = false;
+    char magic[sizeof(prefix_map::kMagic)];
+    uint32_t key_size = 0, count = 0;
+    if (std::fread(magic, 1, sizeof magic, file) == sizeof magic && std::memcmp(magic, prefix_map::kMagic, sizeof magic) == 0 &&
+        std::fread(&key_size, 4, 1, file) == 1 && key_size == key.size()) {
+        std::string stored(key_size, '\0');
+        if (std::fread(stored.data(), 1, key_size, file) == key_size && stored == key &&
+            std::fread(&count, 4, 1, file) == 1 && count > min_tokens && count <= tokens.size()) {
+            std::vector<int32_t> head(count);
+            if (std::fread(head.data(), sizeof(int32_t), count, file) == count &&
+                std::memcmp(head.data(), tokens.data(), count * sizeof(int32_t)) == 0) {
+                length = count;
+                matches = true;
+            }
+        }
+    }
+    std::fclose(file);
+    return matches;
+}
+} // namespace
+
+std::vector<PrefixFileMatch> find_prefix_files(const std::string &directory, const std::string &model_tag, const std::string &key,
+                                               const std::vector<int32_t> &tokens, size_t min_tokens) {
+    std::vector<PrefixFileMatch> matches;
+    if (directory.empty()) return matches;
+    bool ok = false;
+    for (const auto &file : list_files(directory, kSuffix, ok)) {
+        const std::string name = file.path.substr(directory.size() + 1);
+        if (name.compare(0, model_tag.size() + 1, model_tag + "-") != 0) continue; // another model's copies
+        size_t length = 0;
+        if (header_prefix_length(file.path, key, tokens, min_tokens, length)) matches.push_back({file.path, length});
+    }
+    std::sort(matches.begin(), matches.end(), [](const PrefixFileMatch &a, const PrefixFileMatch &b) { return a.tokens > b.tokens; });
+    return matches;
+}
+
+uint64_t prefix_files_bytes(const std::string &directory) {
+    bool ok = false;
+    uint64_t total = 0;
+    for (const auto &file : list_files(directory, kSuffix, ok)) total += file.size;
+    return total;
+}
+
+uint64_t free_bytes_of_volume(const std::string &directory) {
+    std::error_code error;
+    const auto info = std::filesystem::space(directory, error);
+    return error ? 0 : static_cast<uint64_t>(info.available);
+}
+
+void prune_prefix_files(const std::string &directory, uint64_t limit, const std::string &keep, const PrefixEvictionObserver &on_evict) {
     bool ok = false;
     // Only this module's own leftovers: the Kotlin side keeps other *.tmp files (signatures) in the same directory.
     for (const auto &temporary : list_files(directory, ".tmp", ok))
@@ -132,7 +191,9 @@ void prune_prefix_files(const std::string &directory, uint64_t limit, const std:
     for (const auto &file : files) {
         if (total <= limit) break;
         if (file.path == keep) continue;
-        if (std::remove(file.path.c_str()) == 0) total -= file.size;
+        if (std::remove(file.path.c_str()) != 0) continue;
+        total -= file.size;
+        if (on_evict) on_evict(file.path.substr(file.path.find_last_of('/') + 1), file.size, total);
     }
 }
 

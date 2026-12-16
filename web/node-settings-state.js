@@ -1,8 +1,10 @@
 import * as api from './api.js';
+import { pollTimer } from './poll-backoff.js';
 import * as skills from './skills-editor.js';
 import * as approvals from './tool-approvals.js';
 import * as mcp from './mcp-ui.js';
 import * as inferenceDevice from './inference-device.js';
+import { toggleSwitch } from './toggle-switch.js';
 import { confirmAction } from './confirm-dialog.js';
 
 let section = 'network';
@@ -10,11 +12,12 @@ const busyStates = new Set(['IMPORTING', 'LOADING']);
 const taskText = task => ({ IMPORTING: task.message, LOADING: task.message, FAILED: `Last operation failed: ${task.message}`, READY: task.message })[task.state] || '';
 
 export function bind() {
-  let active = true, timer, state = null, lastTask = '';
+  let active = true, state = null, lastTask = '';
   const client = api.sessionClient();
   const field = id => document.getElementById(id);
   const status = message => { if (active) field('node-status').textContent = message; };
   const dirty = new Set();
+  field('node-compaction-slot').replaceWith(toggleSwitch({ id: 'node-compaction', label: 'Compact older turns into a summary when rolling drops them (extra model call, off by default)' }));
   const show = () => {
     document.querySelectorAll('[data-node-panel]').forEach(panel => panel.hidden = panel.dataset.nodePanel !== section);
     document.querySelectorAll('[data-node-section]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.nodeSection === section)));
@@ -107,8 +110,9 @@ export function bind() {
       element.textContent = tool ? tool.ready ? 'Executor ready.' : tool.reason : 'Executor is not available yet.';
     });
   }
+  const poll = pollTimer(() => refresh());
   async function refresh() {
-    clearTimeout(timer);
+    poll.clear();
     if (!active) return;
     try {
       const [node, catalog] = await Promise.all([client('/api/admin/node'), client('/api/tools')]);
@@ -118,10 +122,10 @@ export function bind() {
       // Import/reload results replace toasts: report each change of the model task once.
       if (`${task.state}:${task.message}` !== lastTask) { if (lastTask && taskText(task)) status(taskText(task)); lastTask = `${task.state}:${task.message}`; }
     } catch (error) { status(error.message); }
-    if (active) timer = setTimeout(refresh, state && busyStates.has(state.modelTask?.state) ? 1000 : 5000);
+    if (active) poll.arm(state && busyStates.has(state.modelTask?.state) ? 1000 : 5000);
   }
   const updated = () => refresh();
   window.addEventListener('nodellm:updated', updated);
   refresh();
-  return () => { cleanupSkills(); cleanupApprovals(); cleanupMcp(); active = false; clearTimeout(timer); window.removeEventListener('nodellm:updated', updated); };
+  return () => { cleanupSkills(); cleanupApprovals(); cleanupMcp(); active = false; poll.dispose(); window.removeEventListener('nodellm:updated', updated); };
 }

@@ -29,16 +29,6 @@ object TurnComplexity {
         return OFFER_CUES.any { it in lastLine }
     }
 
-    /**
-     * Tools that every default master chat offers without a toggle: the node skills reader, the skill saver (the node
-     * policy asks the master before each save, and it runs only when the user asks for a procedure) and the question tool.
-     * The app sends them with every turn. They do not decide the class of a turn, which is set by its text alone; any other
-     * tool is "work" and is reported by [offersWork] for the prefix signature only.
-     */
-    val ALWAYS_OFFERED = setOf("skills.read", "skills.create", "user.ask")
-
-    fun offersWork(tools: List<ModelTool>): Boolean = tools.any { it.name !in ALWAYS_OFFERED }
-
     /** The latest turn is the client's reply when one is supplied, otherwise the last user message of the history; null when neither exists. */
     fun weigh(messages: List<ChatMessage>, parameters: GenerationParameters): TurnWeight {
         parameters.turnWeight?.let { return it }

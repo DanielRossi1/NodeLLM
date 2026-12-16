@@ -1,6 +1,7 @@
 package nodellm.android
 
 import nodellm.core.*
+import nodellm.gateway.NativePrompt
 import java.io.File
 class NativeBackend : InferenceBackend {
     @Volatile internal var handle = 0L; private set
@@ -31,7 +32,7 @@ class NativeBackend : InferenceBackend {
         nodellm.core.KvFormatRules.unsupportedReason(descriptor, kv)?.let { throw IllegalArgumentException("KV cache ${kv.label} is not supported: $it") }
         CpuBackend.report["variant"] ?: throw IllegalStateException("CPU backend unavailable: ${CpuBackend.report["error"]}")
         // The resident engine is released before the new allocation, so both never coexist in RAM (see ModelSwap).
-        close()
+        close(); android.util.Log.i("NodeLLM", "Engine load: context=$contextSize threads=$threads streaming=$streaming")
         val replacement = nativeLoad(NativeLoadRequest(file.absolutePath.toByteArray(), contextSize, threads, threadsBatch, kv, batch.batch, batch.microBatch, streaming, if (streaming) StreamingReserve.nativeBytes(descriptor, contextSize, kv, memAvailable()) else 0L, weightsInRam, device == InferenceDevice.GPU, flashMemoryGuard, mtpDrafts))
         check(replacement != 0L) { "The runtime could not load the model: unsupported GGUF, excessive context size or insufficient RAM." }
         val next = try {
@@ -113,7 +114,7 @@ class NativeBackend : InferenceBackend {
 
     @Synchronized
     override fun close() {
-        if (handle != 0L) nativeClose(handle)
+        android.util.Log.i("NodeLLM", "Engine release: wasLoaded=${handle != 0L}"); if (handle != 0L) nativeClose(handle)
         handle = 0; identity = LoadStamp(null, 0L, ++epochCounter); model = null; loadedDevice = InferenceDevice.CPU; parallel = ParallelPlan(1, 0, 0); memorySnapshot=emptyMap(); prefix.forget(); vision.forget()
     }
 
@@ -140,6 +141,7 @@ class NativeBackend : InferenceBackend {
     /** Gives memory back at [level]; false when nothing is loaded or the runtime lacks the trim entry point. See NativeRuntimeJni. */
     @Synchronized fun trim(level: TrimLevel): Boolean = (handle != 0L && NativeRuntimeJni.trim(handle, level)).also { captureMemory() }
     external fun nativeConfigurePrefixCache(handle: Long, directory: ByteArray, tag: ByteArray)
+    external fun nativeRemovePrefixFiles(directory: ByteArray, tag: ByteArray): Int
     external fun nativePrefixStats(handle: Long): LongArray?
     private external fun nativeLoad(request: NativeLoadRequest): Long
     external fun nativeBuffers(handle: Long): Array<String>?; external fun nativeLogLines(): Array<String>; external fun nativeBatchSizes(handle: Long): LongArray // [batch, ubatch] of the loaded context

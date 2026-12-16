@@ -11,7 +11,9 @@ import {append as codeBlock} from './message-code.js';
 const node = (tag,text) => { const value = document.createElement(tag); if (text != null) value.textContent = text; return value; };
 function inline(root,text,depth=0,state=math.budget()) {
   if (depth > 4) { root.append(document.createTextNode(text)); return; }
-  const ordinary = /(`[^`\n]+`|\*\*[^\n]+?\*\*(?!\*)|~~[^\n]+?~~|\*(?![\s*])[^*\n]+?(?<!\s)\*|(?<!\w)_(?!\s)[^_\n]+?(?<!\s)_(?!\w)|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
+  // Spans are bounded: an unclosed marker otherwise scans to the end of the line from every start (quadratic on long lines).
+  // A link destination may hold one balanced pair of parentheses (Wikipedia-style 'Foo_(bar)'). Italic may contain bold.
+  const ordinary = /(`[^`\n]{1,16384}`|\*\*[^\n]{1,16384}?\*\*(?!\*)|~~[^\n]{1,16384}?~~|\*(?![\s*])(?:[^*\n]|\*\*[^*\n]{1,16384}?\*\*){1,16384}?(?<!\s)\*|(?<!\w)_(?!\s)[^_\n]{1,16384}?(?<!\s)_(?!\w)|\[[^\]\n]{1,2048}\]\(https?:\/\/(?:[^()\s]|\([^()\s]*\)){1,2048}\))/g;
   const pattern=new RegExp(`${math.inlineSource}|${ordinary.source}`,'g');
   let cursor = 0, count = 0;
   for (const match of text.matchAll(pattern)) {
@@ -45,7 +47,10 @@ export function render(root,text,depth=0,state=math.budget()) {
       const codeLines = []; index++; while (index < lines.length && !end.test(lines[index])) codeLines.push(lines[index++]);
       const complete=index<lines.length;if(complete)index++;
       // Drawings stay live SVG; Save image/Share render a PNG only on request. Invalid or still streaming: shown as code.
-      const figure = complete && (language === 'chart' ? chart(root, codeLines.join('\n')) : language === 'diagram' ? diagram(root, codeLines.join('\n')) : false);
+      // A json fence is drawn only when its content is a valid chart or diagram; otherwise it stays code.
+      const source = codeLines.join('\n');
+      const figure = complete && (language === 'chart' ? chart(root, source) : language === 'diagram' ? diagram(root, source)
+        : language === 'json' ? (chart(root, source) || diagram(root, source)) : false);
       if (figure) { figure.append(exportActions(figure)); continue; }
       if (complete && language === 'html') { const preview = renderHtmlPreview(codeLines.join('\n')); // isolated, runs only on request
         if (preview) { root.append(preview); preview.append(exportActions(preview, {title: 'page', source: portableHtml(codeLines.join('\n'))})); } }
@@ -65,4 +70,5 @@ export function render(root,text,depth=0,state=math.budget()) {
     const paragraph = node('p'); decorate(paragraph,line); root.append(paragraph); index++;
   }
   if (index < lines.length) root.append(node('p',lines.slice(index).join('\n')));
+  if (depth === 0 && text.length > 128000) root.append(node('p','Message truncated for display'));
 }

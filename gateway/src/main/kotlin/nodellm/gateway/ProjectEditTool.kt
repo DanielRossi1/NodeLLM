@@ -29,7 +29,7 @@ class ProjectEditTool(private val workspace: UserWorkspace) : NodeTool {
         val user = identity.userId; val project = arguments.getValue("project")
         return try {
             val saved = workspace.ownedProjects(user) { writes -> writes.edit(user, project, path, arguments[ProjectBase.BASE_SHA]) { content ->
-                val occurrences = Regex(Regex.escape(old)).findAll(content).count()
+                val occurrences = occurrences(content, old)
                 require(occurrences == 1) {
                     if (occurrences == 0) "The old text was not found in $path. Read the file again and copy the exact passage."
                     else "The old text appears $occurrences times in $path. Include more surrounding lines so it is unique."
@@ -40,6 +40,14 @@ class ProjectEditTool(private val workspace: UserWorkspace) : NodeTool {
         } catch (error: ProjectConflict) { ProjectOutput.conflict(error, path) }
         catch (error: ProjectFileNotFound) { ProjectMissingFile.result(workspace, user, project, error) }
         catch (error: IllegalArgumentException) { ToolExecution(error.message ?: "The edit was not applied.", failed = true) }
+    }
+
+    /** Counts overlapping matches too: "aa" in "aaa" is two candidate passages, so the edit must not pick one of them. */
+    private fun occurrences(text: String, passage: String): Int {
+        var count = 0
+        var at = text.indexOf(passage)
+        while (at >= 0) { count++; at = text.indexOf(passage, at + 1) }
+        return count
     }
 
     companion object { const val NAME = "project.edit_file" }

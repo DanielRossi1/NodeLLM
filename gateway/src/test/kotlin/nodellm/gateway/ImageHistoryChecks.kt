@@ -60,5 +60,9 @@ fun main() {
     val generated = JsonObject().apply { addProperty("type", "assistant"); addProperty("text", ""); addProperty("complete", true); add("attachments", JsonArray().apply { add(attached(meta.id)) }) }
     WorkspaceMessage.validate(generated)
     for (badType in listOf("error", "tool")) check(runCatching { WorkspaceMessage.validate(generated.deepCopy().also { it.addProperty("type", badType) }) }.isFailure) { "attachments on $badType" }
+    // Export turns the generated attachment into a note (files stay out of backups); the inert row must still validate, on assistant too.
+    val exported = HistoryFormat.inert(generated)
+    check(!exported.has("attachments") && exported.getAsJsonArray("attachmentNotes").size() == 1) { "exported generated row keeps a note, not the file reference" }
+    check(runCatching { WorkspaceMessage.validate(exported.deepCopy().also { it.addProperty("type", "error") }) }.isFailure) { "attachment notes on error" }
     println("Image history checks passed: preview isolation, rebuilt turns keep images, journal ids, schema, text-model fallback")
 }

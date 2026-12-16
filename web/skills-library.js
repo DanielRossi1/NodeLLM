@@ -1,9 +1,12 @@
 import * as api from './api.js';
 import { confirmAction } from './confirm-dialog.js';
+import { toggleSwitch } from './toggle-switch.js';
 // Skills page: your own guides. Texts are data: textContent only.
 const origin = { shared: 'Shared by the node', own: 'Yours' };
 const node = (tag, text, className) => { const element = document.createElement(tag); element.textContent = text; if (className) element.className = className; return element; };
 let focusName = null;
+// Sign-out or another key: the skill chosen for the previous user is not focused for the next one.
+api.onUserReset(() => { focusName = null; });
 /** The next Skills page opens with this guide scrolled into view (from the + menu sheet); null: the list. */
 export const focus = name => { focusName = name; };
 const button = (label, onClick, kind = 'secondary') => { const element = node('button', label, kind); element.type = 'button'; element.onclick = onClick; return element; };
@@ -20,6 +23,7 @@ export const markup = () => `<section id="skills-library" class="skills-library"
 
 export function bind() {
   let active = true, revision = 0, catalog = [], off = new Set(), editing = null;
+  const unregister = api.onUserReset(() => { active = false; revision++; catalog = []; off = new Set(); editing = null; });
   const client = api.sessionClient();
   const field = id => document.querySelector(`#${id}`);
   const status = text => { if (active) field('skills-status').textContent = text; };
@@ -48,14 +52,13 @@ export function bind() {
     const article = node('article', '', 'admin-item skill-item'); article.dataset.skill = skill.name;
     const title = node('h3', skill.name); const badges = node('p', origin[skill.source] || skill.source, 'small muted');
     const text = node('p', skill.description, 'skill-description');
-    const label = node('label', '', 'skill-default'), box = node('input'); box.type = 'checkbox'; box.checked = !off.has(skill.name);
-    box.onchange = () => setDefault(skill.name, box.checked); label.append(box, node('span', 'On in new chats'));
+    const toggle = toggleSwitch({ label: 'On in new chats', checked: !off.has(skill.name), onChange: checked => setDefault(skill.name, checked) });
     const details = node('details', '', 'skill-text'), summary = node('summary', 'Full text'); const pre = node('pre', 'Loading…');
     details.append(summary, pre); details.ontoggle = async () => { if (!details.open) return; try { pre.textContent = (await client(`/api/skills/${skill.name}`)).content; } catch (error) { pre.textContent = error.message; } };
     const bar = node('div', '', 'page-actions');
     const edit = async () => openEditor('edit', await client(`/api/skills/${skill.name}`));
     if (skill.source === 'own') { bar.append(button('Edit', edit), button('Delete', async () => { if (await confirmAction({ title: 'Delete this skill?', text: `Delete ${skill.name}?` })) run(() => client(`/api/skills/own/${skill.name}`, { method: 'DELETE' }), 'Skill deleted.'); }, 'secondary danger')); }
-    article.append(title, badges, text, label, details, bar); return article;
+    article.append(title, badges, text, toggle, details, bar); return article;
   }
   async function load() {
     const captured = ++revision;
@@ -72,5 +75,5 @@ export function bind() {
   field('skill-cancel').onclick = closeEditor; field('skills-reload').onclick = load;
   form().onsubmit = event => save(event).catch(error => status(error.message));
   load();
-  return () => { active = false; revision++; };
+  return () => { active = false; revision++; unregister(); };
 }

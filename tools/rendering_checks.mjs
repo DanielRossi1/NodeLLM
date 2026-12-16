@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {render} from '../web/message-markdown.js';
-import {splitReasoning,update} from '../web/message-renderer.js';
+import {update} from '../web/message-renderer.js';
+import {splitReasoning} from '../web/message-reasoning-split.js';
 import { setGlobal } from './test_globals.mjs';
 class Node {
   constructor(tag='text',text=''){this.tag=tag;this.value=text;this.children=[];this.dataset={};this.style={};this.attributes={};}

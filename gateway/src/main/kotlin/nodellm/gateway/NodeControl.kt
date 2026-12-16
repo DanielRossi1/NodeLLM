@@ -46,6 +46,8 @@ interface NodeControl {
     fun retuneThreads(): Map<String, Any?> = throw UnsupportedOperationException("Thread tuning is available only on the phone")
     fun pickModel()
     fun reloadModel()
+    /** Shows the Android permission prompt of one built-in service bridge; the answer arrives on the phone, not in this call. */
+    fun requestServicePermission(service: BuiltinService) { throw NodeBusy("Android permissions are requested only on the phone") }
 }
 
 /** Raised by NodeControl when the requested change conflicts with the node state. */

@@ -10,12 +10,14 @@ storage_sources+=(android/app/src/main/java/nodellm/android/AndroidModelReposito
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelStorage.kt)
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelLoadPlan.kt android/app/src/main/java/nodellm/android/ProjectorPair.kt android/app/src/main/java/nodellm/android/ProjectorAdmin.kt) # projector-aware load plan
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelSelection.kt)
+storage_sources+=(android/app/src/main/java/nodellm/android/ImageModelMemory.kt) # library RAM verdict of image models
 storage_sources+=(android/app/src/main/java/nodellm/android/FixedPromptCount.kt) # result type of the fixed-prompt stand-in
 storage_sources+=(android/app/src/main/java/nodellm/android/ModelAutomaticLimits.kt) # Automatic limits through LoadPlanner
 storage_sources+=(android/app/src/main/java/nodellm/android/DownloadMessages.kt) # used by ModelStorage.import
 storage_sources+=(android/app/src/main/java/nodellm/android/LoadRecoveryGate.kt) # used by ModelStorage.restore
 storage_sources+=(android/app/src/main/java/nodellm/android/NetworkStatus.kt) # used by AndroidModelRepository downloads
 storage_sources+=(android/app/src/main/java/nodellm/android/DownloadNetworkWatch.kt) # started by AndroidModelRepository
+storage_sources+=(android/app/src/main/java/nodellm/android/NativeHandleLease.kt android/app/src/main/java/nodellm/android/DiffusionGpuProbe.kt) # image engine lifetime and GPU probe
 # Same-module core properties retain the smart casts used by the Android product compilation.
 for name in ModelDescriptor ModelRegistry ModelDescriptorRefresh ModelData GgufMetadata GgufHeaderInput KvShapeReader CpuTopology ThreadPlanning ModelSizeLimit RememberedModel BatchPlanning ModelPresets; do
   storage_sources+=("core/src/main/kotlin/nodellm/core/$name.kt")
@@ -36,3 +38,11 @@ java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" 
   nodellm.android.SelectionRollbackChecksKt "$run_dir/selection"
 java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
   nodellm.android.ProjectorLoadChecksKt "$run_dir/projector"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.TextMemoryChecksKt "$run_dir/text-memory"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.ModelRemovalChecksKt "$run_dir/model-removal"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.ImageMemoryChecksKt "$run_dir/image-memory"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/checks.jar:$runtime_classpath" \
+  nodellm.android.DiffusionLifetimeChecksKt

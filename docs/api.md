@@ -34,7 +34,7 @@ gli scope `inference:submit`, `jobs:read`, `jobs:cancel`.
 | `seed` | Estensione locale: intero 0–4294967294 o null per seed casuale |
 | `n` | Assente oppure 1 |
 | `user` | Stringa fino a 256 caratteri, ignorata; non cambia identità o permessi |
-| `presence_penalty`, `frequency_penalty` | Numeri da -2 a 2 (compatibili con OpenAI), predefinito 0 = nessun effetto; si sommano a `repeat_penalty` |
+| `presence_penalty`, `frequency_penalty` | Numeri da -2 a 2 (compatibili con lo standard chat-completions), predefinito 0 = nessun effetto; si sommano a `repeat_penalty` |
 | `dry_multiplier` | Estensione locale: 0–5; predefinito 0 disattiva il campionatore DRY (penalità per sequenze ripetute) |
 | `dry_base` | Estensione locale: 1–4; predefinito 1.75; usato solo con DRY attivo |
 | `dry_allowed_length` | Estensione locale: intero 1–20; predefinito 2; lunghezza di sequenza tollerata prima della penalità |

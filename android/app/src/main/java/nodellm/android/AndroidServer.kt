@@ -3,6 +3,7 @@ package nodellm.android
 import fi.iki.elonen.NanoHTTPD
 import nodellm.gateway.*
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.net.Socket
 
@@ -93,7 +94,24 @@ class AndroidServer private constructor(private val node: NodeRuntime, private v
     private fun early(session: IHTTPSession, value: Reply) = unread(session, reply(value))
     /** Close any response whose declared body was not consumed, including successful static GETs. */
     private fun unread(session: IHTTPSession, response: Response) = response.apply {
-        if (session.headers["transfer-encoding"] != null || session.headers["content-length"].let { it != null && it != "0" }) closeConnection(true)
+        if (session.headers["transfer-encoding"] != null || session.headers["content-length"].let { it != null && it != "0" }) {
+            drain(session); closeConnection(true)
+        }
+    }
+    /**
+     * Reads up to [ConnectionLimits.UNREAD_DRAIN_BYTES] of the declared body before the close, so the close does not reset
+     * the client before it reads the status. The read runs under the request's deadline; a failed read just stops.
+     */
+    private fun drain(session: IHTTPSession) {
+        var remaining = minOf(session.headers["content-length"]?.toLongOrNull() ?: 0L, ConnectionLimits.UNREAD_DRAIN_BYTES.toLong())
+        val buffer = ByteArray(4096)
+        try {
+            while (remaining > 0) {
+                val count = session.inputStream.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                if (count < 0) break
+                remaining -= count
+            }
+        } catch (_: IOException) {}
     }
     private fun reply(value: Reply): Response {
         val status = Response.Status.lookup(value.status) ?: Response.Status.INTERNAL_ERROR

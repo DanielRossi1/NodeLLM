@@ -28,15 +28,14 @@ fun main() {
     check(runCatching { MiniCpmDialects.parse(refused) }.exceptionOrNull() is ToolProtocolError) { "unclosed call stays refused" }
     val brokenHermes = "<tool_call>{\"name\": \"code.run\", \"arguments\": {\"code\": \"x\""
     check(runCatching { MiniCpmDialects.parse(brokenHermes).calls }.getOrDefault(emptyList()).isEmpty()) { "broken Hermes never executes" }
-    // Excerpt: 400 head and 200 tail characters, control characters escaped, one line.
+    // Logcat never receives call text: a refusal logs its protocol, length and reason only.
     val raw = "A".repeat(500) + "B".repeat(300) + "\n\t" + "C".repeat(150)
-    val excerpt = ToolCallDiagnostics.excerpt(raw)
-    check(excerpt == "A".repeat(400) + " ... " + "B".repeat(48) + "\\u000a\\u0009" + "C".repeat(150)) { "bounded head and tail, controls escaped: $excerpt" }
     val lines = mutableListOf<String>()
-    ToolCallDiagnostics.excerptSink = { lines += it }
+    ToolCallDiagnostics.sink = { lines += it }
     ToolCallDiagnostics.refused("minicpm-xml", raw, "XML: stray")
-    ToolCallDiagnostics.excerptSink = {}
-    check(lines.single().startsWith("Tool call excerpt: protocol=minicpm-xml length=${raw.length} text=\"")) { "excerpt line for logcat" }
+    ToolCallDiagnostics.sink = {}
+    check(lines.single() == "Tool call refused: protocol=minicpm-xml length=${raw.length} reason=XML: stray") { "refusal line: $lines" }
+    check(lines.none { it.contains("AAAA") }) { "no call text in diagnostics" }
     // Self-correction: the refusal carries a format example that the same protocol parses back to the same code.
     val tools = listOf(CodeRunTool.schema(false))
     for (protocol in listOf(ToolProtocols.MINICPM_XML, ToolProtocols.QWEN_XML, ToolProtocols.HERMES_JSON)) {
@@ -51,5 +50,5 @@ fun main() {
     val chat = CodeRunTool.schema(false)
     check(!chat.accepts(mapOf("language" to "python")) && chat.accepts(mapOf("language" to "python", "code" to "print(1)"))) { "code and language required" }
     check(ArgumentCorrection.message(chat, nodellm.core.ToolCall("id", CodeRunTool.NAME, mapOf("language" to "python"))).contains("Missing required string fields: code")) { "missing field reason" }
-    println("Tool dialect checks passed: tag spacing, dialect labels, bounded excerpts, format examples, required arguments")
+    println("Tool dialect checks passed: tag spacing, dialect labels, refusal lines without call text, format examples, required arguments")
 }

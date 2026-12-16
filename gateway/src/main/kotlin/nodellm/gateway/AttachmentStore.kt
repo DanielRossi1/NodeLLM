@@ -6,31 +6,25 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 private val SHA256_HEX = Regex("[0-9a-f]{64}")
-
-data class AttachmentLimits(val fileBytes: Long = 16L shl 20, val userBytes: Long = 64L shl 20, val userFiles: Int = 64,
-                            val chunkBytes: Int = AttachmentRoutes.RAW_CHUNK_BYTES, val characters: Int = 400_000, val pages: Int = 200,
-                            /** An upload declared but not completed within this time is deleted and stops counting. */
-                            val uploadMillis: Long = 60L * 60_000,
-                            val image: ImageLimits = ImageLimits())
-
-data class AttachmentMeta(val id: String, val name: String, val bytes: Long, val received: Long = 0, val sha256: String? = null,
-                          val state: String = "UPLOADING", val kind: String? = null,
-                          val mime: String? = null, val pages: Int? = null, val characters: Int? = null,
-                          val usable: Boolean = false, val reason: String? = null, val createdAt: Long = System.currentTimeMillis(),
-                          /** Prepared image size after EXIF orientation and downscale; null for documents. */
-                          val width: Int? = null, val height: Int? = null)
-
-enum class AttachmentQuotaReason { FILE_SIZE, STORAGE }
-class AttachmentQuota(message: String, val reason: AttachmentQuotaReason = AttachmentQuotaReason.STORAGE) : IllegalStateException(message)
-
-/** Private per-user attachment files: original bytes, prepared text and an atomically replaced manifest. */
+/**
+ * Private per-user attachment files: original bytes, prepared text and an atomically replaced manifest.
+ * Locking: [index] orders quota decisions (create, purge). Each attachment's writes hold its stripe of [locks], so a read never
+ * waits for another attachment's fsync. Reads are lock-free: manifests are replaced by atomic rename. Nesting is index, then stripe.
+ */
 class AttachmentStore(private val root: File, val limits: AttachmentLimits = AttachmentLimits(),
                       private val clock: () -> Long = System::currentTimeMillis,
                       /** Monotonic milliseconds: upload expiry must not follow wall-clock jumps ([clock] only labels creation). */
-                      private val ticks: () -> Long = { System.nanoTime() / 1_000_000 }) {
+                      private val ticks: () -> Long = { System.nanoTime() / 1_000_000 },
+                      /** Receives the [AtomicWrite] stages of manifest writes; checks use it to slow the fsync. */
+                      private val stage: (String) -> Unit = {}) {
     private val gson = Gson()
-    private val uploadStarted = HashMap<String, Long>()
+    private val index = Any()
+    /** Lock stripes: an attachment's writes always take the same stripe, so unrelated attachments only rarely wait for each other. */
+    private val locks = Array(64) { Any() }
+    /** When each attachment entered its current state. A restart forgets it, so the timer starts when the record is first seen. */
+    private val stateSince = ConcurrentHashMap<String, Long>()
 
     private fun user(user: String) = root.resolve(MessageDigest.getInstance("SHA-256").digest(user.toByteArray())
         .joinToString("") { "%02x".format(it.toInt() and 255) })
@@ -41,36 +35,39 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
     fun preparedImage(user: String, id: String) = folder(user, id).resolve("prepared.png")
     fun preparedImagePartial(user: String, id: String) = folder(user, id).resolve("prepared.png.partial")
 
-    @Synchronized fun commitImage(user: String, id: String) {
+    private fun <T> locked(id: String, work: () -> T): T = synchronized(locks[(id.hashCode() and Int.MAX_VALUE) % locks.size]) { work() }
+
+    fun commitImage(user: String, id: String) = locked(id) {
         val meta = get(user, id) ?: throw NoSuchElementException("Attachment was deleted during preparation")
         check(meta.state == "PREPARING") { "Preparation is not active" }
         AtomicWrite.commit(preparedImagePartial(user, id), preparedImage(user, id), "Could not save the prepared image.")
     }
 
-    @Synchronized fun get(user: String, id: String): AttachmentMeta? = runCatching { folder(user, id) }.getOrNull()
+    fun get(user: String, id: String): AttachmentMeta? = runCatching { folder(user, id) }.getOrNull()
         ?.resolve("meta.json")?.takeIf { it.isFile }?.let { runCatching { gson.fromJson(it.readText(), AttachmentMeta::class.java) }.getOrNull() }
 
-    @Synchronized fun list(user: String): List<AttachmentMeta> = user(user).listFiles()?.filter { it.isDirectory }
-        ?.mapNotNull { runCatching { get(user, it.name) }.getOrNull() }?.sortedByDescending { it.createdAt } ?: emptyList()
+    fun list(user: String): List<AttachmentMeta> = user(user).listFiles()?.filter { it.isDirectory }
+        ?.mapNotNull { runCatching { get(user, it.name) }.getOrNull() }?.sortedWith(compareByDescending<AttachmentMeta> { it.createdAt }.thenBy { it.id }) ?: emptyList()
 
-    @Synchronized fun create(user: String, name: String, bytes: Long, sha256: String?): AttachmentMeta {
+    fun create(user: String, name: String, bytes: Long, sha256: String?): AttachmentMeta {
         require(name.isNotBlank() && name.length <= 128 && name.none { it < ' ' || it == '/' || it == '\\' })
         require(sha256 == null || sha256.matches(SHA256_HEX))
         if (bytes !in 1..limits.fileBytes) throw AttachmentQuota("The file exceeds the ${limits.fileBytes shr 20} MiB limit.", AttachmentQuotaReason.FILE_SIZE)
-        expireAbandoned(user)
-        val existing = list(user)
-        val usedBytes = user(user).takeIf { it.isDirectory }?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
-        if (existing.size >= limits.userFiles || usedBytes + bytes > limits.userBytes)
-            throw AttachmentQuota("Attachment storage is full: delete old attachments.")
-        val meta = AttachmentMeta(UUID.randomUUID().toString(), name, bytes, sha256 = sha256, createdAt = clock())
-        save(user, meta); uploadStarted[meta.id] = ticks()
-        return meta
+        synchronized(index) {
+            val existing = expireAbandoned(user, list(user))
+            val used = storedBytes(user) + reservedBytes(user, existing)
+            if (existing.size >= limits.userFiles || used + bytes > limits.userBytes)
+                throw AttachmentQuota("Attachment storage is full: delete old attachments.")
+            val meta = AttachmentMeta(UUID.randomUUID().toString(), name, bytes, sha256 = sha256, createdAt = clock())
+            save(user, meta); stateSince[meta.id] = ticks()
+            return meta
+        }
     }
 
     /** Appends one chunk at exactly the received offset; a torn previous write is truncated first. */
-    @Synchronized fun append(user: String, id: String, offset: Long, data: ByteArray): AttachmentMeta {
-        expireAbandoned(user)
+    fun append(user: String, id: String, offset: Long, data: ByteArray): AttachmentMeta = locked(id) {
         val meta = get(user, id) ?: throw NoSuchElementException("Attachment not found.")
+        if (timedOut(meta, ticks())) { deleteLocked(user, id); throw NoSuchElementException("Attachment not found.") }
         check(meta.state == "UPLOADING") { "Upload already finished." }
         require(offset == meta.received && data.size in 1..limits.chunkBytes && meta.received + data.size <= meta.bytes) {
             "Invalid chunk offset or size: expected offset ${meta.received}."
@@ -78,33 +75,53 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
         RandomAccessFile(original(user, id), "rw").use { file ->
             file.setLength(meta.received); file.seek(meta.received); file.write(data); file.fd.sync()
         }
-        return meta.copy(received = meta.received + data.size).also { save(user, it) }
+        meta.copy(received = meta.received + data.size).also { save(user, it) }
     }
 
-    @Synchronized fun update(user: String, id: String, change: (AttachmentMeta) -> AttachmentMeta): AttachmentMeta =
-        change(get(user, id) ?: throw NoSuchElementException("Attachment not found.")).also { save(user, it) }
-
-    @Synchronized fun writePrepared(user: String, id: String, text: String) {
-        val meta=get(user,id) ?: throw NoSuchElementException("Attachment was deleted during preparation")
-        check(meta.state=="PREPARING") { "Preparation is not active" }
-        atomic(prepared(user,id),text.toByteArray())
+    fun update(user: String, id: String, change: (AttachmentMeta) -> AttachmentMeta): AttachmentMeta = locked(id) {
+        val before = get(user, id) ?: throw NoSuchElementException("Attachment not found.")
+        change(before).also { save(user, it); if (it.state != before.state) stateSince[id] = ticks() }
     }
 
-    /** Uploads still UPLOADING after [AttachmentLimits.uploadMillis] are removed with their bytes, freeing quota. */
-    private fun expireAbandoned(user: String) {
-        val now = ticks() // An upload from before a restart has no start tick: its budget begins when first seen.
-        list(user).forEach { meta ->
-            if (meta.state != "UPLOADING") uploadStarted.remove(meta.id)
-            else if (now - uploadStarted.getOrPut(meta.id) { now } > limits.uploadMillis) delete(user, meta.id)
-        }
+    fun writePrepared(user: String, id: String, text: String) = locked(id) {
+        val meta = get(user, id) ?: throw NoSuchElementException("Attachment was deleted during preparation")
+        check(meta.state == "PREPARING") { "Preparation is not active" }
+        atomic(prepared(user, id), text.toByteArray())
+    }
+
+    /** Clock-based expiry: an UPLOADING or PREPARING record older than [AttachmentLimits.uploadMillis] in that state is abandoned. */
+    private fun timedOut(meta: AttachmentMeta, now: Long): Boolean {
+        if (meta.state != "UPLOADING" && meta.state != "PREPARING") { stateSince.remove(meta.id); return false }
+        return now - stateSince.getOrPut(meta.id) { now } > limits.uploadMillis
+    }
+
+    /** One sweep per create: returns the records that remain. Caller holds [index]; each deletion takes the record's stripe. */
+    private fun expireAbandoned(user: String, metas: List<AttachmentMeta>): List<AttachmentMeta> {
+        val now = ticks()
+        return metas.filterNot { meta -> timedOut(meta, now) && locked(meta.id) { reclaimLocked(user, meta.id, now) } }
+    }
+
+    /** Deletes the record if it is still timed out under its stripe; true when it is gone. */
+    private fun reclaimLocked(user: String, id: String, now: Long): Boolean {
+        val current = get(user, id)
+        if (current != null && !timedOut(current, now)) return false
+        deleteLocked(user, id)
+        return true
     }
 
     /** Deletes every attachment folder of one user, including the manifests. */
-    @Synchronized fun purge(user: String) { user(user).takeIf { it.exists() }?.let { check(it.deleteRecursively()) } }
+    fun purge(user: String) {
+        synchronized(index) {
+            list(user).forEach { meta -> locked(meta.id) { deleteLocked(user, meta.id) } }
+            user(user).takeIf { it.exists() }?.let { check(it.deleteRecursively()) }
+        }
+    }
 
-    @Synchronized fun delete(user: String, id: String): Boolean {
+    fun delete(user: String, id: String): Boolean = locked(id) { deleteLocked(user, id) }
+
+    private fun deleteLocked(user: String, id: String): Boolean {
+        stateSince.remove(id)
         val folder = runCatching { folder(user, id) }.getOrNull() ?: return false
-        uploadStarted.remove(id)
         return folder.isDirectory && folder.deleteRecursively()
     }
 
@@ -117,10 +134,17 @@ class AttachmentStore(private val root: File, val limits: AttachmentLimits = Att
         return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
     }
 
+    /** Bytes on disk under the user's folder: manifests, originals and prepared text. */
+    private fun storedBytes(user: String): Long = user(user).takeIf { it.isDirectory }?.walkTopDown()?.filter { it.isFile }?.sumOf { it.length() } ?: 0L
+
+    /** Declared bytes not yet on disk for uploads in progress, so that parallel uploads cannot exceed the user quota. */
+    private fun reservedBytes(user: String, metas: List<AttachmentMeta>): Long =
+        metas.filter { it.state == "UPLOADING" }.sumOf { (it.bytes - original(user, it.id).length()).coerceAtLeast(0L) }
+
     private fun save(user: String, meta: AttachmentMeta) = atomic(folder(user, meta.id).resolve("meta.json"), gson.toJson(meta).toByteArray())
     private fun atomic(target: File, bytes: ByteArray) {
         val parent = target.parentFile!!
         check(parent.isDirectory || parent.mkdirs()) { "Could not create attachment storage." }
-        AtomicWrite.write(target, bytes, "Could not save the attachment.")
+        AtomicWrite.write(target, bytes, "Could not save the attachment.", stage = stage)
     }
 }

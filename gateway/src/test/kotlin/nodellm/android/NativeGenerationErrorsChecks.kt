@@ -3,6 +3,7 @@ package nodellm.android
 import nodellm.core.GenerationParameters
 import nodellm.core.PromptBudgetExceeded
 import nodellm.core.PromptPreparationRejected
+import nodellm.core.nativeGenerationFailure
 
 /**
  * Regression: a chat-template render failure (Qwen3.5 rejects a lone system message) reached the user as "Inference

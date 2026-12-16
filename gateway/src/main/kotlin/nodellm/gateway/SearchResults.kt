@@ -1,6 +1,5 @@
 package nodellm.gateway
 
-import java.net.URI
 private val TAG = Regex("<[^>]*>")
 
 object SearchResults {
@@ -10,7 +9,7 @@ object SearchResults {
         val sources = results.take(5).mapNotNull { entry ->
             val item = entry.asJsonObject
             val url = item.get("url")?.asString ?: return@mapNotNull null
-            val uri = runCatching { URI(url) }.getOrNull() ?: return@mapNotNull null
+            val uri = PublicHttpsUrls.parts(url) ?: return@mapNotNull null
             if (uri.scheme !in setOf("https", "http") || uri.host == null || uri.userInfo != null || url.length > 2048) return@mapNotNull null
             fun text(name: String, limit: Int) = (item.get(name)?.asString ?: "").replace(TAG, "").take(limit)
             mapOf("title" to text("title", 240), "url" to url, "snippet" to text("description", 1200))

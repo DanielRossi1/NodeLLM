@@ -85,12 +85,12 @@ class TokenRoutes(private val engine: JobEngine, private val personalize: (Ident
     }
 
     private fun tokenId(value: JsonElement): Int {
-        require(value.isJsonPrimitive && value.asJsonPrimitive.isNumber && INTEGER.matches(value.asJsonPrimitive.toString())) { "token ids must be non-negative integers" }
-        return value.asLong.also { require(it <= Int.MAX_VALUE) { "token id too large" } }.toInt()
+        val id = WholeNumber.int(value, "tokens")
+        require(id >= 0) { "token ids must be non-negative integers" }
+        return id
     }
 
     private fun JsonObject.optionalString(name: String): String? = get(name)?.let {
         require(it.isJsonPrimitive && it.asJsonPrimitive.isString) { "$name must be a string" }; it.asString }
 
-    private companion object { val INTEGER = Regex("0|[1-9][0-9]{0,9}") }
 }

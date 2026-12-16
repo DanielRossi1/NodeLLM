@@ -33,8 +33,4 @@ object ThreadPlanning {
         if (automatic) return defaults(topology)
         return ThreadSettings(threads, if (batchOverride == 0) threads else batchOverride)
     }
-
-    /** A manual count above the performance cores of a heterogeneous SoC is still used; the master UI shows a warning. */
-    fun exceedsPerformanceCores(threads: Int, topology: CpuTopology): Boolean =
-        topology.heterogeneous && threads > performanceCores(topology)
 }

@@ -1,12 +1,14 @@
 import * as api from './api.js';
+import { pollTimer } from './poll-backoff.js';
 import * as hardware from './status-hardware.js';
 import { confirmAction } from './confirm-dialog.js';
+import { isWebAddress } from './message-link.js';
 const text = (id,value) => { const element = document.querySelector(`#${id}`); if (element) element.textContent = value; };
 const element = (tag,value) => { const node = document.createElement(tag); if (value != null) node.textContent = String(value); return node; };
 const row = (name,value) => { const node = element('div'); node.className = 'detail-row'; node.append(element('span',name),element('strong',value)); return node; };
 const states = {QUEUED:'Waiting',RUNNING:'Processing',COMPLETED:'Completed',FAILED:'Failed',CANCELLED:'Cancelled',INTERRUPTED:'Interrupted'};
 export function bind() {
-  let active = true, timer, tab = 'resources', revision=0; const client = api.sessionClient(), entries = new Map();
+  let active = true, tab = 'resources', revision=0; const client = api.sessionClient(), entries = new Map(), poll = pollTimer(() => refresh());
   const error = message => text(tab === 'resources' ? 'status-error' : 'queue-status',message);
   document.querySelectorAll('[data-status-tab]').forEach(button => button.onclick = () => {
     tab = button.dataset.statusTab;
@@ -25,7 +27,7 @@ export function bind() {
     const details = document.querySelector('#server-details');
     if (details) {
       details.replaceChildren();
-      for (const url of state.urls || []) { const link = element('a',url); link.href = url; link.target = '_blank'; link.rel = 'noopener'; const node = row('HTTPS',''); node.lastChild.replaceWith(link); details.append(node); }
+      for (const url of state.urls || []) { const node = row('HTTPS',''); if (isWebAddress(url)) { const link = element('a',url); link.href = url; link.target = '_blank'; link.rel = 'noopener'; node.lastChild.replaceWith(link); } else node.lastChild.textContent = url; details.append(node); }
       details.append(row('Device',state.hardware?.device || '—'),row('Runtime',state.runtime || '—'),row('Inference device',state.runtimeReady ? (state.inferenceDevice === 'GPU' ? 'GPU (OpenCL)' : 'CPU') : 'No model loaded'),row('Uptime',Number.isFinite(state.uptimeMs) ? `${Math.floor(state.uptimeMs/60000)} min` : '—'));
     }
     text('status-error','');
@@ -46,11 +48,11 @@ export function bind() {
     text('queue-status',jobs.length ? '' : 'No requests.');
   }
   async function refresh() {
-    clearTimeout(timer); if (!active) return;
+    poll.clear(); if (!active) return;
     const captured=tab,current=++revision;
     try { const result = await client(captured === 'resources' ? '/api/status' : '/api/admin/queue'); if (!active || captured !== tab || current!==revision) return; captured === 'resources' ? resources(result) : queue(result.jobs); }
     catch (failure) { if (active && captured===tab && current===revision) error(failure.message); }
-    if (active && current===revision) timer = setTimeout(refresh,2000);
+    if (active && current===revision) poll.arm(2000);
   }
-  refresh(); return () => { active = false; revision++; clearTimeout(timer); };
+  refresh(); return () => { active = false; revision++; poll.dispose(); };
 }

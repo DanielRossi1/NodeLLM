@@ -60,7 +60,7 @@ const noop=()=>{},cleanup=()=>noop,stubs={
  'chat-draft.js':{bind:cleanup,clear:noop,request:()=>({}),pending:()=>false},
  'chat-attachments.js':{bind:cleanup,ready:()=>true,take:()=>[],reset:async()=>{},render:noop,pending:()=>false},
  'message-actions.js':{bind:cleanup,update:noop},'message-timeline.js':{bind:()=>null},
- 'message-renderer.js':{update:noop,splitReasoning},'chat-continue.js':{bind:cleanup,update:noop},
+ 'message-renderer.js':{update:noop},'chat-continue.js':{bind:cleanup,update:noop},
 };
 const modules=new Map();
 function load(file){

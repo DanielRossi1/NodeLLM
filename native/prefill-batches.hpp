@@ -9,6 +9,7 @@ struct PrefillPass {
     size_t decoded_to; // offset reached; equals `end` unless the pass was cancelled
     bool cancelled;
     bool low_memory = false; // the pass stopped because the KV cache could not grow safely (kv-growth-guard.hpp); also reports cancelled
+    bool prefix_skipped = false; // the prefix snapshot at the boundary was not saved (prefix-snapshot-memory.hpp)
 };
 
 template <class Cancelled, class Decode, class Save>

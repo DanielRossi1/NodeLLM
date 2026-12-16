@@ -45,6 +45,16 @@ internal object CodeRunSource {
         return mapOf("code" to code, "language" to language.id, CodeRunTool.MODULES to modules)
     }
 
+    /** Digest (SHA-256 of code, language and modules) of the source a path run executes; null for any other run. Shown on the approval record. */
+    fun digest(tool: String, arguments: Map<String, String>, inlined: Map<String, String>): String? =
+        if (!CodeRunTool.isCodeTool(tool) || "path" !in arguments) null
+        else ProjectBase.sha256(listOf(inlined["code"], inlined["language"], inlined[CodeRunTool.MODULES]).joinToString("\u0000"))
+
+    /** Refuses execution when the source now differs from the source that was approved (the file was rewritten after approval). */
+    fun verify(approved: String?, tool: String, arguments: Map<String, String>, inlined: Map<String, String>) {
+        if (approved != null && digest(tool, arguments, inlined) != approved) throw ApprovedSourceChanged()
+    }
+
     /** The current text of the project file a path run names, read under the owner's lock. */
     private fun content(store: UserWorkspace, identity: Identity, arguments: Map<String, String>): String {
         val path = arguments.getValue("path")
@@ -57,4 +67,9 @@ internal object CodeRunSource {
     }
 
     private fun normalizeText(text: String): String = text.replace("\r\n", "\n").trimEnd()
+}
+
+/** The project file changed between approval and execution; the run is refused and the owner asks again. */
+internal class ApprovedSourceChanged : RuntimeException("The file changed after approval; ask again to run it."), ClientSafeFailure {
+    override val clientMessage: String get() = message!!
 }

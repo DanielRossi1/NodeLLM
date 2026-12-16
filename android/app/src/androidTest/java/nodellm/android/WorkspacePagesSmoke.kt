@@ -33,7 +33,7 @@ object WorkspacePagesSmoke {
                 "return [$names].every(n=>inputs.some(i=>i.id.endsWith('-'+n))) && inputs.length===${presetInputs.size}})()") == "true") {
                 "Model preset inputs differ from the ${presetInputs.size} expected by name"
             }
-            check(evaluate("document.querySelector('[data-model-preset] input[type=checkbox][id$=automatic]')?.labels?.[0]?.textContent.includes('Automatic')") == "true")
+            check(evaluate("document.querySelector('[data-model-preset] input[role=switch][id$=automatic]')?.labels?.[0]?.textContent.includes('Automatic')") == "true")
         }
         check(capabilities["models"].asJsonArray.all { it.asJsonObject.has("descriptor") })
         captures["models"] = capture("ui-models")
@@ -53,7 +53,7 @@ object WorkspacePagesSmoke {
         waitFor("document.querySelector('#resource-ram').textContent !== '—'")
         val status = probe.json("/api/status")
         check(status["ramTotalBytes"].asLong > 0 && status["temperatures"].asJsonArray.size() > 0)
-        val otherSensors=status["temperatures"].asJsonArray.count { val id=it.asJsonObject["id"].asString;id!="battery"&&!id.matches(Regex("(?i)cpu(?:-.*)?")) }
+        val otherSensors=status["temperatures"].asJsonArray.count { val sensor=it.asJsonObject;sensor["id"].asString!="battery"&&sensor["category"]?.asString!="CPU" }
         check(evaluate("document.querySelector('#temperature-list').children.length") == otherSensors.toString())
         captures["node"] = capture("ui-node")
         evaluate("document.querySelector('[data-status-tab=queue]').click()")

@@ -28,7 +28,7 @@ object WebText {
         val host=runCatching { java.net.URI(url).host }.getOrNull()?.takeIf { it.isNotBlank() && it.length<=253 } ?: return text
         return "$host: $text"
     }
-    fun page(response: PublicHttps.Response,offset: Int=0): ToolExecution {
+    fun page(response: PublicFetchResponse,offset: Int=0): ToolExecution {
         check(response.status==200) { "Page unavailable (HTTP ${response.status})" }
         val type=response.headers["content-type"].orEmpty().substringBefore(';').lowercase()
         require(type.startsWith("text/") || type in setOf("application/xhtml+xml","application/json")) { "This URL is not a readable text page" }

@@ -1,5 +1,5 @@
 // Bounded presentation only: archive/context/copy retain original TeX; no external resources or shared macros.
-export const inlineSource=String.raw`(?:\\\([^\n\`]*?\\\)|(?<!\\)\$\$[^\n\`$]+?\$\$|(?<![\\$])\$(?![\s$])[^\n$\`]+?(?<![\s\\])\$(?![\d$]))`;
+export const inlineSource=String.raw`(?:\\\([^\n\`]{0,1024}?\\\)|(?<!\\)\$\$[^\n\`$]{1,4096}?\$\$|(?<![\\$])\$(?![\s$])[^\n$\`]{1,4096}?(?<![\s\\])\$(?![\d$]))`;
 export const budget=()=>({characters:16384,formulas:32});
 export const isToken=token=>token.startsWith('\\(')||token.startsWith('$');
 export function block(lines,start) {

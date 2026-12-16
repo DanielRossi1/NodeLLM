@@ -101,10 +101,10 @@ class ConversationRoutes(private val conversations: ConversationEngine?, private
             listOf(CodeRunTool.NAME, ProjectListTool.NAME).filter { project != null && it in available }
         /** Policy-checked tools added without a toggle: archive search when the saved chat holds turns beyond the request, saving a skill when [saveSkill]
          *  holds (the turn asks for one or the master allows it; the master approves each save unless allowed) next to the skill reader, library search
-         *  when the user has documents, and the matching visual tool only for an explicit chart or diagram request. */
+         *  when the user has documents, the calculator in every default chat, and the matching visual tool only for an explicit chart or diagram request. */
         fun automatic(requested: List<String>, archiveBeyondRequest: Boolean, library: Boolean, saveSkill: Boolean, visual: String? = null) = listOfNotNull(
             ChatSearchTool.NAME.takeIf { archiveBeyondRequest && requested.isNotEmpty() }, ModelSkills.CREATE.takeIf { BuiltinSkills.NAME in requested && saveSkill },
-            KnowledgeSearchTool.NAME.takeIf { requested.isNotEmpty() && library },
+            KnowledgeSearchTool.NAME.takeIf { requested.isNotEmpty() && library }, MathTool.NAME.takeIf { DefaultChatTools.offersDefaults(requested) },
             ChartTool.NAME.takeIf { visual == "chart" }, DiagramTool.NAME.takeIf { visual == "diagram" })
     }
 }

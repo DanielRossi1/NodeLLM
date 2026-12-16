@@ -77,11 +77,11 @@ def is_ignored(rules: list[Rule], rel: str, is_dir: bool) -> bool:
     return ignored
 
 
-EXTRA_EXCLUDE_PATH = "vault/git-info-exclude.txt"  # local, not published: the entries git would read from .git/info/exclude
-
-
 def list_committable(root: Path) -> list[str]:
-    """Returns sorted POSIX paths (relative to root) of files not ignored by any .gitignore or by EXTRA_EXCLUDE_PATH."""
+    """Returns sorted POSIX paths (relative to root) of files not ignored by any .gitignore.
+
+    Only tracked-in-repository rules count: the local .git/info/exclude does not travel with a clone, so it is not read.
+    """
     files: list[str] = []
 
     def walk(directory: Path, rel: str, rules: list[Rule]) -> None:
@@ -100,7 +100,5 @@ def list_committable(root: Path) -> list[str]:
             else:
                 files.append(child_rel)
 
-    extra = root / EXTRA_EXCLUDE_PATH
-    local_rules = parse_rules(extra.read_text(encoding="utf-8", errors="replace"), "") if extra.is_file() else []
-    walk(root, "", local_rules)
+    walk(root, "", [])
     return files

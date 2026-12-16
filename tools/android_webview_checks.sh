@@ -15,3 +15,8 @@ java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli
   -d "$output_dir/epoch.jar" android/app/src/main/java/nodellm/android/BridgeEpoch.kt \
   test-fixtures/android-webview-host/BridgeEpochChecks.kt > "$output_dir/epoch-compile.stdout" 2> "$output_dir/epoch-compile.stderr"
 java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/epoch.jar:$runtime_classpath" nodellm.android.BridgeEpochChecksKt
+java -Djava.io.tmpdir="$TMPDIR" -cp "$kotlin_classpath" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler \
+  -no-stdlib -no-reflect -jvm-target 1.8 -classpath "$runtime_classpath" \
+  -d "$output_dir/console.jar" android/app/src/main/java/nodellm/android/WebConsoleLog.kt \
+  test-fixtures/android-webview-host/WebConsoleLogChecks.kt > "$output_dir/console-compile.stdout" 2> "$output_dir/console-compile.stderr"
+java -Djava.io.tmpdir="$TMPDIR" -cp "$output_dir/console.jar:$runtime_classpath" nodellm.android.WebConsoleLogChecksKt

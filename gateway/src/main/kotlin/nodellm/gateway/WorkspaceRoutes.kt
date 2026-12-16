@@ -43,16 +43,22 @@ class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (I
                 path == "/api/chats" && method == "POST" -> Reply.json(201, storage.saveChat(user, null, JsonInput.objectFrom(body)))
                 path.startsWith("/api/chats/") -> {
                     val id = path.removePrefix("/api/chats/")
+                    // Removal does not read the header first: a damaged chat must stay deletable (see ChatDeletion).
+                    if (method == "DELETE") {
+                        if (!storage.stored(user, id)) return Reply.error(404, "NOT_FOUND", "Chat unavailable.")
+                        check(runs.removeChat(storage, user, id)); return Reply.json(200, mapOf("deleted" to true))
+                    }
                     val chat = storage.chat(user, id) ?: return Reply.error(404, "NOT_FOUND", "Chat unavailable.")
                     when (method) {
                         "GET" -> Reply.json(200, chat)
                         "PUT" -> Reply.json(200, storage.saveChat(user, id, JsonInput.objectFrom(body)))
                         "PATCH" -> {
                             val data = JsonInput.objectFrom(body)
-                            require(data.keySet() == setOf("archived") && data.get("archived").isJsonPrimitive && data.get("archived").asJsonPrimitive.isBoolean)
-                            Reply.json(200, storage.archive(user, id, data.get("archived").asBoolean))
+                            require(data.keySet().let { it == setOf("archived") || it == setOf("archived", "expectedVersion") } &&
+                                data.get("archived").isJsonPrimitive && data.get("archived").asJsonPrimitive.isBoolean)
+                            val expected = if (data.has("expectedVersion")) WholeNumber.long(data.get("expectedVersion"), "expectedVersion") else null
+                            Reply.json(200, storage.archive(user, id, data.get("archived").asBoolean, expected))
                         }
-                        "DELETE" -> { check(runs.removeChat(storage, user, id)); Reply.json(200, mapOf("deleted" to true)) }
                         else -> Reply.error(405, "METHOD_NOT_ALLOWED", "Method not supported.")
                     }
                 }
@@ -71,6 +77,7 @@ class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (I
         catch (error: ProjectChanged) { Reply.error(409,"FILE_CHANGED",error.message!!) }
         catch (error: ChatVersionConflict) { Reply.error(409,"CHAT_CHANGED",error.message!!) }
         catch (error: WorkspaceFieldInvalid) { Reply.error(400, "INVALID_WORKSPACE", error.message!!) }
+        catch (error: InvalidField) { Reply.error(400, "INVALID_WORKSPACE", error.message!!) }
         catch (_: IllegalArgumentException) { Reply.error(400, "INVALID_WORKSPACE", if(path.startsWith("/api/history/")) "Invalid history backup or transfer. Use a NodeLLM version 1 JSON backup with valid records and checksum." else "Invalid personal data or conversation.") }
         catch (_: Exception) { Reply.error(503, "WORKSPACE_UNAVAILABLE", if(path.startsWith("/api/projects")) "Could not access project storage. Check free space." else "Could not save. Check free storage and the 100-chat limit.") }
     }

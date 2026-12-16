@@ -1,5 +1,6 @@
 // File viewer and list: read first, explicit create/edit/save, conflicts, delete, Escape, and file cards in the conversation.
 import assert from 'node:assert/strict';
+import { resetUserState } from '../web/api.js';
 class Node {
   constructor(tag){this.tag=tag;this.children=[];this.dataset={};this.attrs={};this.listeners={};this.value='';this.ownText='';this.hidden=false;this.parent=null;}
   set textContent(value){this.ownText=String(value);this.children=[];} get textContent(){return this.ownText+this.children.map(c=>c.textContent).join('');}
@@ -122,13 +123,13 @@ const runProject={id:'p',files:[]},runOptions={notify(){},ask:async()=>{},change
 const runButton=()=>view().querySelector('#work-run');
 offered=[{id:'javascript',label:'JavaScript',runtime:'QuickJS',extensions:['js']},{id:'python',label:'Python',runtime:'MicroPython',extensions:['py']},
   {id:'lua',label:'Lua',runtime:'Lua 5.4.9',extensions:['lua']},{id:'sql',label:'SQL',runtime:'SQLite',extensions:['sql']}];
-sandbox.forgetSandboxLanguages();
+resetUserState();
 await viewer.open(runProject,'work/main.lua',runClient,runOptions);
 assert.ok(runButton(),'a .lua file offered by the node has Run');assert.equal(runButton().title,'Run Lua in the sandbox','Run names the language');
 assert.equal(view().querySelector('.file-viewer-run').hidden,true,'no output panel until Run');viewer.clear();
 await viewer.open(runProject,'db/init.sql',runClient,runOptions);assert.equal(runButton()?.title,'Run SQL in the sandbox','.sql runs as SQL');viewer.clear();
 await viewer.open(runProject,'notes.md',runClient,runOptions);assert.equal(runButton(),null,'Markdown never offers Run');viewer.clear();
-sandbox.forgetSandboxLanguages();offered=null;
+resetUserState();offered=null;
 await viewer.open(runProject,'work/main.lua',runClient,runOptions);assert.equal(runButton(),null,'an unreachable node does not offer Lua');viewer.clear();
 await viewer.open(runProject,'main.py',runClient,runOptions);assert.equal(runButton()?.title,'Run Python in the sandbox','fallback keeps Python');viewer.clear();
 console.log('File viewer run gating checks passed: server-listed languages, Markdown never runs, fallback when the node is unreachable');

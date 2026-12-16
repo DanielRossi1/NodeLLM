@@ -7,12 +7,15 @@ import {projectId} from './work-context.js';
 import {holdPartialTail} from './message-reasoning-split.js';
 import {versions} from './chat-history.js';
 import {controller as questions} from './user-question.js';
+import {onUserReset} from './api.js';
 // Servers older than the bound list omit it: these are the names they bind themselves.
 const LEGACY_BOUND=['project','chat','baseSha'];
 const MAXIMUM_RETRIES = 8;
 /** Sessions submitted or followed now. A Work switch detaches them: their runs keep going on the node. */
 const live = new Set();
 export function detachLiveRuns() { for (const session of live) session.detached = true; }
+/** After a sign-out or key change the followers end: each one's next read is refused by the guarded client, so nothing is sent or shown. */
+onUserReset(() => live.clear());
 /** Delay before the next try of a failed status read; null when the error is final (4xx other than 429, or too many tries). */
 export function retryDelay(error, attempt = 0) {
   if (attempt >= MAXIMUM_RETRIES) return null;
@@ -37,7 +40,7 @@ function liveTextRaw(output){
 }
 
 export class ConversationSession {
-  constructor(client, id = null) { this.client = client; this.id = id; this.cancelRequested = false; this.done = false; this.detached = false; this.following = null; this.approving = new Set(); this.questions=null; }
+  constructor(client, id = null) { this.client = client; this.id = id; this.cancelRequested = false; this.done = false; this.detached = false; this.following = null; this.approving = new Set(); this.questions=null; this.waitingForUser=false; }
   async submit(body) {
     live.add(this);
     const project = body.tools?.some(tool=>tool.startsWith('project.')) ? projectId() : null;
@@ -102,16 +105,18 @@ export class ConversationSession {
     try {
       while (active()) {
         try { run = await this.refresh(run); failures = 0; }
-        catch (error) { const wait = retryDelay(error, failures++); if (wait === null) throw error; await pause(wait); continue; }
+        catch (error) { if (error?.code === 'SESSION_ENDED') return null; const wait = retryDelay(error, failures++); if (wait === null) throw error; await pause(wait); continue; }
         if (!active()) break;
+        // A pending question only waits for the person: navigation stays open while the node keeps the turn.
+        this.waitingForUser=run.state==='WAITING_USER';
         update(run);
-        if(run.state==='WAITING_USER')this.questions??=questions(this.client,()=>active()&&!this.done&&!this.cancelRequested);
+        if(this.waitingForUser)this.questions??=questions(this.client,()=>active()&&!this.done&&!this.cancelRequested);
         this.questions?.update(run);
         if (this.done) return run;
         await pause(400);
       }
       return null;
-    } finally { this.questions?.dispose(); this.questions=null; }
+    } finally { this.questions?.dispose(); this.questions=null; this.waitingForUser=false; }
   }
   async cancel() {
     this.cancelRequested = true;

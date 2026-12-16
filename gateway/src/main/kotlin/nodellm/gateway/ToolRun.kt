@@ -21,6 +21,8 @@ internal class ToolRun(val identity: Identity, val tool: String, val arguments: 
     var result: ToolExecution? = null
     var error: String? = null
     var confirmedVersion: Long? = null
+    /** Path runs of code: the digest of the source approved; execution refuses any other source. Null for other runs. */
+    var sourceDigest: String? = null
     /** Set by the broker for node tools without effects outside the conversation. */
     var readOnly = false
     init {
@@ -30,6 +32,6 @@ internal class ToolRun(val identity: Identity, val tool: String, val arguments: 
         request = ToolRequest(identity, id, tool, digest, identity.userId)
     }
     fun view(): Map<String, Any?> = mapOf("id" to id, "userId" to identity.userId, "clientId" to identity.clientId,
-        "tool" to tool, "arguments" to arguments, "bound" to bound.sorted(), "questionChoices" to if(tool==UserQuestion.NAME)UserQuestion.choices(arguments) else null, "createdAt" to createdAt, "state" to state, "result" to result, "error" to error)
+        "tool" to tool, "arguments" to arguments, "bound" to bound.sorted(), "questionChoices" to if(tool==UserQuestion.NAME)UserQuestion.choices(arguments) else null, "sourceDigest" to sourceDigest, "createdAt" to createdAt, "state" to state, "result" to result, "error" to error)
     fun terminal() = state in setOf("COMPLETED", "FAILED", "CANCELLED")
 }

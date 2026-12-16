@@ -1,8 +1,8 @@
 // Chunked attachment upload shared by the native app and LAN browsers. UI state belongs to the caller.
 import * as native from './native.js';
+import { pause } from './poll-backoff.js';
 
 const NATIVE_CHUNK = 45 * 1024; // 61440 base64 bytes, with room for JSON under 64 KiB
-const pause = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 const safeName = name => (name || 'allegato').replace(/[\u0000-\u001f/\\]/g, '_').slice(0, 128);
 
 function base64(bytes) {

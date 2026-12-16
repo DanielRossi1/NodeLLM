@@ -25,8 +25,18 @@ object VisualFormatting {
     }
     private const val EXAMPLE_CHART = "{\"type\":\"bar\",\"title\":\"Example\",\"x\":[\"A\",\"B\"],\"series\":[{\"name\":\"Value\",\"values\":[2,3]}],\"unit\":\"\"}"
     private const val EXAMPLE_DIAGRAM = "{\"nodes\":[{\"id\":\"a\",\"label\":\"Start\"},{\"id\":\"b\",\"label\":\"End\"}],\"edges\":[{\"from\":\"a\",\"to\":\"b\"}]}"
-    /** Always in the system prompt: names the two fenced formats and their keys, without the full examples. */
-    const val POINTER = "Charts and diagrams are built-in tools when offered (chart.create, diagram.create), otherwise fenced JSON blocks, never Python, HTML or a promise to draw later: ```chart with type (bar, line or pie), " +
+    private val DRAWN_FENCE = Regex("(?m)^\\s*(`{3,}|~{3,})\\s*(chart|diagram)\\s*$")
+    /** The previous reply already holds a ```chart or ```diagram block, so a follow-up may update that drawing. */
+    fun holdsDrawing(reply: String?): Boolean = reply != null && DRAWN_FENCE.containsMatchIn(reply)
+    /**
+     * Per-turn follow-up guidance for a turn after a drawing. It sits in the latest user turn, after the shared prefix, so the system
+     * message stays byte-identical; the model re-emits the updated block itself, without a tool offer.
+     */
+    const val FOLLOW_UP = "The previous reply holds a chart or diagram block. If this message changes its values, labels or type, answer with the complete updated " +
+        "```chart block (or ```diagram for a diagram): valid JSON with the same keys, the previous values kept and the supplied ones changed. " +
+        "Never a ```json block, code or a promise to draw later. If nothing in the drawing changes, answer in text."
+    /** In the system prompt only when [VisualPointerRequest.needed] holds: names the two fenced formats and their keys, without the full examples. */
+    const val POINTER = "Charts and diagrams are built-in tools when offered, otherwise fenced JSON blocks, never Python, HTML or a promise to draw later: ```chart with type (bar, line or pie), " +
         "title, x, series[{name, values}], unit; ```diagram with nodes[{id, label}] and edges[{from, to}]. Use valid JSON and the user's actual values; " +
         "copy a supplied unit verbatim; use null for missing values and never invent measurements."
 }

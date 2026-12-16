@@ -3,6 +3,9 @@ package nodellm.gateway
 import nodellm.core.*
 
 /** Data tools follow the conversation: offered with an attachment or pasted table; the user.ask schema keeps its rules. */
+/** The user.ask description is the proposed text in tools/tool-choice-cases.json (555 characters): its use and do-not-use rules are the point of the tool. */
+private const val USER_ASK_DESCRIPTION_LIMIT = 600
+
 fun main() {
     val prose = listOf(ChatMessage("user", "Ciao, come stai?"), ChatMessage("assistant", "Bene, grazie."))
     check(!ModelToolCatalog.dataInput(prose)) { "a plain chat offers no data tools" }
@@ -19,8 +22,9 @@ fun main() {
     check(ModelToolCatalog.forConversation(offered, prose) == listOf("skills.read", "user.ask")) { "plain chat drops the data tools" }
     check(ModelToolCatalog.forConversation(offered, prose + ChatMessage("user", "a,b,c\n1,2,3\n4,5,6")) == offered) { "pasted table keeps them" }
     val question = UserQuestion.schema.description
-    check("Never request credentials or tool permissions" in question && "three suggested answers" in question && "free text" in question) { question }
-    check(question.length <= 200 && "Example" !in question) { "user.ask description stays short" }
+    check("three short suggested answers" in question && UserQuestion.schema.more.any { "free text" in it.second }) { question }
+    check("Never ask the user for credentials or tool permissions" in NodeInstructions.HARNESS) { "credential refusal stays in the harness" }
+    check(question.length <= USER_ASK_DESCRIPTION_LIMIT && "Example" !in question) { "user.ask description stays within its limit" }
     val index = BuiltinSkills(null) { name -> if (name == "skills/index.txt") "charts" else if (name == "skills/charts.md") "---\nname: charts\ndescription: Draw charts (bar, line, pie) and diagrams (flows, architectures, steps, relations) in the chat, and choose the clearest. More.\n---\nbody" else null }
         .index(Identity("master", "native", Role.MASTER, Scopes.user))
     val line = index.lines().first { it.startsWith("- charts: ") }

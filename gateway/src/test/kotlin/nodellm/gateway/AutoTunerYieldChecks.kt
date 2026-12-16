@@ -13,6 +13,7 @@ private class InterruptedHost(private val interruptAt: Int) : TuningHost {
         return doubleArrayOf(promptTokens / 50.0 * 1000, promptTokens.toDouble(), decodeTokens / 6.0 * 1000, decodeTokens.toDouble())
     }
     override fun thermal() = ThermalReading(0, Double.NaN, null)
+    override fun coolDown(cpuCelsius: Double, limitCelsius: Double, millis: Long) = error("the interrupted fixture never runs hot")
 }
 
 private val topology = CpuTopology(listOf(CpuCluster(null, listOf(0, 1, 2, 3))), 4, true)

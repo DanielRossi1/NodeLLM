@@ -1,6 +1,7 @@
 package nodellm.android
 
 import nodellm.core.ModelRegistry
+import nodellm.core.DownloadNetworkPause
 import java.io.File
 import java.io.IOException
 

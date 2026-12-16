@@ -4,9 +4,9 @@ import java.io.ByteArrayInputStream
 import java.net.InetAddress
 
 fun main() {
-    for(value in listOf("127.0.0.1","10.0.0.1","192.168.0.1","169.254.169.254","100.64.0.1","0.0.0.0","224.0.0.1","192.0.2.1","198.51.100.1","203.0.113.1","::1","fc00::1","fe80::1","2001:db8::1","::ffff:127.0.0.1"))check(!PublicHttps.publicAddress(InetAddress.getByName(value))) { value }
-    check(PublicHttps.publicAddress(InetAddress.getByName("1.1.1.1")))
-    check(PublicHttps.publicAddress(InetAddress.getByName("2606:4700:4700::1111")))
+    for(value in listOf("127.0.0.1","10.0.0.1","192.168.0.1","169.254.169.254","100.64.0.1","0.0.0.0","224.0.0.1","192.0.2.1","198.51.100.1","203.0.113.1","::1","fc00::1","fe80::1","2001:db8::1","::ffff:127.0.0.1"))check(!PublicAddress.isPublic(InetAddress.getByName(value))) { value }
+    check(PublicAddress.isPublic(InetAddress.getByName("1.1.1.1")))
+    check(PublicAddress.isPublic(InetAddress.getByName("2606:4700:4700::1111")))
     for(url in listOf("file:///etc/passwd","http://example.com","https://user:password@example.com","https://example.com:8080/","https://example.com/\r\nx","https://example.com/\\foo"))check(runCatching { PublicHttps.validate(url) }.isFailure)
     check(PublicHttps.validate("https://example.com/page#section").host=="example.com")
     for(bad in listOf("X\r\nInjected: 1","Bad Name"))check(runCatching { PublicHttps().get("https://example.com/",headers=mapOf(bad to "v")) }.exceptionOrNull() is IllegalArgumentException) { bad }

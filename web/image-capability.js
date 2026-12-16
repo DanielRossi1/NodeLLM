@@ -1,5 +1,6 @@
 // Whether the loaded model accepts images (capabilities.imageInput) and whether a camera can be offered; one source for every attachment control.
 import * as native from './native.js';
+import { onUserReset } from './api.js';
 let enabled = false, camera = null;
 const listeners = new Set();
 export const imageInput = () => enabled;
@@ -12,6 +13,7 @@ export function set(caps) {
 }
 export function subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); }
 /** Image attachments never travel to a model that cannot take them: history turns keep their text, the images stay on the node. */
+onUserReset(() => set({ imageInput: false }));
 export const sendable = files => enabled ? files : files.filter(file => file.kind !== 'image');
 /** The app asks Android whether a camera app handles the capture intent; a LAN browser offers the camera only on touch devices. */
 export async function cameraAvailable() {

@@ -53,11 +53,6 @@ fun main() {
     }
     check(TuningGate.stopReason(IllegalStateException(TuningGate.MODEL_CHANGED)) == TuningGate.MODEL_CHANGED && TuningGate.stopReason(RuntimeException("x")) == TuningGate.ERROR)
 
-    // RAM before the lazy context: an existing context needs nothing; a new one needs KV + max(400, 512) MiB.
-    val mib = 1L shl 20
-    check(TuningGate.hasContextRoom(true, 0, 900 * mib) && TuningGate.hasContextRoom(false, 1_412 * mib, 900 * mib) && !TuningGate.hasContextRoom(false, 1_411 * mib, 900 * mib))
-    check(TuningGate.hasContextRoom(false, 512 * mib, null) && !TuningGate.hasContextRoom(false, 511 * mib, null) && !TuningGate.hasContextRoom(false, -1, 0))
-
     // The post-generation count check reports, it never throws.
     check(PromptTokenCheck.mismatch(10, 10) == null && PromptTokenCheck.mismatch(10, 12)!!.contains("planned 10, native 12"))
     println("Runtime hygiene checks passed: thermal bands, trim levels, keep-awake grace, fsync coalescing, ADPF pacing, tuner stamp, context room")

@@ -1,0 +1,6 @@
+{
+  "chat-shell.css|.remember-access input|min-height:24px": "native checkbox at the 24 px floor; the enclosing label row is the hit target",
+  "ui-spacing.css|.user-question-options input|min-height:24px": "native checkbox at the 24 px floor; the enclosing label row is the hit target",
+  "workspace.css|input[type=checkbox]|height:24px": "native checkbox at the 24 px floor; the enclosing label row is the hit target",
+  "toggle-switch.css|.toggle-row input[role=switch]|height:31px": "switch track at 31 px inside a 44 px label row; the whole row is the hit target"
+}

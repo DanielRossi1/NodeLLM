@@ -43,7 +43,7 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val descriptor=nodellm.core.ModelDescriptor.inspect(node.modelStorage.registry.file(id))
         require(descriptor.contextLength==null || context<=descriptor.contextLength) { "Context exceeds the limit declared by the model" }
         KvFormatRules.unsupportedReason(descriptor, cache)?.let { throw IllegalArgumentException("Unsupported KV cache format for this model: $it") }
-        val limits = node.modelStorage.automaticLimits(id,cache,streaming)
+        val limits = node.modelStorage.automaticLimits(id,cache,streaming,node.fixedPrompt(preset(id),id,count=false).tokens)
         return memoryAssessment(id,descriptor,context,cache,availableRam(),streaming) +
             ("automatic" to mapOf("contextSize" to limits.contextSize,"maximumTokens" to limits.maximumTokens,"kvBytes" to limits.kvBytes,
                 "freeBytes" to limits.freeBytes,"ramLimited" to limits.ramLimited,"streamed" to limits.streamed,
@@ -85,8 +85,8 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         val records=node.modelStorage.registry.list()
         // Read once for the whole listing: every model's assessment compares against the same selected record.
         val selected=node.modelStorage.activeRecord()
-        return mapOf("models" to records, "memory" to records.associate { model -> val preset=preset(model.id);val context=if(selected?.id==model.id)node.backend.models.firstOrNull()?.contextSize ?: preset.contextSize else if(preset.automatic)minOf(2048L,model.descriptor.contextLength ?: 2048L).coerceAtLeast(128L).toInt() else preset.contextSize; model.id to memoryAssessment(model.id,model.descriptor,context,preset.kvFormat,memory.availMem,preset.streaming,selected) }, "active" to selected?.id.takeIf { node.backend.models.isNotEmpty() },
-            "loadNotice" to node.modelStorage.loadNotice, "vision" to projectors.view(records),
+        return mapOf("models" to records, "memory" to records.associate { model -> model.id to if(model.descriptor.isImageModel) ImageModelMemory.assessment(model.descriptor,memory.availMem+node.modelStorage.releaseCredit(model.id)) else { val preset=preset(model.id);val context=if(selected?.id==model.id)node.backend.models.firstOrNull()?.contextSize ?: preset.contextSize else if(preset.automatic)minOf(2048L,model.descriptor.contextLength ?: 2048L).coerceAtLeast(128L).toInt() else preset.contextSize; memoryAssessment(model.id,model.descriptor,context,preset.kvFormat,memory.availMem,preset.streaming,selected) } }, "active" to selected?.id.takeIf { node.backend.models.isNotEmpty() },
+            "loadNotice" to node.modelStorage.loadNotice, "vision" to projectors.view(records), "lastChosen" to node.remembered.lastText(records)?.id,
             "task" to node.modelTask.view(), "notLoadable" to records.mapNotNull { m -> m.descriptor.notLoadable?.let { m.id to it } }.toMap(), "download" to downloads.view(), "ramAvailableBytes" to memory.availMem,
             "storageFreeBytes" to node.modelStorage.registry.directory.usableSpace,
             "orphans" to node.modelStorage.registry.unregistered().let { files -> mapOf("files" to files.map { mapOf("name" to it.name, "bytes" to it.length()) }, "bytes" to files.sumOf { it.length() }) },
@@ -145,5 +145,5 @@ class AndroidModelRepository(private val node: NodeRuntime) : ModelRepository {
         node.operations.requireIdle(); check(downloads.view().state !in setOf("DOWNLOADING", "VERIFYING", "PAUSING", "CANCELLING")) { "Wait for the download to finish or pause it first" }
         return node.modelStorage.registry.removeUnregistered(names).also { node.notifyUi() }
     }
-    override fun remove(id: String) { node.modelStorage.remove(id); node.notifyUi() }
+    override fun remove(id: String) { node.modelStorage.remove(id, downloads.view().state); node.notifyUi() }
 }

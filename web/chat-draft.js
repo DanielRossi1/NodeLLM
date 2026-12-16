@@ -1,3 +1,4 @@
+import { onUserReset } from './api.js';
 // Memory-only composer state. Presets affect one explicit request, never profile or permissions.
 let text='', preset=null, revision=0, input=null, cue=null;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -19,6 +20,7 @@ function paint() {
 }
 export const pending=()=>!!((input?.value??text).trim()||preset);
 export function clear(){text='';preset=null;revision++;paint();}
+onUserReset(clear);
 export function request(selected) {
   if(!preset)return {};
   if(selected.length)throw new Error('Presets with parameters are not yet available with tools. Remove the preset or turn tools off before sending.');

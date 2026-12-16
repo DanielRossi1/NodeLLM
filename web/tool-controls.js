@@ -10,12 +10,22 @@ const efforts = ['auto','low','medium','high'];
 const effortLabels = ['Auto','Low','Medium','High'];
 const approvals = ['ask','auto_read','auto_allowed'];
 const approvalLabels = ['Ask','Auto-approve reads','Auto-approve allowed actions'];
-let prefilled = false, prefilledLow = false,codeTools=['code.run'],projectTools=[],skillReader=false,questionTool=false,csvTool=false,webTools=[],browserTools=[],documentReader=false;
-let selected = new Set(), profile = { thinkingEffort:'auto', approvalMode:'ask' }, pending = Promise.resolve();
+let prefilled = false, prefilledLow = false,codeTools=['code.run'],projectTools=[],skillReader=false,questionTool=false,csvTool=false,webTools=[],browserTools=[],mcpTools=[],documentReader=false;
+let selected = new Set(), profile = { thinkingEffort:'auto', approvalMode:'ask' }, pending = Promise.resolve(), repaint = () => {};
+// A sign-out or key change returns the + menu to defaults: the previous user's choices, effort and approvals are not sent with the next request.
+api.onUserReset(() => {
+  selected.clear(); profile = { thinkingEffort:'auto', approvalMode:'ask' }; prefilled = prefilledLow = false; codeTools = ['code.run'];
+  projectTools = []; webTools = []; browserTools = []; mcpTools = []; skillReader = questionTool = csvTool = documentReader = false; pending = Promise.resolve(); repaint();
+});
+// A failed request is shown unless the session ended: a refused request after a reset is not an error for the user.
+const notice = error => error?.code === 'SESSION_ENDED' ? '' : error.message;
+// A tool is offered only when the node has it available and its policy does not deny it (DENY tools never reach a request).
+const offered = (catalog, id) => catalog.tools.some(tool => tool.id === id && tool.available && tool.policy !== 'DENY');
+const denied = tool => tool?.policy === 'DENY', OWNER_ONLY = 'Only the node owner can use this';
 export const reasoningPrefilled = () => profile.thinkingEffort === 'low' ? prefilledLow : prefilled;
 /** Tools the user turned on in the + menu. */
 // Work project file tools are not a toggle: every conversation of an open project gets them, presets included.
-export const chosen = () => [...new Set([...[...selected].flatMap(tool=>tool==='code.run'?codeTools:tool==='web.search'?webTools:tool==='browser.open'?browserTools:tool==='mcp.call'?['mcp.tools','mcp.call']:[tool]),...(projectId()?projectTools:[])])];
+export const chosen = () => [...new Set([...[...selected].flatMap(tool=>tool==='code.run'?codeTools:tool==='web.search'?webTools:tool==='browser.open'?browserTools:tool==='mcp.call'?mcpTools:[tool]),...(projectId()?projectTools:[])])];
 // Offered without a toggle, always under the master policy: node skills in every chat, file writes in a Work project.
 export const mode = () => [...new Set([...chosen(),...(skillReader?['skills.read']:[]),...(questionTool?['user.ask']:[]),...(csvTool?['data.csv']:[]),...(documentReader?['documents.read']:[])])];
 export const preferences = () => ({ thinkingEffort: profile.thinkingEffort, rollingContext:true });
@@ -39,28 +49,29 @@ export function bind() {
   let availabilityVersion = 0;
   const availability = (catalog,caps) => {
     imageCapability.set(caps); // the + menu's image and camera buttons follow the loaded model
-    codeTools=['code.run'].filter(id=>catalog.tools.some(tool=>tool.id===id && tool.available));
+    codeTools=['code.run'].filter(id=>offered(catalog,id));
     prefilled = caps.models.some(model => model.prefilledReasoning); prefilledLow = caps.models.some(model => model.prefilledReasoningLow);
     const modelReady = caps.models.some(model => model.tools);
     // Honest about how tools reach this model: its own template format, the node's generic one, or none.
     note.textContent = caps.models.some(model => model.toolProtocol === 'node-xml-v1') ? 'This model has no tool format of its own: NodeLLM describes the tools, so calls may be less reliable.' :
       caps.models.length && !modelReady ? 'This model cannot use tools: its instructions are fixed by the model.' : '';
-    projectTools=modelReady?['project.read_file','project.list_files','project.edit_file','project.write_file','project.move_file','project.delete_file'].filter(id=>catalog.tools.some(tool=>tool.id===id&&tool.available)):[];
-    skillReader = modelReady && catalog.tools.some(tool=>tool.id==='skills.read' && tool.available);
+    projectTools=modelReady?['project.read_file','project.list_files','project.edit_file','project.write_file','project.move_file','project.delete_file'].filter(id=>offered(catalog,id)):[];
+    skillReader = modelReady && offered(catalog,'skills.read');
     skillPicker.refresh(skillReader);
-    documentReader=modelReady&&catalog.tools.some(tool=>tool.id==='documents.read'&&tool.available);
-    csvTool=modelReady&&catalog.tools.some(tool=>tool.id==='data.csv'&&tool.available);questionTool=modelReady&&catalog.tools.some(tool=>tool.id==='user.ask'&&tool.available);webTools=modelReady?['web.search','web.fetch'].filter(id=>catalog.tools.some(tool=>tool.id===id&&tool.available)):[];
-    browserTools=modelReady?['browser.open','browser.read','browser.find','browser.click','browser.type','browser.back','browser.close'].filter(id=>catalog.tools.some(tool=>tool.id===id&&tool.available)):[];
+    documentReader=modelReady&&offered(catalog,'documents.read');
+    csvTool=modelReady&&offered(catalog,'data.csv');questionTool=modelReady&&offered(catalog,'user.ask');webTools=modelReady?['web.search','web.fetch'].filter(id=>offered(catalog,id)):[];
+    browserTools=modelReady?['browser.open','browser.read','browser.find','browser.click','browser.type','browser.back','browser.close'].filter(id=>offered(catalog,id)):[];
+    mcpTools=modelReady&&offered(catalog,'mcp.call')?['mcp.tools','mcp.call'].filter(id=>offered(catalog,id)):[];
     buttons.forEach(button => {
       const tool = catalog.tools.find(item => item.id === button.dataset.tool);
-      button.disabled = !tool?.available || !modelReady;
+      button.disabled = !offered(catalog,button.dataset.tool) || !modelReady;
       if(button.dataset.tool==='code.run')button.disabled=!modelReady || codeTools.length===0;
+      if(button.dataset.tool==='mcp.call')button.disabled=mcpTools.length===0;
       if(button.dataset.tool==='web.search'){button.disabled=!modelReady||webTools.length===0;button.querySelector('span').textContent=webTools.includes('web.search')?'Web search':'Read web pages';}
-      button.title = !modelReady ? 'Load a model that supports tools' : tool?.reason || 'Unavailable';
+      button.title = !modelReady ? 'Load a model that supports tools' : denied(tool) ? OWNER_ONLY : tool?.reason || 'Unavailable';
       if(button.dataset.tool==='code.run' && !button.disabled)button.title='Runs code in an isolated sandbox, without file or network access';
       button.querySelector('small').textContent = !tool?.ready ? tool?.id === 'web.search' ? 'Setup required' : 'Unavailable' : tool?.policy === 'DENY' ? 'Denied' : '';
-      if(['code.run','web.search'].includes(button.dataset.tool) && !button.disabled)button.querySelector('small').textContent='';
-      if(button.dataset.tool==='browser.open'){button.disabled=!modelReady||!browserTools.includes('browser.open');if(!button.disabled){button.title='Browse pages that need scripts or clicks, in an isolated browser. Reads only; typing asks the master.';button.querySelector('small').textContent='';}}
+      if(button.dataset.tool==='browser.open'){button.disabled=!modelReady||!browserTools.includes('browser.open');if(!button.disabled)button.title='Browse pages that need scripts or clicks, in an isolated browser. Reads only; typing asks the master.';}
       if(button.dataset.tool==='web.search'&&!button.disabled)button.title=webTools.includes('web.search')?'Search and read public pages under node policy':'Read public pages; search is unavailable under node policy';
       if (button.disabled) selected.delete(button.dataset.tool);
     }); paint();
@@ -71,7 +82,7 @@ export function bind() {
     try {
       const [catalog,caps] = await Promise.all([client('/api/tools'),client('/api/capabilities')]);
       if (active && captured === availabilityVersion) availability(catalog,caps);
-    } catch (error) { if (active && captured === availabilityVersion) { selected.clear(); projectTools=[];webTools=[];browserTools=[]; skillReader = questionTool = csvTool = documentReader = false; paint(); note.textContent = error.message; } }
+    } catch (error) { if (active && captured === availabilityVersion) { selected.clear(); projectTools=[];webTools=[];browserTools=[];mcpTools=[]; skillReader = questionTool = csvTool = documentReader = false; paint(); note.textContent = notice(error); } }
   };
   toggle.onclick = () => { if (menu.hidden) refresh(); menu.hidden = !menu.hidden; toggle.setAttribute('aria-expanded',String(!menu.hidden)); };
   const outside = event => { if (!menu.contains(event.target) && !toggle.contains(event.target)) close(); };
@@ -81,15 +92,21 @@ export function bind() {
   menu.addEventListener?.('click',picked);
   document.addEventListener('pointerdown',outside); document.addEventListener('keydown',keyboard);
   window.addEventListener?.('nodellm:updated',refresh);
-  const paint = () => buttons.forEach(button => button.setAttribute('aria-pressed',String(selected.has(button.dataset.tool))));
-  buttons.forEach(button => button.onclick = () => { selected.has(button.dataset.tool) ? selected.delete(button.dataset.tool) : selected.add(button.dataset.tool); paint(); });
+  // Enabled rows state On or Off; disabled rows keep the reason the availability pass set (Setup required, Denied, Unavailable).
+  const paint = () => buttons.forEach(button => {
+    const on = selected.has(button.dataset.tool);
+    button.setAttribute('aria-pressed',String(on));
+    if (!button.disabled) button.querySelector('small').textContent = on ? 'On' : 'Off';
+  });
+  repaint = () => { note.textContent = ''; paint(); };
+  buttons.forEach(button => button.onclick = () => { if (button.disabled) return; selected.has(button.dataset.tool) ? selected.delete(button.dataset.tool) : selected.add(button.dataset.tool); paint(); });
   for (const [id,key,values,names] of [['chat-effort','thinkingEffort',efforts,effortLabels],['chat-approvals','approvalMode',approvals,approvalLabels]]) {
     const input = document.querySelector(`#${id}`), output = document.querySelector(`#${id}-value`);
     input.oninput = () => { profile[key] = values[Number(input.value)]; output.textContent = names[Number(input.value)]; };
     input.onchange = () => {
       const update = { [key]:profile[key] };
       pending = pending.catch(() => {}).then(() => client('/api/profile',{method:'PATCH',body:JSON.stringify(update)}));
-      pending.catch(error => { if (active) note.textContent = error.message; });
+      pending.catch(error => { if (active) note.textContent = notice(error); });
     };
   }
   if (api.connected()) pending = earlier.then(() => Promise.all([client('/api/profile'),client('/api/tools'),client('/api/capabilities')])).then(([saved,catalog,caps]) => {
@@ -103,8 +120,8 @@ export function bind() {
     if (availabilityVersion === 0) availability(catalog,caps);
     note.textContent = 'Approvals follow the node permissions.';
   });
-  else { selected.clear(); projectTools=[];webTools=[];browserTools=[]; skillReader = questionTool = csvTool = documentReader = false; pending = Promise.resolve(); }
-  pending.catch(error => { if (active) note.textContent = error.message; });
+  else { selected.clear(); projectTools=[];webTools=[];browserTools=[];mcpTools=[]; skillReader = questionTool = csvTool = documentReader = false; pending = Promise.resolve(); }
+  pending.catch(error => { if (active) note.textContent = notice(error); });
   paint();
-  return () => { active = false; menu.removeEventListener?.('click',picked); document.removeEventListener('pointerdown',outside); document.removeEventListener('keydown',keyboard); window.removeEventListener?.('nodellm:updated',refresh); skillsCleanup(); };
+  return () => { active = false; menu.removeEventListener?.('click',picked); document.removeEventListener('pointerdown',outside); document.removeEventListener('keydown',keyboard); window.removeEventListener?.('nodellm:updated',refresh); skillsCleanup(); repaint = () => {}; };
 }

@@ -10,15 +10,15 @@ fun main() {
 
     val tool = ModelTool("web.fetch", "Read a page: \"quoted\" text", "url", "Public HTTPS URL",
         listOf("offset" to "Character offset", "limit" to ""), setOf("offset"))
-    val signature = PrefixSignature("owner-1", "low", "Be brief.\n\nUse ✓.", "", listOf(tool), 1331, 26000)
+    val signature = PrefixSignature("owner-1", "low", "Be brief.\n\nUse ✓.", "", listOf(tool), 1331, PrefixRate(1024, 26000))
     check(PrefixSignature.decode(signature.encode()) == signature)
-    check(PrefixSignature.decode(PrefixSignature("o", "auto", "", "", emptyList(), 1, 0).encode()).tools.isEmpty())
+    check(PrefixSignature.decode(PrefixSignature("o", "auto", "", "", emptyList(), 1, PrefixRate.NONE).encode()).tools.isEmpty())
     // Argument types are part of the rendered tool schema: a replayed signature must keep them (regression: lost types changed the prefix).
     val typed = ModelTool("user.ask", "Ask.", "question", "Question", listOf("choices" to "Options", "count" to "Count", "ids" to "Ids"),
         setOf("choices"), mapOf("choices" to ArgumentType.Choice(listOf("A", "B|C")), "count" to ArgumentType.Integer(1, 9),
             "ids" to ArgumentType.TextList))
     val flagged = ModelTool("flag.set", "Set.", "flag", "Flag", emptyList(), emptySet(), mapOf("flag" to ArgumentType.Boolean))
-    val typedSignature = PrefixSignature("owner-2", "auto", "", "", listOf(typed, flagged), 10, 5)
+    val typedSignature = PrefixSignature("owner-2", "auto", "", "", listOf(typed, flagged), 10, PrefixRate(1024, 5))
     check(PrefixSignature.decode(typedSignature.encode()) == typedSignature) { "argument types survive a signature round trip" }
     val older = FieldCodec.decode(signature.encode()).toMutableList().apply { this[0] = "prefix-signature-0" }
     runCatching { PrefixSignature.decode(FieldCodec.encode(older)) }
@@ -38,15 +38,17 @@ fun main() {
     check(PrefixWarmupPolicy.stopReason(elapsedMillis = 1, modelChanged = false, switching = false, requested = true) == "request-queued")
     check(PrefixWarmupPolicy.stopReason(elapsedMillis = 1, modelChanged = true, switching = false, requested = true) == "model-changed")
     check(PrefixWarmupPolicy.stopReason(elapsedMillis = 1, modelChanged = false, switching = false, requested = false) == null)
-    check(PrefixWarmupPolicy.RUN_LIMIT_MILLIS >= 180_000L)
-    check(PrefixWarmupPolicy.stopReason(PrefixWarmupPolicy.RUN_LIMIT_MILLIS, false, false) == null)
-    check(PrefixWarmupPolicy.stopReason(PrefixWarmupPolicy.RUN_LIMIT_MILLIS + 1, false, false) == "time-limit")
-    check(PrefixWarmupPolicy.allowed(streamed = false, promptTokens = 1331, prefillMillis = 26_000))
-    check(!PrefixWarmupPolicy.allowed(streamed = false, promptTokens = 0, prefillMillis = 26_000))
-    check(PrefixWarmupPolicy.allowed(streamed = true, promptTokens = 1331, prefillMillis = 60_000))
-    check(!PrefixWarmupPolicy.allowed(streamed = true, promptTokens = 1331, prefillMillis = 60_001))
-    check(!PrefixWarmupPolicy.allowed(streamed = true, promptTokens = 1331, prefillMillis = 0))
-    check(PrefixWarmupPolicy.allowed(streamed = false, promptTokens = 1331, prefillMillis = 0))
+    check(PrefixWarmupPolicy.FALLBACK_LIMIT_MILLIS >= 180_000L)
+    check(PrefixWarmupPolicy.stopReason(PrefixWarmupPolicy.FALLBACK_LIMIT_MILLIS, false, false) == null)
+    check(PrefixWarmupPolicy.stopReason(PrefixWarmupPolicy.FALLBACK_LIMIT_MILLIS + 1, false, false) == "time-limit")
+    // A streamed model is allowed when its estimate for the whole prompt (promptTokens at the measured rate) is within 60 s.
+    val fast = PrefixRate(1331, 26_000)
+    check(PrefixWarmupPolicy.allowed(streamed = false, promptTokens = 1331, rate = fast))
+    check(!PrefixWarmupPolicy.allowed(streamed = false, promptTokens = 0, rate = fast))
+    check(PrefixWarmupPolicy.allowed(streamed = true, promptTokens = 1331, rate = PrefixRate(1331, 60_000)))
+    check(!PrefixWarmupPolicy.allowed(streamed = true, promptTokens = 1331, rate = PrefixRate(1331, 60_001)))
+    check(!PrefixWarmupPolicy.allowed(streamed = true, promptTokens = 1331, rate = PrefixRate.NONE))
+    check(PrefixWarmupPolicy.allowed(streamed = false, promptTokens = 1331, rate = PrefixRate.NONE))
     // The native boundary travels with the timings; a warm-up reads it instead of counting a system-only render.
     check(GenerationTimings(1, 2, 3, 4).prefixBoundary == 0)
     check(GenerationTimings(1, 2, 3, 4, prefixBoundary = 1343).prefixBoundary == 1343)

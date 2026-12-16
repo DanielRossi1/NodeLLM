@@ -21,6 +21,7 @@ fun main() {
     var now = 0L
     val servers = McpServers(null, vault, { now }) { url, token -> opened += url to token; connection }
     val weather = servers.add("weather", "https://mcp.example/mcp", "secret-token-123")
+    servers.update(weather.id, true, null, null) // new servers start disabled; the master enables them after review
     check(secrets["mcp-${weather.id}"] == "secret-token-123" && weather.hasToken) { "the token is stored in the vault" }
     check(runCatching { servers.add("weather", "https://other/mcp", null) }.isFailure && runCatching { servers.add("x", "file:///etc/passwd", null) }.isFailure)
     check(runCatching { McpEndpoint.validated("https://user:pass@host/mcp") }.isFailure) { "credentials in URLs are refused" }
@@ -40,6 +41,7 @@ fun main() {
     check(runCatching { call.validate(mapOf("server" to "weather", "tool" to "get_weather", "arguments" to "[1]")) }.isFailure)
     check(call.definition.ready && McpFindTool(servers).definition.ready)
     servers.update(weather.id, false, null, null)
+    servers.update(BuiltinTools.SERVER_ID, false, null, null)
     check(!call.definition.ready && "Administration" in McpFindTool(servers).definition.reason) { "MCP is not offered without an enabled server" }
     check("No MCP server" in McpFindTool(servers).execute(Identity("u", "c", Role.USER, Scopes.user), mapOf("query" to "*")) { false }.output)
 
@@ -76,6 +78,7 @@ fun main() {
     }
     val disableServers = McpServers(null, raceVault, { 0L }) { _, _ -> blockingCall }
     val disableServer = disableServers.add("disable-race", "https://mcp.example/mcp", null)
+    disableServers.update(disableServer.id, true, null, null)
     val callThread = Thread { runCatching { disableServers.call("disable-race", "t", JsonObject()) } }.apply { start() }
     check(disableEntered.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "call discovery in flight" }
     disableServers.update(disableServer.id, null, setOf("t"), null)

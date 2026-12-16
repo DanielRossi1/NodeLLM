@@ -15,10 +15,10 @@
 
 /* Editor tools: find, undo and redo stay one tap away on a phone */
 .file-editor-tools{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
-.file-editor-tools button,.find-step,.find-close{min-height:40px}
+.file-editor-tools button,.find-step,.find-close{min-height:var(--touch-min)}
 .find-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:8px}
 .find-input{flex:1 1 140px;min-width:0;margin:0}
-.find-count{font-size:12px;color:var(--muted);white-space:nowrap}
+.find-count{font-size:var(--text-caption);color:var(--muted);white-space:nowrap}
 
 /* Folder tree rows; depth comes from the --depth custom property set on each row */
 .file-row{display:flex;align-items:center;gap:6px;padding-left:calc(var(--depth,0) * 18px)}
@@ -27,10 +27,10 @@
 .file-folder .file-card-text{min-width:0}
 .file-folder-mark{width:14px;flex:0 0 auto;color:var(--accent)}
 .file-row-menu{position:relative;flex:0 0 auto}
-.file-row-menu>summary{display:grid;place-items:center;width:44px;height:44px;list-style:none;cursor:pointer;font-size:22px;border-radius:10px}
+.file-row-menu>summary{display:grid;place-items:center;width:44px;height:var(--touch-min);list-style:none;cursor:pointer;font-size:22px;border-radius:10px}
 .file-row-menu>summary::-webkit-details-marker{display:none}
-.file-row-menu>div{position:absolute;right:0;top:100%;z-index:3;display:grid;gap:4px;min-width:200px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
-.file-row-menu>div button{min-height:44px;border:0;background:transparent;text-align:left}
+.file-row-menu>div{position:absolute;right:0;top:100%;z-index:3;display:grid;gap:4px;min-width:200px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-md);box-shadow:var(--shadow)}
+.file-row-menu>div button{min-height:var(--touch-min);border:0;background:transparent;text-align:left}
 .file-rename{padding:4px 0}
 .file-rename form{display:flex;gap:6px;flex-wrap:wrap;width:100%}
 .file-rename input{flex:1 1 200px;min-width:0;margin:0}
