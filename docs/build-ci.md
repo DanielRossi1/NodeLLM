@@ -108,8 +108,8 @@ bash tools/build-android.sh release -Pnodellm.allowUnsignedRelease=true
 Produce `app-release-unsigned.apk`, che non è installabile né distribuibile. Vale solo per i controlli
 di dimensione e simboli.
 
-**Versione.** `versionCode` predefinito 1, `versionName` predefinito `1.3.0`. Si sovrascrivono con
-`-Pnodellm.versionCode=N -Pnodellm.versionName=X`. Il valore `versionName = "1.3.0"` in
+**Versione.** `versionCode` predefinito 1, `versionName` predefinito `1.4.0`. Si sovrascrivono con
+`-Pnodellm.versionCode=N -Pnodellm.versionName=X`. Il valore `versionName = "1.4.0"` in
 `android/app/build.gradle.kts` è letto dallo step di firma del workflow: va mantenuto come riga letterale.
 
 Un APK release firmato con la chiave di release non si installa sopra una build debug (firme diverse):
@@ -167,8 +167,20 @@ Stato al 30 novembre 2026. Ogni voce indica dove è stata eseguita la prova.
 | `assembleDebugAndroidTest lintDebug` | PASS: firma debug invariata (stesso certificato), debug con simboli (circa 133 MB), lint 0 errori, 14 avvisi | host |
 | `tools/android_debug_surface_checks.py` | PASS: la release usa la firma `release` dall'ambiente o resta non firmata; debug invariato | host |
 | Workflow: YAML e segreti nello step di build | PASS (parsing YAML); nomi uguali a quelli di `sign-apk.sh` | host |
+| Scansione pre-pubblicazione (`tools/ci/prepublish_scan.py`) del 16/12, con regole PAT GitHub fine-grained, Slack, JWT e Bearer | PASS: 2552 file, 0 non ammessi, 135 in allowlist, 0 obsoleti; test con regole nuove; audit della storia Git: 360 occorrenze, tutte valutate innocue | host |
+| `tools/apk_path_leak_check.py` (in `check.sh`) dopo il remap dei percorsi | PASS: 0 occorrenze di percorsi della macchina di build nell'APK `6dc04710…` (457.571.071 byte); nei `.so` di debug le occorrenze sono passate da 24.179 a 0 con `-ffile-prefix-map` e `-fdebug-prefix-map` | host |
 | Installazione e prova sul telefono | NON eseguite (la release firmata non si installa sopra il debug) | - |
 | Installazione e prova sul telefono | NON eseguite | - |
+
+Confine dei moduli (`tools/boundary_checks.py`, test `tools/boundary_checks_selfcheck.py`, eseguiti da `check.sh`):
+`core` e `gateway` non importano `android.*`, `nodellm.android`, `nodellm.host` (nessuna eccezione), e `core` non
+importa `nodellm.gateway`. Gli import di piattaforma e di I/O (`java.io.File`, `java.net.*`, `java.nio.file.*`)
+sono un debito soggetto a cricchetto (ratchet): ogni file è elencato in `tools/boundary-allowlist.json` con gli import esatti ammessi.
+Un import nuovo o non elencato fallisce; una voce il cui import non esiste più fallisce come obsoleta. La lista si
+modifica solo per rimuovere voci quando un porting è completato, con `python3 -I -B tools/boundary_checks.py --update`
+(il comando rifiuta import vietati e nuove voci, e lascia invariata la lista in caso di rifiuto).
+Stato del cricchetto (16/12, host): 50/42 → 48/40 → 47/40 → 42/35, cioè 42 import di piattaforma ammessi in 35 file dall'ultimo run diretto di `boundary_checks.py`. Il porting esagonale ha porte per storage, MCP e ricerca web con adattatori e fake; i passi restanti sono nel piano di lavoro.
+Compilazione host (`tools/compiler-env.sh`, `compile_workspace`): per scoperta di directory, senza elenco per file. Entrano `core/src`, `gateway/src` e `host/src`, più i sorgenti del pacchetto `nodellm.android` che non importano API di piattaforma (`tools/host_android_sources.py`, chiusura sui riferimenti dello stesso pacchetto).
 
 Limiti noti della pipeline:
 
@@ -180,5 +192,10 @@ Limiti noti della pipeline:
 - Il download di llama.cpp usa l'archivio generato da GitHub per il commit. Se GitHub rigenerasse l'archivio,
   la verifica SHA-256 fallirebbe in modo esplicito: il pin va aggiornato deliberatamente.
 - Il controllo di dimensione dei sorgenti (`tools/source_limits.py`) passa nel candidato 1.0.
+- APK debug: l'APK del 14–15 dicembre conteneva 22.230.343 byte di padding a zero tra le voci zip (479.777.957 byte in totale);
+  l'APK del 16 dicembre ne ha circa 0,86 MB (458,5 MB), senza voci rimosse. Lo strumento che ha scritto il padding non è stato
+  individuato: confrontare l'archivio prodotto dal build con l'APK prima della prossima release.
+- Remap dei percorsi (16/12): la build release non è stata ricostruita dopo il remap, quindi la presenza di percorsi
+  della macchina di build nei simboli di una release non è verificata. Eseguire `tools/apk_path_leak_check.py` sulla prossima release.
 - Questa pipeline non rende il build riproducibile per F-Droid: restano aperti licenza, sorgenti vendorizzati
   e ricetta del buildserver F-Droid.
