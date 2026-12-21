@@ -18,7 +18,7 @@ and ordered metadata snapshot. Renames/updates/deletes/version changes invalidat
 it with409 SEARCH_CHANGED; no transparent retry that might combine snapshots.
 The endpoint reads up to four archive pages (64 records, at most2MiB row data)
 per request and returns only matching chat IDs plus the next cursor and progress.
-It also reads the bounded <=100-chat/version metadata list; legacy list storage
+It also reads the bounded metadata list (at most 6000 records, see chat-moderna.md); legacy list storage
 can still include bodies internally. No full message bodies are returned to the
 searching client, no persistent index/migration, and no writes/jobs/tool calls.
 

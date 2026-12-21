@@ -89,3 +89,39 @@ conversazioni separati dalla chat normale. Contratto, quote e prove in
 [work-projects.md](work-projects.md). File owner-scoped e Save/Apply/Run espliciti;
 QuickJS/MicroPython nelle sandbox esistenti, nessun terminale, pacchetto esterno
 o tool permission implicito. La cronologia disattivata non viene riattivata.
+
+## Risposta interrotta (18 dicembre 2026)
+
+Stop, nuovo messaggio, scadenza o annullamento: il testo visibile già generato non
+si scarta. Il nodo lo legge dal job attivo prima di fermarlo (`InterruptedTurn`) e lo
+salva come risposta del run (`interrupted: true`, `state: CANCELLED`); il ragionamento
+resta nel proprio campo e una chiamata strumento incompleta viene tagliata (resta la
+prosa che la precede, nulla viene eseguito). Il client salva un normale messaggio
+assistant completo con `finishReason: CANCELLED` e mostra sotto la bolla il marcatore
+"Stopped"; Regenerate, Edit e Copy restano attivi e il messaggio entra nel contesto del
+turno successivo (un run interrotto è continuabile con `previousRun`). Se non è stato
+scritto nulla di visibile non si salva né si mostra nulla (nessuna bolla, nessuna nota);
+resta solo l'errore del nodo quando c'è un motivo (limite di tempo, progetto rimosso).
+Il messaggio "cancelled before any text was written" era scorretto: l'output del run
+veniva compilato solo a completamento. Prove: `ConversationInterruptedChecks.kt`,
+`tools/chat_run_terminal_checks.mjs`. Il client che chiude `/v1/chat/completions` in
+streaming annulla il job come prima; non esiste una conversazione dell'app da salvare.
+
+## Limite di chat per utente (19 dicembre 2026)
+
+Prima ogni chat e ogni versione (modifica o rigenerazione) contavano contro un limite
+di 100 per utente e, raggiunto, l'invio falliva con un generico "Could not save".
+Ora si contano le chat (famiglie di conversazione), non le versioni: l'originale e
+tutte le sue versioni valgono una chat. Limiti in `HistoryLimits`: 2000 chat per
+utente e 6000 record in tutto (tetto fisico di spazio: i record
+sono file JSON a pagine, la cronologia non supera quindi qualche decina di MiB per
+utente nei casi normali). Le versioni di una chat non hanno tetto proprio e non
+vengono mai eliminate automaticamente: solo la cancellazione esplicita dell'utente le
+rimuove. A 2000 chat la risposta e' HTTP 413 `HISTORY_LIMIT` con il
+messaggio "You have N chats, the limit is M. Delete or archive old chats to continue.";
+a 6000 record (chat piu' versioni) una nuova chat o versione e' rifiutata con
+"You have N saved chats and versions, the limit is M. Delete old chats or versions to
+continue." senza cancellare nulla. Importazione: ogni chat del backup
+conta come nuova chat. Il conteggio esatto per famiglia legge i metadati solo quando i
+record raggiungono il limite delle chat. Il limite per singolo backup (100 chat,
+4096 messaggi) e' separato. Prova: `HistoryLimitChecks.kt`.

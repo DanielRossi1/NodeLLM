@@ -20,15 +20,26 @@ dentro una run fra una chiamata e l'altra; dai turni conclusi viene tolto quando
 | run skill | `skills.run`: attiva una guida elencata per il task corrente, stesso budget di `skills.read` | PASS host | PASS probe in-app |
 | grafici/schemi | tool `chart.create`/`diagram.create` validati dal broker; fallback blocchi ```chart/```diagram | PASS renderer/host | PASS in-app: ChatTask ha chiamato `chart.create`; qualità residua aperta su altri casi |
 | memoria Work | `AGENTS.md` e file d'istruzioni nel contesto; regole in harness di sistema | PASS | PASS |
-| salva/condividi | Save image / Share sotto grafici e schemi, Save file / Share per HTML | PASS | PNG barre V11 write/reopen/receiver PASS; altri formati da estendere |
+| salva/condividi | menu Save/Share sotto grafici (bar, line, pie), schemi e HTML: PNG, SVG statico o sorgente JSON/HTML | PASS host (17 dic.) | PNG barre V11 write/reopen/receiver PASS; SVG, JSON, line, pie, diagramma e HTML sul telefono da verificare (vedi sotto) |
 
 ## Salvataggio e condivisione (richiesta del 17 ottobre)
 
-In chat grafici e schemi restano SVG interattivi; il PNG (titolo, unità, grafico, legenda, scala 2×, al massimo
-4096 px) si genera solo premendo Save image o Share (`web/message-export.js`). Telefono: Save apre il selettore
+In chat grafici e schemi restano SVG interattivi. Il menu sotto ogni grafico o schema (`web/message-export.js`) sceglie
+il formato, ed è indicato se è un'immagine statica o il sorgente:
+- Image (PNG) · static picture: titolo, unità, grafico, legenda, scala 2×–3× secondo il rapporto di pixel del
+  dispositivo, al massimo 4096 px sul lato lungo, sullo sfondo del tema;
+- Vector (SVG) · static picture: stesso layout (`web/visual-export.js`), stili inline, nessun script né riferimento esterno;
+  il testo usa i font di sistema, non i font incorporati dell'app;
+- Source (JSON) · editable source: il testo del blocco ```chart o ```diagram, così come il modello l'ha scritto.
+Per HTML: Source (HTML) · editable source, il file della pagina.
+Verifica host del 17 dicembre: `tools/visual_export_checks.mjs`, `tools/message_export_checks.mjs`,
+`tools/visual_export_browser_checks.py` (Firefox, PNG e SVG per bar, line, pie e diagram in due temi), `ExportFilesChecks`.
+Telefono ancora da verificare: menu su dispositivo per ciascun formato e tipo, apertura di SVG e JSON in altre app. Il file si genera solo al click di Save o Share.
+Tutti i tipi di grafico (bar, line, pie) e lo schema (diagram) usano lo stesso percorso di layout, quindi PNG e SVG
+hanno le stesse dimensioni (PNG al doppio). `ExportFiles` ammette `application/json` (estensione `json`). Telefono: Save apre il selettore
 documenti di sistema (nessun permesso di archiviazione), Share una copia privata in `cache/shared/<uuid>/` servita
 in sola lettura da `SharedFileProvider` all'app scelta, per un'ora. Browser LAN: download, o condivisione del browser
-se accetta file. Tipi ammessi: PNG (firma verificata), SVG, HTML, CSV, testo; ≤ 8 MiB; nome ripulito
+se accetta file. Tipi ammessi: PNG (firma verificata), SVG, JSON, HTML, CSV, testo; ≤ 8 MiB; nome ripulito
 (`ExportFiles`). La CSP della pagina ammette `img-src 'self' blob:` (solo URL creati dalla pagina). Per l'HTML si
 esporta il sorgente come file, non un'immagine dell'anteprima.
 

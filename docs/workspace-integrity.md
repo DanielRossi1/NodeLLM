@@ -31,7 +31,7 @@ are unavailable with a known incomplete conversation catalog. Backup export stay
 disabled until the chat catalog is readable; import retains existing account and
 quota checks. A project notice does not unnecessarily disable unrelated exports.
 
-Stored unreadable entries still count toward100 conversations/versions or32
+Stored unreadable entries still count toward the per-user chat limit (2000) or32
 projects. Independent new entries remain possible below those limits. At the
 limit, or when a complete operation is needed, functionality can remain blocked.
 There is currently no recovery action in the app. Recovery, quarantine, complete

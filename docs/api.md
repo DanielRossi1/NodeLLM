@@ -101,9 +101,9 @@ da `[DONE]`; il client deve controllarlo prima di leggere `choices`.
 
 ## Coda, durata e annullamento
 
-Chat locale, `/api/jobs` e chat completions condividono un unico worker di
-inferenza. Le priorità server degli endpoint sono rispettivamente `chat` e
-`chat.completions`; i client non possono scegliere una priorità nel JSON.
+Chat locale, `/api/jobs`, chat completions, token, immagini e audio (trascrizione) condividono un unico worker di
+inferenza e un'unica coda di priorità. Le priorità server degli endpoint sono `chat`, `chat.completions`,
+`tokens`, `images`, `audio.transcriptions` e `audio.speech` (riservato al TTS neurale, non ancora usato); i client non possono scegliere una priorità nel JSON.
 Sono ammesse al massimo due connessioni chat completions simultanee per gateway,
 comprese quelle in attesa in coda. Un ulteriore tentativo riceve 429 senza
 accodare un lavoro. Il pool HTTP dispone di otto worker: il limite completion
@@ -172,6 +172,59 @@ Gli errori includono `code`, `message` e un oggetto `error` con `code`,
 401 credenziale, 403 scope/origine/host, 405 metodo, 413/415 dimensione/tipo,
 429 coda, connessioni o budget token, 502 generazione interrotta, 503 runtime senza modello.
 Gli endpoint `/api/admin…` rispondono 403: le impostazioni sono solo native.
+
+## Audio: trascrizione e turno vocale
+
+Richiedono lo scope `inference:submit`, usano la stessa autenticazione, il budget per chiave (categoria «generazione»), i limiti di
+coda e il formato di errore degli altri endpoint `/v1`. Ogni trascrizione è un lavoro nella coda globale (endpoint
+`audio.transcriptions`): il master ha priorità assoluta, i client seguono priorità di endpoint e di chiave. Il modello STT è scelto dal
+master; senza modello installato la risposta è 503 `SPEECH_UNAVAILABLE` («No speech-to-text model is installed»).
+
+`POST /v1/audio/transcriptions` (multipart/form-data, corpo massimo 16 MiB, durata massima 600 s):
+
+| Campo | Note |
+| --- | --- |
+| `file` | Obbligatorio. Solo WAV (RIFF): PCM 16 bit, PCM 24 bit o float 32 bit, 1-8 canali (mediati a mono), 8-192 kHz. Altri contenitori (MP3, M4A, Ogg, FLAC, WebM): 415 `UNSUPPORTED_AUDIO_FORMAT` con l'elenco dei formati supportati. Audio vuoto o troppo lungo: 400 `INVALID_AUDIO` |
+| `model` | Opzionale: `whisper-1` (alias) o l'ID del modello configurato; altro: 400 `MODEL_UNAVAILABLE` |
+| `language` | Opzionale: codice di due o tre lettere o `auto` (rilevamento). Se è omesso o vuoto si usa la lingua di parlato del proprio profilo (Profilo > Personalizzazione, "Speech language": it, en, fr, de, es, pt); senza preferenza, o per Automatic, il motore rileva la lingua. Un valore esplicito, incluso `auto`, è usato così com'è. Con un modello solo inglese la lingua è ignorata (come negli altri percorsi di trascrizione) e il valore resta validato. Il default riguarda solo le chiamate con la propria chiave o sessione; non cambia altri endpoint.
+| `response_format` | `json` (default, `{"text"}`), `text` (text/plain), `verbose_json` (`task`, `language` come codice, `duration` in secondi, `text`, `segments` sempre vuoto: nessun timestamp). `srt`/`vtt`: 400 |
+
+Altri campi sono rifiutati con 400 (nessuna opzione viene ignorata in silenzio). La risposta arriva a trascrizione conclusa; oltre 300 s di
+attesa in coda il lavoro è annullato (503 `TRANSCRIPTION_TIMEOUT`). Coda piena: 429 `QUEUE_FULL`.
+
+`POST /v1/audio/speech` è la sintesi vocale, nella forma dell'API audio comune. JSON con `input` (obbligatorio, al massimo 4000 caratteri), `model` (opzionale: `tts-1`,
+`tts-1-hd` o il nome del modello voce; il nodo ha un solo modello voce), `voice` (opzionale: nome F1-F5 / M1-M5 o numero; assente o `default` = voce scelta dal master;
+altri nomi: 400), `response_format` (`wav` default, `pcm` = PCM16 mono little-endian; altri: 400 `UNSUPPORTED_RESPONSE_FORMAT`), `speed` (0,8-1,3), `language` (opzionale,
+codice supportato dal modello; assente = lingua di parlato del profilo se il modello la parla, altrimenti il default del pacchetto, `it`), `normalize` (booleano, default `false`: il testo è letto così com'è; `true` toglie il markdown e scrive in parole numeri, date, ore, valute e unità per italiano e inglese). Altri campi: 400. Scope
+`inference:submit`, stesso budget per chiave di `/v1`; un lavoro nella coda globale (endpoint `audio.speech`), risposta a sintesi conclusa. Headers: `Content-Type`
+(`audio/wav` o `audio/pcm`), `X-Synthetic-Audio: true` (l'audio è generato da una macchina e va dichiarato come tale), `X-Sample-Rate`, `X-Audio-Duration-Ms`. Errori: 503
+`TTS_UNAVAILABLE` (nessun modello voce: «No voice model is installed. Download one in Models > Text to speech.», o motore non caricato), 429 `QUEUE_FULL`, 503
+`SYNTHESIS_TIMEOUT` (300 s) / `SYNTHESIS_CANCELLED` / `SYNTHESIS_FAILED`. `GET /api/capabilities` espone `textToSpeech`. Dettagli e limiti: `docs/speech.md`.
+
+`POST /api/voice/turn` è il turno vocale deterministico per la UI web: stessi campi `file` e `language`, più `request`, un oggetto JSON con
+le opzioni del run di conversazione (`chat`, `project`, `tools`, `skills`, `model`, `parameters`, `previousRun`; `messages` è vietato: la
+trascrizione è il messaggio utente). La risposta è SSE (`event:` + `data:` JSON), una sola connessione per turno, al massimo due turni attivi per utente:
+
+| Evento | Dati |
+| --- | --- |
+| `start` | `id` del turno |
+| `transcribing` | `stage: "stt"`, `state` della coda (`QUEUED`, `RUNNING`); si ripete al cambio di stato |
+| `transcript` | `text`, `language`, `durationMs`, `processingMs` |
+| `answering` | `stage: "llm"`, `run` (id del run di conversazione, leggibile con `/api/conversations/runs/{id}`) |
+| `sentence` | `text` (una frase completa del testo visibile, già pulita per la voce), `index`, `language` e i campi di voce di `speak`; esce **durante** la generazione, in ordine, mai testo di ragionamento o markup di strumenti. Il client la legge subito. Non esce per una risposta arrivata intera (la legge `speak`) |
+| `answer` | `text`, `run`: risposta completa |
+| `speak` | `text`, `language`, `streamed` (true se sono già uscite frasi `sentence`: il client chiude soltanto lo stream, non rilegge il testo); con un modello voce attivo anche `audio: "node"`, `voice` (nome scelto dal master) e `speed`: il client richiede la sintesi con `POST /v1/audio/speech` (con la propria chiave e priorità, frase per frase) e riproduce il WAV; senza `audio` la legge con le voci di piattaforma |
+| `done` | fine regolare |
+| `failed` | `stage` (`stt` o `llm`), `code`, `message`; nessuno stadio successivo viene avviato |
+| `cancelled` | `stage` |
+
+Ordine garantito: lo STT è in coda al momento della richiesta; il run LLM è accodato solo dopo che lo STT è riuscito con una trascrizione non
+vuota (silenzio: `failed`, `NO_SPEECH`); `speak` esce solo dopo il completamento del run; le `sentence` escono prima, mentre il run scrive. Annullamento: `DELETE /api/voice/turn/{id}`
+(solo il proprietario) o chiusura della connessione. Dalla chat nativa del telefono (senza streaming HTTP) la rotta risponde 400 `STREAMING_REQUIRED`.
+
+Il modello è quello STT attivo scelto dal master in Modelli (provider `ActiveSpeechModel`).
+`GET /api/capabilities` espone `speechToText` (`available`, `reason`, `code`, `model`). `code` is stable: `NO_MODEL` (no speech model selected or its file is missing), `ENGINE_UNAVAILABLE` (the native engine or CPU cannot run it), `STARTING` (cold start: the model library is still being read, `available` false, retry shortly), null when available; match on `code`, not on the `reason` wording.
+
 
 ## Responses API
 
@@ -313,7 +366,7 @@ parametri del motore e server restano sul canale master nativo.
   `instructions` (massimo 4000), `thinkingEffort` (`auto`, `low`, `medium`, `high`),
   `historyEnabled` (booleano). Identità sempre derivata dall’autenticazione.
 - `GET /api/chats`: elenco proprio, ordinato per aggiornamento e senza messaggi.
-- `POST /api/chats`: `{title,messages}`; crea UUID sul server. Massimo 100 chat/versioni.
+- `POST /api/chats`: `{title,messages}`; crea UUID sul server. Massimo 2000 chat e 6000 record totali (nessun tetto per le versioni di una chat, nessuna eliminazione automatica); oltre: 413 `HISTORY_LIMIT`.
 - `GET/PUT/DELETE /api/chats/{id}`: lettura, aggiornamento e cancellazione propria.
 - `DELETE /api/chats`: cancella tutte le chat proprie (run incluse); i progetti restano. `DELETE /api/projects`:
   cancella tutti i progetti propri (file inclusi); le chat restano. Entrambe rispondono `{deleted:true,count,preserved}`.
@@ -513,3 +566,14 @@ Each identity (the phone master, a client key) lists and changes only its own sk
 - A `@name` in the latest user message preloads the text of that guide when it is selected and visible.
 
 Skills grant no permissions. The system harness is English (checked by `BuiltinSkillsEnglishChecks`).
+
+## Concurrency, preemption and limits (hardening)
+
+- Completions (`/v1/chat/completions`, `/v1/messages`, `/v1/responses`): at most 2 simultaneous responses per key (`COMPLETION_CONNECTION_LIMIT`, 429 with `Retry-After`); all keys together may hold the queue's slots plus its waiting room, so queue priorities decide first. The master is never limited.
+- Blocking audio calls (`/v1/audio/transcriptions`, `/v1/audio/speech`): 2 per key; `/v1/images/generations`: 1 per key (`AUDIO_CONCURRENCY_LIMIT`, `IMAGE_CONCURRENCY_LIMIT`, 429 with `Retry-After`). When the client disconnects (the phone probes the socket) the route cancels its job and answers `CLIENT_DISCONNECTED`; routes cancel their own jobs without needing `jobs:cancel`.
+- Master priority: a queued master job soft-stops a running client generation (single-slot mode). The client job returns to the queue if it produced no text, otherwise it fails with 503 `PREEMPTED` and `Retry-After`; the tokens produced are settled. A running master job is never preempted. Speech and image jobs already running are not preempted.
+- A runtime failure mid-generation settles the tokens measured so far. A key revoked while submitting gets 401 `IDENTITY_REVOKED`.
+- `PATCH /api/me/limits`: a key may lower `maximumTokens` / `dailyTokenLimit` and raise them back, never above the values the master set (400 otherwise).
+- Project file writes use the route limit (up to the file record limit), not the 64 KiB default; `413` names the real limit.
+- The phone sends the exact status codes of the gateway (502, 507 included). Rate limits and authentication are decided before the request body is read.
+- The history transfer of a committed import no longer blocks its owner.

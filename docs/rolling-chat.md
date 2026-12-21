@@ -31,7 +31,7 @@ permessi dal testo della cronologia.
 ## Archivio
 
 Le chat legacy restano leggibili. Il client migra al protocollo incrementale oltre
-96 messaggi o 48000 byte, mantenendo l'ID. Massimo 100 chat per utente; ogni chat
+96 messaggi o 48000 byte, mantenendo l'ID. Massimo 2000 chat per utente (versioni escluse, 50 per chat); ogni chat
 paginata ammette 2048 messaggi e 5 MiB di JSON archiviato. Un messaggio testuale
 ammette 128000 caratteri UTF16. I limiti restituiscono errori, senza troncare lo storico.
 

@@ -6,7 +6,7 @@ versions, and linked Work projects with their text files. Choose all history, a
 conversation family, or a single version by disabling **Include other versions**.
 A Work project without an included conversation is outside this history backup.
 
-Limits: 16 MiB UTF-8, 4096 messages across the backup, 100 conversations/versions,
+Limits: 16 MiB UTF-8, 4096 messages across the backup, 100 conversations/versions per backup (the per-user limit is separate: 2000 chats),
 2048 messages and 5 MiB per conversation. Existing Work limits apply: 32 projects,
 64 files and 256 KiB per project, 32 KiB per file. Larger histories can be exported
 as separate versions. Legacy automatic titles containing newlines remain exact.

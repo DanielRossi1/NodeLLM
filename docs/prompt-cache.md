@@ -209,3 +209,72 @@ Nessun FATAL, nessun ANR, nessun riavvio, schermata di blocco mai mostrata.
 - **Ordine degli strumenti**: gli strumenti visuali opzionali vanno dopo quelli predefiniti (`NativeToolSchema`), e il blocco grafici
   dell'istruzione di sistema è l'ultimo tra i blocchi. Il conteggio dei token del prefisso condiviso non è misurato sull'host (nessun GGUF
   presente): va letto dal telefono.
+
+## Aggiornamento (21 dicembre 2026): riuso fra turni consecutivi della stessa chat (host)
+
+**Causa.** L'ultimo messaggio utente porta una coda per turno (linee guida di effort, ora del nodo, note di progetto, avvolgimento delle
+istruzioni del client; `NativePrompt`, `TurnTail`). Finito il turno il messaggio diventa storia e viene reso senza coda, quindi il prompt
+N+1 ripete il prompt N solo fino all'inizio di quella coda.
+
+- Modelli solo attenzione (`partial-kv`): il confronto token per token con troncamento (`PromptCache::reusable`) già riusa tutto fino
+  alla coda; restano da decodificare la coda e la risposta precedenti, la nuova domanda e la sua coda (circa 400 token a turno nella prova).
+- Modelli ricorrenti o ibridi (`exact-state`, per esempio Qwen3.5): niente troncamento. Lo stato salvato era solo l'istantanea del
+  prefisso di sistema e il checkpoint di step, preso a fine prompt, cioè **dopo** la coda. Il turno successivo non lo ha come prefisso,
+  quindi riusava solo il prefisso di sistema e rifaceva il prefill di tutta la conversazione a ogni turno.
+
+**Modifica.** Il testo, i ruoli e la resa dei messaggi non cambiano (la coda resta dove era, nessuna perdita di qualità). Un secondo
+checkpoint, il checkpoint di turno (`Engine::turn`, `native/step-checkpoint.hpp`), viene preso dove il prompt smette di coincidere con
+quello del turno successivo: `NativePrompt.settledTurn` dà l'ultima richiesta come sarà resa nella storia (indice e testo, campi
+`settledIndex` e `settledTurn` di `NativeGenerateRequest`), la parte nativa rende il prompt "messaggi fino a quella richiesta, poi una
+risposta" con il template reale e prende il prefisso comune. Il prefill si ferma in due punti (turno, step) e poi prosegue
+(`prompt-prefill.cpp`). Al ripristino vince il checkpoint che riusa più token (parità: step). Isolamento: stessa chiave per
+proprietario e configurazione del checkpoint di step. Memoria: il checkpoint di turno pesa al più metà del tetto di 256 MiB e la
+coppia non supera il tetto (altrimenti resta il checkpoint di step); `nativeTrim` lo scarta per primo. Solo `exact-state`.
+
+**Misura (host, Qwen3-0.6B-Q8_0, 8 thread, 6 turni, mediana di 3 ripetizioni; prefisso di sistema 823 token già caldo).** Prompt
+generati da `NativePrompt` (`TurnTailDump.kt`), resi dal template del modello, token reali con stati reali (`native/chat-turn-reuse-bench.cpp`).
+Le due righe `exact-*` eseguono la politica `exact-state` su un modello solo attenzione: stessa logica e copie di stato reali, ma non
+sono numeri di un modello ibrido (nessun GGUF ibrido sull'host).
+
+| Turno | Prompt | exact prima: riusati / prefill / ms | exact dopo: riusati / prefill / ms | partial-kv: riusati / prefill / ms |
+| ---: | ---: | --- | --- | --- |
+| 1 | 996 | 823 / 173 / 858 | 823 / 173 / 943 | 823 / 173 / 790 |
+| 2 | 1248 | 823 / 425 / 1934 | 843 / 405 / 1892 | 843 / 405 / 1770 |
+| 3 | 1508 | 823 / 685 / 3077 | 1095 / 413 / 2085 | 1095 / 413 / 1894 |
+| 4 | 1760 | 823 / 937 / 4215 | 1355 / 405 / 2155 | 1355 / 405 / 1970 |
+| 5 | 2018 | 823 / 1195 / 5451 | 1607 / 411 / 2307 | 1607 / 411 / 2086 |
+| 6 | 2267 | 823 / 1444 / 6590 | 1865 / 402 / 2440 | 1865 / 402 / 2086 |
+| Totale | | 4859 token, 22,1 s | 2209 token, 11,8 s | 2209 token, 10,6 s |
+
+Dopo la modifica il prefill per turno è costante (circa 400 token) invece di crescere con la chat; il turno 1 costa circa 85 ms in più
+per la copia dello stato. Le righe `exact-after` e `partial-kv` riusano esattamente gli stessi token (verificato dal bench).
+Non misurato: telefono, modello ibrido reale, costo reale della copia dello stato di un ibrido, qualità invariata a parte
+l'uguaglianza dei logit dopo il ripristino (già coperta da `step-checkpoint-llama`).
+
+**Misura sul telefono (21/12/2026, APK con il checkpoint di turno, Qwen3-VL-2B solo attenzione, effort basso, chat nuova, 5 turni brevi).**
+Percorso `partial-kv` (il checkpoint di turno non si applica: righe `Turn checkpoint restored` assenti, come atteso; `Step checkpoint skipped:
+partial-kv model`). Prefisso di sistema 1614 token.
+
+| Turno | Prompt | Riusati | Prefill (token / ms / t/s) | Decode (token / t/s) |
+| ---: | ---: | ---: | --- | --- |
+| 1 | 1771 | 1621 | 150 / 2285 / 65,6 | 7 / 9,3 |
+| 2 | 1796 | 1622 | 174 / 2613 / 66,6 | 16 / 10,4 |
+| 3 | 1828 | 1647 | 181 / 2686 / 67,4 | 12 / 8,9 |
+| 4 | 1858 | 1679 | 179 / 2641 / 67,8 | 41 / 8,8 |
+| 5 | 1918 | 1709 | 209 / 3115 / 67,1 | 33 / 10,2 |
+
+Il riuso cresce (+30 token circa a turno) e il prefill resta piatto (150-209 token, 2,3-3,1 s; il primo token non è registrato nel log, quel
+valore ne è il limite superiore). Risposte coerenti; un turno con strumenti (`mcp.call` su `sensors_read`, `math.calc`) a metà chat funziona;
+il turno semplice dopo uno strumentale riusa meno (2070 su 3062, prefill 992) perché chiamata e risultato vengono resi di nuovo nella storia.
+Non misurato sul telefono: il ripristino del checkpoint di turno (serve un modello ibrido/ricorrente). Su host i logit dopo il ripristino
+sono identici (`step-checkpoint-llama`, `step-checkpoint-turn-llama`). Evidenze: `build/screens-20261221-j/`.
+
+**Limiti.** La risposta del turno precedente e la coda sono sempre decodificate di nuovo: la cache contiene la risposta con il
+ragionamento e l'intestazione di generazione, la storia la rende senza ragionamento. Spostare i token con `seq_add` su un modello a
+sola attenzione darebbe uno stato che ha letto la coda rimossa, cioè un risultato diverso: non fatto. La cache è per proprietario
+(un solo slot): due chat alternate dello stesso utente si sostituiscono.
+
+**Test.** `TurnTailReuseChecks.kt` (sei turni: il prompt N+1 ripete il prompt N prima della richiesta precedente, e questa è resa come
+`settledTurn`; turni brevi, note, istruzioni del client, ciclo di strumenti, template a sistema fisso); `step-checkpoint-tests.cpp`
+(scelta del checkpoint, punti di arresto, tetto della coppia, righe di log); asserzioni del bench. Per rieseguire: `TurnTailDumpKt`,
+poi `build/chat-turn-reuse/bench <modello.gguf> <dump> 3` (ricetta di compilazione nell'intestazione del bench).

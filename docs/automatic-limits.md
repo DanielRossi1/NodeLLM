@@ -607,3 +607,25 @@ lettura unica di MemAvailable passata al caricatore nativo (richiede una modific
 Prova sul telefono col percorso dell'interfaccia (`POST /api/admin/models/<id>/load` con la finestra massima della riga dello slider, Qwen3.5-2B residente prima,
 `build/x10/ram-fix2/REPORT2.txt`): Nanbeige 11264, Qwen3.5-4B 18432, Qwen3-VL-2B 6144 con proiettore (slider 20480), MiniCPM5-15B 19456, Qwen3-4B Q8 7168,
 MiniCPM5-2B 36864, OLMoE 4096, Bonsai-2B 94208, Qwen3.5-2B Q6 94208: tutti caricano.
+
+## Aggiornamento 17 dicembre: modello di parlato residente nella RAM di pianificazione
+
+- Il modello di parlato selezionato resta caricato dopo la prima trascrizione (`SpeechEngineHolder`), quindi la sua stima
+  (`SpeechMemory`, ESTIMATE) è sottratta alla RAM libera che i limiti automatici e i verdetti del modello di chat confrontano:
+  `ModelStorage.planningRam()` = RAM disponibile − stima residente, con limite a zero. Nessuna selezione: nessuna sottrazione.
+- Restano sulla RAM disponibile misurata: il verdetto del modello di parlato, la scelta GPU, l'avviso di memoria bassa e il caricamento
+  del modello di immagine.
+- Verificato su host: `SpeechModelChecks` (stima residente, aritmetica con limite a zero, forma dello stato). Non verificato sul telefono.
+
+## Aggiornamento 17 dicembre: residenza del modello di parlato ("Keep speech models loaded")
+
+- Il master sceglie `automatic` (predefinito), `always` o `on_demand` (Amministrazione > Dispositivo di inferenza > Modelli di parlato).
+  Il verdetto di `automatic` usa la stessa riserva di sicurezza dei limiti automatici (`RuntimeLimits.RUNTIME_MARGIN_BYTES`, 512 MB):
+  `RAM disponibile − pesi del modello principale (solo se non ancora caricato) − stima del modello di parlato − 512 MB >= 0`.
+  La RAM disponibile è misurata; la stima del parlato è ESTIMATE (`SpeechMemory`), non una misura.
+- Con il verdetto positivo il modello di parlato resta in RAM dopo l'uso (nessuno scaricamento per inattività); altrimenti vale lo
+  scaricamento dopo 5 minuti. `always` non scarica mai, anche quando il piano dice che non entra: lo stato lo dichiara.
+- Status: `speechModel.residencyMode` e `speechModel.residencyDecision` (`keepLoaded`, `fits`, `marginLeftBytes`, `reason`).
+- Verificato su host: `SpeechResidencyPolicyChecks` (modalità, confine del margine, riserva del modello principale, RAM sconosciuta) e
+  i casi di `SpeechResidencyChecks`. Non verificato sul telefono: la stima va misurata sul dispositivo prima di fidarsi del verdetto.
+

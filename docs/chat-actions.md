@@ -39,7 +39,7 @@ Virtualizzazione, sintesi e recovery completo restano criteri distinti.
 - Ogni fork crea un manifest atomico e record indipendenti. familyId, parentId,
   forkIndex e branchMode sono metadati costruiti dal server; branchCreatedAt
   mantiene stabile l'ordine delle versioni dopo nuovi messaggi. Il limite
-  esistente di 100 chat/utente conta anche le versioni, 2048 record/5 MiB ciascuna.
+  di 2000 chat/utente (le versioni contano una volta per chat, massimo 50 per chat, vedi chat-moderna.md), 2048 record/5 MiB ciascuna.
 - `GET /api/chats/{id}/branches` elenca soltanto le versioni proprie.
   `PATCH /api/chats/{id}/family` archivia/ripristina la famiglia e DELETE
   elimina tutte le versioni. Le operazioni legacy sul singolo id restano

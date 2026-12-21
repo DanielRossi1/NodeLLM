@@ -15,7 +15,22 @@ Approvazioni personali, persistenti per utente:
 | --- | --- |
 | Chiedi | Conferma ogni chiamata, anche se il master ha configurato Consenti |
 | Auto lettura | Automatizza solo web.search; il codice richiede conferma |
-| Auto consentito | Automatizza strumenti permessi dalla policy |
+| Auto consentito | Per il master nativo, pre-approva le chiamate che la policy chiede di confermare (Chiedi), con le eccezioni elencate sotto |
+
+Eccezioni di Auto consentito:
+
+- Le URL non ancora mostrate nella conversazione (`web.fetch`, apertura pagina)
+  restano da confermare in ogni modalità.
+- Le chiamate MCP che usano fotocamera o microfono tramite gli strumenti
+  integrati (`camera_capture`, `microphone_transcribe`, `microphone_level`,
+  invocati con `mcp.call` sul server `builtin`) restano in attesa di conferma,
+  a meno che il master non abbia contrassegnato quello strumento con "Esegui
+  senza chiedere" nelle impostazioni MCP.
+- Il contrassegno non supera Nega, né le scelte esplicite del composer Chiedi
+  e Auto lettura, che chiedono sempre conferma.
+
+Gli altri strumenti MCP, inclusi quelli dei server esterni e `sensors_read`,
+seguono la modalità del composer come ogni altro strumento.
 
 Solo il master nativo può preapprovare i propri strumenti con policy Chiedi.
 I client continuano ad attendere il master per Chiedi; Nega non viene mai

@@ -145,8 +145,12 @@ Scelta immediata, tastiera (pulsanti con `aria-pressed`), annuncio in una region
 | High contrast | chiaro | Testo nero su bianco, bordi grigi scuri, contrasto WCAG AAA |
 
 Compatibilità: i valori salvati `light`, `dark` e `system` restano validi; valori sconosciuti tornano a System.
-Il tasto di intestazione alterna Light e Dark in base al tema attivo. Il tema è salvato nel browser o nell'app
-(`nodellm-theme`), quindi vale per questo dispositivo, non per l'account.
+Il tema non ha più un tasto nell'intestazione: si sceglie in Profilo → General → Appearance. Il tema è salvato nel browser
+o nell'app (`nodellm-theme`), quindi vale per questo dispositivo, non per l'account.
+
+Intestazione della chat (17/12/2026): a destra il tasto REC del hands-free. Inattivo è un anello rosso (`--rec`); attivo è un punto
+rosso pieno che lampeggia (ciclo 1,4 s). Con `prefers-reduced-motion: reduce` il punto resta fermo e pieno. Il tasto compare solo nella
+pagina Chat, non nel composer. Il colore `--rec` è definito in tutti gli otto temi con contrasto ≥ 3:1 su sfondo e pannello.
 
 ### Token
 
@@ -188,7 +192,8 @@ High contrast 21.0 / 21.0, 12.6. Tutti i 272 accoppiamenti testo/superficie supe
 - `tools/theme_tokens_checks.mjs`: ogni tema del picker ha il set completo di token, valori esadecimali validi,
   `color-scheme` coerente, System identico a Dark, contrasto per ogni tema (AA 4.5:1; AAA 7:1 per High contrast;
   focus 3:1) e nessun colore letterale in CSS o JS, salvo le eccezioni.
-- `tools/theme_picker_checks.mjs`: scelta, applicazione immediata, persistenza, valori legacy e il tasto di intestazione.
+- `tools/theme_picker_checks.mjs`: scelta, applicazione immediata, persistenza e valori legacy.
+- `tools/handsfree_rec_checks.mjs`: tasto REC nell'intestazione (non nel composer), nessun tasto di tema, nome Start/Stop, animazione e riduzione del movimento, contrasto di `--rec`.
 - Prova visiva in host: pagina di anteprima con i CSS reali e il modulo del picker, schermate per tutti i temi.
 
 Eccezioni: `qr-view.js` mantiene nero su bianco per la lettura dei QR; `mark.svg` è l'icona dell'app.

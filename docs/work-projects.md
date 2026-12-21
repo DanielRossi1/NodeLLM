@@ -27,7 +27,7 @@ conversazioni e documenti, estendibile senza migrare le chat normali esistenti.
 Chiarimento utente: Work è uno workspace per sviluppare codice. Progetti con
 file di testo, editor, assistenza dalla conversazione e Run esplicito nelle
 sandbox JavaScript/MicroPython esistenti; niente shell Android/host implicita.
-File virtuali owner-scoped, 256 KiB/file, 500 file e 8 MiB per progetto, 32 progetti. Archivi ZIP fino a 4 MiB compressi e 600 voci; salvataggio via HTTP fino al limite di record (1,5 MiB JSON). Il modello scrive al massimo 32 KiB per file.
+File virtuali owner-scoped, 256 KiB/file, 500 file e 8 MiB per progetto, 32 progetti. Archivi ZIP fino a 9 MiB compressi (8 MiB di progetto più 1 MiB di intestazioni, così un progetto pieno e incomprimibile si reimporta) e 600 voci; salvataggio via HTTP fino al limite di record (1,5 MiB JSON). Il modello scrive al massimo 32 KiB per file.
 Salvataggi con versione e manifest atomico; conflitti409, percorsi relativi
 senza traversal. Eliminare un progetto conserva le conversazioni in Chat.
 
@@ -196,3 +196,8 @@ Readable project metadata remains accessible with a persistent unreadable-entry 
 - Telefono (Qwen3.5-2B, verification records kept outside this distribution): A unittest PASS; B rinomina: Undo prima FAIL, poi parziale, infine PASS; «rifai» PASS con direzione sbagliata, poi FAIL, corretto con scrittura e cancellazione; C: FAIL, poi PASS; «ok» FAIL.
 - Limiti aperti: «ok» può ancora finire con «The model finished without an answer.»; il modello usa scrittura e
   cancellazione invece della move; la qualità del modello 2B resta la voce principale.
+
+## Limiti noti: esecuzione concorrente e pagina HTML salvata
+
+- Esecuzione del codice: un solo processo `:sandbox` con worker a thread singolo; un'esecuzione nativa non è interrompibile. Il client ora serializza le esecuzioni (`SandboxSlot`): al timeout esterno la connessione viene chiusa, il processo isolato termina e la successiva parte subito su un processo nuovo, senza attendere il timeout della precedente. Il tempo di attesa in coda non consuma il timeout dell'esecuzione. Verificato su host solo per `SandboxSlot` (ordine, annullamento); il riavvio del processo sul telefono non è stato provato.
+- Pagina HTML salvata: la CSP porta `form-action 'none'`; `navigate-to` non è supportato dai browser e non è usato. Uno script di guardia nella pagina blocca clic su link non `#` e invio di form. Uno script del modello che assegna `location` o apre finestre non è bloccabile in un browser standalone.

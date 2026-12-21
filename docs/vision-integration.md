@@ -199,3 +199,36 @@ testo nuovo domina). Il primo passo con un'immagine mai vista non cambia (encode
 configurazione in ordine: 2,374 / 2,391 / 2,397 GiB (+18 e +24 MiB, cache embedding e KV mantenuta; il picco non è isolato per configurazione).
 Limiti: un solo modello (Qwen3-VL-2B, M-RoPE, solo CPU) e un solo dispositivo; i risultati identici sono prova empirica per quel
 modello, non una garanzia numerica per altri; WebP, streaming dei pesi, GPU e lane parallele restano rifiutati.
+
+## Self-test cost and stored verdict (18 December 2026)
+
+Evidence (phone log, Qwen3VL-2B-Instruct-Q4_K_M plus mmproj Q8_0, CPU): the self-test took 8316 ms at every start: image encode 262 ms
+and 7388 ms of text prefill for 643 prompt tokens, which were the node's system instructions, not the probe.
+
+- The probe is now bare (`GenerationParameters.bareSystem`, reasoning low, 8 answer tokens, the question "Which colors?"): no system
+  message, so the text part is the template overhead plus a handful of tokens (host check: a bare prompt is under 100 characters, the
+  full prompt more than 20 times larger; the exact token count is NOT measured on the phone yet).
+- A passed test is stored per model (`files/vision-verdicts/<hash>.verdict`, atomic write, `VisionVerdictStore`). The key is the model
+  SHA-256, size and mtime; the projector SHA-256, size and mtime; the app version, package update time and CPU variant; and the KV
+  format. Any difference, a failure, or a damaged file runs the full test again and a failure deletes the entry. A skipped test is
+  shown as `selfTest.cached = true`; vision is still offered only after a stored or fresh pass, and the projector is still attached
+  on every load.
+- Check on the phone: load the pair twice; the log line must read `self-test passed in 0 ms` the second time and a few hundred ms the first.
+
+## Startup warm-up and prefill throughput
+
+- The prefix warm-up (`PrefixWarmup`) already runs outside the queue, in chunks of 1024 tokens, and stops at the next native graph abort.
+  Since 18 December it also yields to any job in the global queue (chat, speech, images, master included: `PrefixWarmupPolicy.interactiveBusy`),
+  not only to generations waiting for the model lock. Check: `WarmupYieldChecks`. Not covered: voice capture before the STT job is
+  queued (recording runs on the device and enters the queue afterwards); a signal for "microphone open" would need the voice stack.
+- Native settings on the phone (code, `native/engine-memory.cpp`, `BatchPlanning`): threads = batch threads (tuned, 4 big cores pinned
+  by `ggml_cpu_pin_mask`), n_batch = n_ubatch = 256 resident, flash attention on when the KV format allows it, KV format per preset
+  (default F16/F16), use_mmap per load mode. Observed: prefill 1024 tokens at 40.4 t/s while short turns of 155 tokens run at 64-69 t/s.
+- Candidates, none changed without a measurement: (1) n_ubatch 512 (more reuse of the weight read per batch, more compute buffer RAM);
+  (2) threads_batch above the decode threads (prefill is compute-bound, decode memory-bound; A55 cores hurt, see `docs/decode-speed.md`);
+  (3) K8 V8 KV to cut attention bandwidth in the 1024-token chunk (quality gate required); (4) warm-up only after the microphone is idle.
+- Measurement plan (phone, plugged, cool, one value per block, n >= 5, median and P90, warm-up 2 runs): lock `build/gpu-bench/phone.lock`,
+  `tools/eval/perf-bench.py LABEL` for threads 4/5/6; set the preset batch to 128/256/512 in Models and reload; record `prefill tokens=
+  ... rate=` lines (`adb logcat -d -s NodeLLM-llama`), thermal status and battery temperature, and compare greedy output at temperature 0.
+  The thread tuner sweeps decode and batch threads only: run it from Administration or `POST /api/admin/model/retune`; it does not sweep
+  ubatch or the KV format.

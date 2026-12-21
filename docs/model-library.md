@@ -116,3 +116,38 @@ Fonti: [API Hub](https://github.com/huggingface/hub-docs/blob/main/docs/hub/api.
 [download Hub](https://huggingface.co/docs/huggingface_hub/en/package_reference/file_download),
 [CDN ufficiali](https://github.com/huggingface/hub-docs/blob/main/docs/hub/datasets-downloading.md).
 Evidenze di test e limiti ancora aperti in [verification](verification.md).
+
+## Modelli di riconoscimento vocale (stt, 17 dicembre 2026)
+
+Un modello whisper.cpp è un file ggml `.bin`, non GGUF; è un tipo di libreria a sé (`stt`), mai un modello di chat.
+Stato: verificato su host; non verificato sul telefono.
+
+- Ricerca e varianti: la ricerca Hugging Face aggiunge i repository con nome whisper (ricerca senza filtro GGUF, ogni
+  variante è poi verificata dal listing); i file `ggml-*.bin` vengono elencati con dimensione e SHA-256 LFS al commit fissato. Un file
+  senza checksum pubblicato non è selezionabile. Download, ripresa via Range, verifica SHA-256 ed eliminazione fisica sono gli stessi
+  del GGUF; `ModelFileNames` sceglie l'estensione, `ModelDescriptor.describe` il lettore.
+- Identificazione: il tipo deriva dall'header ggml (magic `ggml`, undici int32 di iperparametri; `SpeechModelHeader`, whisper.cpp
+  v1.9.6), mai dal nome. Vocabolario di almeno 51865 token = multilingua; 51864 = solo inglese, mostrato in modo esplicito.
+- Stima RAM (ESTIMATE, `SpeechMemory`; residente per i verdetti del modello di chat, vedi `automatic-limits.md`): pesi = dimensione del file; cache decoder self e cross in F16; punteggi di attenzione
+  dell'encoder; attivazioni; margine di runtime. Verificata entro il 10% della tabella di memoria del README di whisper.cpp
+  (`SpeechModelChecks`). Il verdetto pre-download e la scheda usano la stima; non è una misura.
+  Il modello di parlato convive con il modello di chat, che non viene scaricato: il verdetto confronta la stima con la RAM libera ora.
+- Selezione: il master sceglie un solo modello di parlato in Modelli (`PUT /api/admin/models/speech` con `{"id": "..."}`, `{"id": null}`
+  per annullare). La scelta è in `speech-model.json` nella cartella dei modelli (scrittura atomica). Selezionare non carica nulla;
+  caricare un modello `stt` nel motore di chat è rifiutato.
+- Interfaccia per la fase 3: `ActiveSpeechModel.current()` in `gateway`, vedi [speech.md](speech.md).
+
+Compatibilità: il campo `speech` del descrittore è opzionale; la versione del lettore è 12 (`RegistryShapeChecks` aggiornato).
+I registri scritti dalla versione 11 vengono riletti dal file (`ModelDescriptorRefresh`) e restano validi; un registro senza il campo
+carica con `speech` assente (`SpeechModelChecks`, `legacyRegistryLoads`).
+
+Aggiornamento 17 dicembre: il modello di parlato selezionato conta come componente residente per i verdetti del modello di chat
+(Carica, pre-download e limiti automatici, vedi `automatic-limits.md`); Stato lo mostra come «Speech-to-text model» con etichetta
+estimate. Nessuna misura nativa: la libreria whisper non espone la memoria del contesto. Il modello non viene scaricato tra un turno e l'altro:
+resta caricato dalla prima trascrizione fino a cambio o arresto (stato del progetto, voce del 17 dicembre).
+
+## Kind filter counts (17 December 2026)
+
+The badges All / Text / Image generation / Speech count exactly the rows each list shows (`filterCount` and `inFilter` in
+`web/model-kind.js`). Vision projectors are listed under Text and All, so they are counted there. Hugging Face search closes the
+soft keyboard on submit and scrolls the results to the top, so the results are not squeezed into the strip above the keyboard.

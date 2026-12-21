@@ -12,6 +12,7 @@ Il workflow è `.github/workflows/android.yml` ed è eseguito su `ubuntu-latest`
    build-tools 35.0.0 e NDK `30.0.16248370`, Gradle 8.9.
 2. **Sorgenti esterne** con `tools/ci/bootstrap.sh`, alle versioni fissate in `tools/ci/pins.env`:
    - llama.cpp al commit `8bb3cf0d216a5ae48360179f2931daf284be4d01`, archivio GitHub verificato con SHA-256;
+   - whisper.cpp v1.9.6 (motore speech-to-text, MIT), commit `96ec4d9823e9d0211944172da35f9f29134af990`, archivio GitHub verificato con SHA-256 (`WHISPER_ZIP_SHA256`); ggml incluso nel sorgente, compilato in `libnodellm-stt` con `tools/build-stt.sh`;
    - QuickJS 2026-06-04, archivio ufficiale verificato con SHA-256;
    - MicroPython v1.29.0, commit `0fd6c573ea815774668bbb16b8e197c8822368b2` verificato dopo il fetch;
    - Lua e SQLite non vengono scaricati: sono in `native/third_party`.
@@ -158,6 +159,9 @@ Stato al 30 novembre 2026. Ogni voce indica dove è stata eseguita la prova.
 | `sign-apk.sh` senza segreti e con un keystore PKCS#12 di prova, secrets mancanti | PASS, con alias di prova e verifica dell'allineamento | host, keystore di prova rimosso dopo la prova |
 | `prepublish-scan.sh` | eseguito in locale; il rapporto generato non è distribuito | host |
 | Scansione pre-pubblicazione con allowlist (`tools/ci/prepublish-allow.json`, voce per percorso esatto e regola, con motivo) | PASS: 0 finding non ammessi, 0 voci obsolete, 174 finding ammessi; test `prepublish_allow_checks.py`; inserita in `check.sh` (circa 2 s), non ancora eseguita dal check completo | host |
+| `check.sh` completo del 18/12/2026 (dopo STT/TTS, MCP diretto, adapter di confine) | PASS: CHECK_EXIT=0 in circa 433 s; Kotlin 525/0; web, licenze, boundary (42 import ammessi, 0 nuovi), prepublish 2828 file 0 non ammessi 219 in allowlist 0 obsoleti, path leak APK 0; log `build/check-full-20261218b.log` (non distribuito) | host |
+| `check.sh` completo del 18/12/2026 dopo le modifiche run j (sweep memoria thread, TTS: SpeechChunks, BufferedPlayer, TtsQuality, TtsBench, TtsCpuSets, cpu_mask nativo) | PASS: EXIT=0 (CHECK_EXIT=0) dopo una correzione di confine: `TtsBench.kt` non importa più `java.io.File`, la lettura di `/proc/self/status` è nell'adapter debug `TtsBenchReceiver.kt` e il parser `TtsBench.parseVmRssKb` è coperto da `PeakSamplerChecks.kt`; boundary 42 import ammessi in 35 file, 0 nuovi; prepublish 2834 file, 0 non ammessi, 219 in allowlist, 0 obsoleti; log `build/check-20261218-post-j2.log` (primo tentativo fallito su boundary, log `build/check-20261218-post-j.log`) | host |
+| `check.sh` completo del 2026-12-18 (verifica di stato pulito, senza modifiche) | PASS: EXIT=0 (CHECK_EXIT=0) senza correzioni; l'unica riga "accuracy 0.456 below 0.99" è l'autocontrollo negativo voluto (tool_choice_selfcheck PASS, 441 controlli); build APK debug via `tools/build-android.sh` BUILD_EXIT=0, APK `android/app/build/outputs/apk/debug/app-debug.apk` sha256 `1d1aae63d389018cc8611a42a447351114b0e6b2f4ac11395a633145add23d1c`; asset web (job-session, chat-recovery, handsfree, dictation-transport, node-voice) uguali ai sorgenti per SHA-256; log `build/check-20261218-clean.log`, `build/gradle-20261218r.log` (non distribuiti) | host, nessun test sul telefono |
 | `shellcheck` | non disponibile nell'ambiente: non eseguito | - |
 | Workflow su GitHub Actions | NON eseguito: nessun push, nessuna chiamata al servizio | - |
 | `check.sh` e build release del workflow sul runner | NON verificati (solo host locale: `check.sh` CHECK_EXIT=0, release non firmata BUILD_EXIT=0) | - |
@@ -171,6 +175,7 @@ Stato al 30 novembre 2026. Ogni voce indica dove è stata eseguita la prova.
 | `tools/apk_path_leak_check.py` (in `check.sh`) dopo il remap dei percorsi | PASS: 0 occorrenze di percorsi della macchina di build nell'APK `6dc04710…` (457.571.071 byte); nei `.so` di debug le occorrenze sono passate da 24.179 a 0 con `-ffile-prefix-map` e `-fdebug-prefix-map` | host |
 | Installazione e prova sul telefono | NON eseguite (la release firmata non si installa sopra il debug) | - |
 | Installazione e prova sul telefono | NON eseguite | - |
+| 2026-12-21: `tools/check.sh` completo (log `build/check-20261221-clean.log`, EXIT=0; unica correzione: due commenti in `JobEngine.kt` e `MasterPreemptionChecks.kt` riformulati per la scansione pre-pubblicazione) | PASS; build Android `bash tools/build-android.sh` (log `build/gradle-20261221a.log`, `:app:compileDebugKotlin` eseguito, non UP-TO-DATE, BUILD SUCCESSFUL). APK debug `android/app/build/outputs/apk/debug/app-debug.apk`, sha256 `7dc14cda1f8b81630ab87684b80924f2424014480daf86f23621a3cfec2adac0`; i 5 asset web (`job-session`, `history-drawer`, `tool-controls`, `models-page`, `chat-recovery`) corrispondono ai sorgenti in `web/` | host; telefono non toccato |
 
 Confine dei moduli (`tools/boundary_checks.py`, test `tools/boundary_checks_selfcheck.py`, eseguiti da `check.sh`):
 `core` e `gateway` non importano `android.*`, `nodellm.android`, `nodellm.host` (nessuna eccezione), e `core` non
