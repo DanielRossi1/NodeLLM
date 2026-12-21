@@ -39,7 +39,7 @@ internal fun ModelStorage.plannedLoad(id: String): () -> Unit {
     fun plan(descriptor: nodellm.core.ModelDescriptor, loaded: AutomaticLimits.Loaded?) = LoadPlanner.plan(descriptor, format.format, availableRam(), totalRam(), loaded,
         preset.automatic, preset.contextSize, preset.streaming, fixed)
     val before = runCatching { plan(withPair ?: described, loadedEngine(id)) }.getOrElse { if (withPair == null) throw it else plan(described, loadedEngine(id)) }
-    android.util.Log.i("NodeLLM", "load ${model.displayName}: planned ${before.context} tokens, streamed=${before.streamed} before release, ${availableRam() shr 20} MiB free plus ${(releaseCredit(id)) shr 20} MiB credited")
+    android.util.Log.i("NodeLLM", "load ${model.displayName}: planned ${before.context} tokens, streamed=${before.streamed} before release, ${availableRam() shr 20} MiB free plus ${(releaseCredit(id)) shr 20} MiB credited (${ramSources()})")
     val threads = threadsOf(id, preset)
     return { loadNotice = null
         val textOnly = plan(described, null)

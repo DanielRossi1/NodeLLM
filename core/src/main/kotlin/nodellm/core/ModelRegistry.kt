@@ -13,8 +13,8 @@ data class LocalModel(val id: String, val fileName: String, val displayName: Str
                       val descriptorVersion: Int = 0)
 
 /** Registry and weight files belong to the node, never to caller-supplied filesystem paths. */
-class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Boolean = { it.delete() },
-                    private val inspect: (File) -> ModelDescriptor = { ModelDescriptor.inspect(it) }) {
+open class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Boolean = { it.delete() },
+                    private val inspect: (File) -> ModelDescriptor = { ModelDescriptor.describe(it) }) {
     private val gson = Gson()
     private val registry = File(directory, "library.json")
     private val refresh = ModelDescriptorRefresh(directory, inspect)
@@ -37,7 +37,7 @@ class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Bo
         list
     }
     private fun valid(model: LocalModel): Boolean = runCatching {
-        UUID.fromString(model.id); require(model.fileName.matches(Regex("model-[a-f0-9-]+\\.gguf")))
+        UUID.fromString(model.id); require(ModelFileNames.LIBRARY.matches(model.fileName))
         require(model.sha256.matches(Regex("[a-f0-9]{64}")) && model.bytes > 0 && model.createdAt >= 0)
         require(model.displayName.length <= 200)
         val descriptor=model.descriptor
@@ -55,13 +55,13 @@ class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Bo
     }
     /** A rename journals deletion: before manifest commit restore, after commit remove only this tombstone. */
     private fun recoverDeletions(records: List<LocalModel>) {
-        directory.listFiles()?.filter { it.name.matches(Regex("model-[a-f0-9-]+\\.gguf\\.deleting")) }?.forEach { pending ->
+        directory.listFiles()?.filter { it.name.matches(Regex("model-[a-f0-9-]+\\.(gguf|bin)\\.deleting")) }?.forEach { pending ->
             val original=File(directory,pending.name.removeSuffix(".deleting"))
             if(records.any { it.fileName==original.name }) check(!original.exists() && pending.renameTo(original)) { "Could not recover model deletion" }
             else check(deleteWeights(pending)) { "Could not finish deleting model weights; retry after checking storage" }
         }
     }
-    fun list(): List<LocalModel> {
+    open fun list(): List<LocalModel> {
         val current = records()
         // Weights are read here, outside the lock; a result is saved only if the library did not change meanwhile.
         val fresh = refresh.refreshed(current)
@@ -73,11 +73,11 @@ class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Bo
     /** Hashing and header reading run before the lock; the lock covers only the check and the save. */
     fun register(file: File, displayName: String, sha256: String? = null, repository: String? = null,
                  revision: String? = null, remotePath: String? = null, license: String? = null): LocalModel {
-        require(file.canonicalFile.parentFile == directory.canonicalFile && file.isFile && file.name.matches(Regex("model-[a-f0-9-]+\\.gguf")))
+        require(file.canonicalFile.parentFile == directory.canonicalFile && file.isFile && ModelFileNames.LIBRARY.matches(file.name))
         records().find { it.fileName == file.name }?.let { return it }
         check(records().size < 100) { "The library already contains 100 models" }
         val model = LocalModel(UUID.randomUUID().toString(), file.name, displayName.take(200), file.length(), sha256 ?: digest(file),
-            ModelDescriptor.inspect(file), System.currentTimeMillis(), repository, revision, remotePath, license, DESCRIPTOR_VERSION)
+            ModelDescriptor.describe(file), System.currentTimeMillis(), repository, revision, remotePath, license, DESCRIPTOR_VERSION)
         require(valid(model))
         return synchronized(lock) {
             val existing = records()
@@ -110,8 +110,8 @@ class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Bo
      *  deletion's `.deleting` journal are excluded: their owners recover them. Listing never deletes anything. */
     fun unregistered(): List<File> {
         val known = records().map { it.fileName }.toSet()
-        return (directory.listFiles() ?: emptyArray()).filter { it.isFile && (it.name.matches(Regex("model-[a-f0-9-]+\\.gguf\\.new")) ||
-            it.name.matches(Regex("model-[a-f0-9-]+\\.gguf")) && it.name !in known) }.sortedBy { it.name }
+        return (directory.listFiles() ?: emptyArray()).filter { it.isFile && (it.name.matches(Regex("model-[a-f0-9-]+\\.(gguf|bin)\\.new")) ||
+            ModelFileNames.LIBRARY.matches(it.name) && it.name !in known) }.sortedBy { it.name }
     }
     /** Deletes only the named files that are still unregistered now; anything registered meanwhile is kept. */
     fun removeUnregistered(names: Set<String>): Long = synchronized(lock) {
@@ -124,8 +124,9 @@ class ModelRegistry(val directory: File, private val deleteWeights: (File) -> Bo
          *  or when a persisted descriptor field is added (RegistryShapeChecks pins the stored field set to this version).
          *  v8: embeddingLength, projectionDim and projectorType (vision projector association).
          *  v9: attentionHeads and vocabularySize (compute-buffer estimate), StreamLayout tensorBytes and repeatsBlocks (page-cache plan), qwen3vl KV layout.
-         *  v10: imageFamily (single-file diffusion kind from tensor structure). */
-        const val DESCRIPTOR_VERSION = 11
+         *  v10: imageFamily (single-file diffusion kind from tensor structure).
+         *  v11: quantisation labels only. v12: speech (whisper.cpp ggml .bin) descriptor from the ggml header. */
+        const val DESCRIPTOR_VERSION = 12
         fun digest(file: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             file.inputStream().use { input -> val buffer = ByteArray(262_144); while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) } }

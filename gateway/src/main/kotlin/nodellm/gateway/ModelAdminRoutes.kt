@@ -13,7 +13,7 @@ class ModelAdminRoutes(private val control: NodeControl) {
             path == "/api/admin/models/estimate" && method == "POST" -> {
                 val fields = JsonFields(body,setOf("repository","revision","path","contextSize")); val context = fields.int("contextSize")
                 require(context in 128..RuntimeLimits.MAX_CONTEXT)
-                Reply.json(200,models.estimate(fields.string("repository",200),fields.string("revision",40),fields.string("path",400),context))
+                Reply.json(200,AutomaticEstimate.attach(models.estimate(fields.string("repository",200),fields.string("revision",40),fields.string("path",400),context)))
             }
             path == "/api/admin/models/download" && method == "POST" -> {
                 val fields = JsonFields(body, setOf("repository", "revision", "path"))
@@ -28,6 +28,30 @@ class ModelAdminRoutes(private val control: NodeControl) {
                 Reply.json(200, mapOf("freedBytes" to models.removeOrphans(names.map { it.asString }.toSet())))
             }
             path == "/api/admin/models/unload" && method == "POST" -> { JsonFields(body, emptySet()); models.unload(); Reply.json(200, mapOf("unloaded" to true)) }
+            // The speech-to-text selection: {"id": "<library id>"} or {"id": null} to clear. Selecting loads nothing.
+            path == "/api/admin/models/speech" && method == "PUT" -> {
+                val fields = JsonInput.objectFrom(body).also { require(it.keySet() == setOf("id")) }.get("id")
+                require(fields != null && (fields.isJsonNull || fields.isJsonPrimitive && fields.asJsonPrimitive.isString)) { "Speech model id must be a string or null" }
+                val id = if (fields.isJsonNull) null else fields.asString.also { java.util.UUID.fromString(it) }
+                models.selectSpeech(id); Reply.json(200, mapOf("selected" to (id != null)))
+            }
+            // Voice (text-to-speech) packages: a bundled catalog, not a Hub search. The license must be accepted in the request.
+            path == "/api/admin/models/tts" && method == "GET" -> Reply.json(200, models.ttsLibrary())
+            path == "/api/admin/models/tts" && method == "PUT" -> selectTts(models, body)
+            path == "/api/admin/models/tts/download" && method == "POST" -> {
+                val fields = JsonFields(body, setOf("package"), setOf("acceptLicense"))
+                val accepted = fields.data.get("acceptLicense")
+                if (accepted == null || !accepted.isJsonPrimitive || !accepted.asJsonPrimitive.isBoolean || !accepted.asBoolean)
+                    Reply.error(400, "LICENSE_NOT_ACCEPTED", "Read and accept the license and use restrictions of the voice model before downloading it.")
+                else Reply.json(202, models.downloadTts(fields.string("package", 64)))
+            }
+            path == "/api/admin/models/tts/download/pause" && method == "POST" -> { JsonFields(body, emptySet()); Reply.json(200, models.pauseTtsDownload()) }
+            path == "/api/admin/models/tts/download/resume" && method == "POST" -> { JsonFields(body, emptySet()); Reply.json(202, models.resumeTtsDownload()) }
+            path == "/api/admin/models/tts/download/cancel" && method == "POST" -> { JsonFields(body, emptySet()); Reply.json(200, models.cancelTtsDownload()) }
+            path.startsWith("/api/admin/models/tts/") && method == "DELETE" -> {
+                val id = path.removePrefix("/api/admin/models/tts/").also { java.util.UUID.fromString(it) }
+                models.removeTts(id); Reply.json(200, mapOf("removed" to true))
+            }
             path.startsWith("/api/admin/models/") -> {
                 val id = path.removePrefix("/api/admin/models/").removeSuffix("/load").removeSuffix("/preset").removeSuffix("/memory").removeSuffix("/kv-formats").removeSuffix("/context-choice").removeSuffix("/projector-files").removeSuffix("/projector-download").removeSuffix("/projector")
                 java.util.UUID.fromString(id)
@@ -66,5 +90,19 @@ class ModelAdminRoutes(private val control: NodeControl) {
             }
             else -> Reply.error(404, "NOT_FOUND", "Model operation unavailable")
         }
+    }
+
+    /** `{"id": "<installed package id>" | null, "voice": 0.., "speed": 0.8..1.3}`; voice and speed default to the stored values. */
+    private fun selectTts(models: ModelRepository, body: ByteArray): Reply {
+        val json = JsonInput.objectFrom(body)
+        require(json.keySet().containsAll(setOf("id")) && json.keySet().all { it in setOf("id", "voice", "speed", "quality") }) { "Unexpected fields" }
+        val id = json.get("id")
+        require(id != null && (id.isJsonNull || id.isJsonPrimitive && id.asJsonPrimitive.isString)) { "Voice model id must be a string or null" }
+        if (id.isJsonNull) { models.selectTts(null, null, null, null); return Reply.json(200, mapOf("selected" to false)) }
+        val voice = json.get("voice")?.let { WholeNumber.int(it, "voice") }
+        val speed = json.get("speed")?.let { require(it.isJsonPrimitive && it.asJsonPrimitive.isNumber) { "speed must be a number" }; it.asFloat }
+        val quality = json.get("quality")?.let { require(it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString in nodellm.core.TtsQuality.all) { "quality must be one of ${nodellm.core.TtsQuality.all.joinToString()}" }; it.asString }
+        models.selectTts(id.asString.also { java.util.UUID.fromString(it) }, voice, speed, quality)
+        return Reply.json(200, mapOf("selected" to true))
     }
 }

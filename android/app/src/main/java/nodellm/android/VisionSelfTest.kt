@@ -11,22 +11,28 @@ import java.util.zip.CRC32
 import java.util.zip.Deflater
 
 /**
- * Encode check run at load on the attached pair: a 64x64 image (red left half, blue right half, generated here, no file) goes through
+ * Encode check run at load on the attached pair, once per model, projector and runtime (see [nodellm.core.VisionVerdictStore]): a 64x64 image (red left half, blue right half, generated here, no file) goes through
  * the real image path (tokenize, encode, decode a few tokens). It passes when the path completes and produces tokens; the model's wording
  * is recorded but never judged, since a small model can misname colors without any fault of the encoder.
  */
 internal object VisionSelfTest {
     private const val SIZE = 64
-    class Result(val passed: Boolean, val message: String, val ms: Long, val answer: String, val imageTokens: Int)
+        /** The probe asks one short question: no system message, no reasoning, a few answer tokens (the node's instructions are hundreds of tokens). */
+    internal const val QUESTION = "Which colors?"
+    internal val PARAMETERS = GenerationParameters(maximumTokens = 8, temperature = 0.0, topP = 1.0, thinkingEffort = "low", bareSystem = true)
+    /** [cached]: the pass is a stored verdict of this exact pair and build, no image was encoded on this load. */
+    class Result(val passed: Boolean, val message: String, val ms: Long, val answer: String, val imageTokens: Int, val cached: Boolean = false)
+
+    fun cachedPass(): Result = Result(true, "Passed earlier on this model, projector and runtime; not repeated.", 0, "", 0, cached = true)
 
     fun run(backend: NativeBackend): Result {
         val image = ImageInput("self-test", SIZE, SIZE) { png() }
         val start = SystemClock.elapsedRealtime(); val answer = StringBuilder()
         return try {
             val tokens = backend.vision.imageTokens(listOf(image))
-            val message = ChatMessage("user", ImageMarker.prefix(1) + "Which colors do you see? Answer in a few words.", images = listOf(image))
+            val message = ChatMessage("user", ImageMarker.prefix(1) + QUESTION, images = listOf(image))
             val outcome = backend.generate(backend.loadedModel?.id ?: error("Model unavailable"), listOf(message),
-                GenerationParameters(maximumTokens = 12, temperature = 0.0, topP = 1.0), { false }) { answer.append(it) }
+                PARAMETERS, { false }) { answer.append(it) }
             val ok = outcome.reason in setOf(FinishReason.STOP, FinishReason.LENGTH) && (outcome.completionTokens ?: 0) > 0 && (outcome.promptTokens ?: 0) > tokens
             Result(ok, if (ok) "Encode and decode completed." else "The image turn ended with ${outcome.reason} and no tokens.", SystemClock.elapsedRealtime() - start, answer.toString().trim(), tokens)
         } catch (error: Exception) {

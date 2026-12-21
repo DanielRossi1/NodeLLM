@@ -48,9 +48,9 @@ internal class ProjectorAdmin(private val node: NodeRuntime, private val hub: Hu
     }
 
     /** RAM including the projector for the memory preview of [id]; empty when the model has no usable association. */
-    fun memory(id: String, view: Map<String, Any?>): Map<String, Any?> {
-        val model = storage.registry.list().find { it.id == id } ?: return emptyMap()
-        val pair = ProjectorPair.forModel(model, storage.projectors, storage.registry)?.takeIf { it.problem == null && it.record != null } ?: return emptyMap()
+    fun memory(id: String, view: Map<String, Any?>, records: List<LocalModel> = storage.registry.list()): Map<String, Any?> {
+        val model = records.find { it.id == id } ?: return emptyMap()
+        val pair = ProjectorPair.forModel(model, storage.projectors, storage.registry, records)?.takeIf { it.problem == null && it.record != null } ?: return emptyMap()
         return mapOf("vision" to ProjectorMemory.assess(view, pair.record!!.bytes))
     }
 

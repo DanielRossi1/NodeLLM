@@ -20,10 +20,10 @@ class RememberedModel(private val store: Store) {
     fun fileName(): String? = (store.read(KEY) ?: store.read(LEGACY_KEY))?.takeIf { it.isNotBlank() }
 
     /**
-     * Remembers [model] as the text model to return to after an image model was loaded; an image model is never stored here.
+     * Remembers [model] as the text model to return to after an image model was loaded; image and speech models are never stored here.
      * Written only after its load succeeded. True when nothing was refused.
      */
-    fun rememberText(model: LocalModel): Boolean = model.descriptor.isImageModel || setText(model.fileName)
+    fun rememberText(model: LocalModel): Boolean = model.descriptor.isImageModel || model.descriptor.isSpeechModel || setText(model.fileName)
 
     /** The text memory as it is stored (null: none); a rollback of a refused load writes back the value it read before. */
     fun textFileName(): String? = store.read(TEXT_KEY)?.takeIf { it.isNotBlank() }
@@ -45,11 +45,11 @@ class RememberedModel(private val store: Store) {
 
     /**
      * The registered text model to return to: the text memory first, then the last chosen model and the legacy key, each only
-     * when it names a registered non-image model. An image model is never returned.
+     * when it names a registered chat model. Image and speech models are never returned.
      */
     fun lastText(registered: List<LocalModel>): LocalModel? = listOf(textFileName(), fileName()).asSequence()
         .mapNotNull { name -> registered.find { it.fileName == name } }
-        .firstOrNull { !it.descriptor.isImageModel }
+        .firstOrNull { !it.descriptor.isImageModel && !it.descriptor.isSpeechModel }
 
     companion object {
         const val KEY = "last-model-file"

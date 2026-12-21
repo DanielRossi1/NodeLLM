@@ -107,6 +107,19 @@ fun main() {
     File(overlongRegistry.directory,"${overlong.view().fileName}.partial").writeBytes(data+ByteArray(20))
     gate = null; overlong.resume(); await { overlong.view().state == "COMPLETED" }
     check(offsets.last() == 0L && overlongRegistry.list().single().sha256 == sha)
+    // A file that passes its checksum but has no readable model header is discarded (never kept as a full partial that Resume would hash again)
+    // and the failure is not resumable, with an actionable message.
+    val garbage = ByteArray(4096) { (it % 251).toByte() }
+    val garbageVariant = HubVariant("fixture/model", "c".repeat(40), "garbage.gguf", garbage.size.toLong(), ModelRegistry.digest(File(root, "garbage.gguf").apply { writeBytes(garbage) }), "MIT")
+    val garbageHttp = object : HubHttp() { override fun open(address: String, range: Long?, end: Long?): HttpsURLConnection { val offset = (range ?: 0).toInt(); return FixtureConnection(garbage, offset, "bytes $offset-${garbage.size - 1}/${garbage.size}") } }
+    val garbageRegistry = ModelRegistry(File(root, "garbage"))
+    val unreadable = ModelDownload({ garbageRegistry }, garbageHttp, {}, { 2_000_000 }, fast)
+    unreadable.start(garbageVariant); await { unreadable.view().state == "FAILED" }
+    val unreadableView = unreadable.view()
+    check(!File(garbageRegistry.directory, "${unreadableView.fileName}.partial").exists()) { "an unreadable finished file must not stay as a partial" }
+    check(!unreadableView.resumable && unreadableView.error!!.contains("discarded") && unreadableView.error!!.contains("cancel")) { "actionable, non-resumable: $unreadableView" }
+    check(runCatching { unreadable.resume() }.exceptionOrNull()?.message?.contains("Cancel") == true) { "Resume of a discarded file is refused" }
+    check(garbageRegistry.list().isEmpty()); unreadable.cancel(); check(unreadable.view().state == "IDLE" && unreadable.view().resumable)
     // A trickle of one byte per attempt must fail closed quickly instead of looping forever.
     val trickleData = ByteArray(1000)
     val trickleOffsets = mutableListOf<Long>()

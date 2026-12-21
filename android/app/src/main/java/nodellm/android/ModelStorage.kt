@@ -3,11 +3,12 @@ package nodellm.android
 import nodellm.core.AutomaticLimits
 import nodellm.core.KvFormat
 import java.io.File
-private val MODEL_FILE = Regex("model-[a-f0-9-]+\\.gguf")
 
-class ModelStorage(internal val node: NodeRuntime) {
+class ModelStorage(internal val node: NodeRuntime, registryFor: (File) -> nodellm.core.ModelRegistry = { nodellm.core.ModelRegistry(it) },
+                   /** MemAvailable in bytes, null when unreadable; the adapter edge of [nodellm.core.PlanningRam]. */
+                   private val procMemAvailable: () -> Long? = ::memAvailable) {
     internal val directory = File(node.context.filesDir, "models")
-    val registry = nodellm.core.ModelRegistry(directory)
+    val registry = registryFor(directory)
     val projectors = nodellm.core.ProjectorLinks(directory)
     internal val vision = VisionNode(node)
     private val swap = nodellm.core.ModelSwap<String>(release = { node.backend.close(); node.diffusionBackend.close() })
@@ -20,7 +21,33 @@ class ModelStorage(internal val node: NodeRuntime) {
     fun threadsOf(id: String, preset: nodellm.core.ModelPreset): nodellm.core.ThreadSettings = (if (preset.automaticThreads) node.tuning.tunedThreads(id) else null)
         ?: nodellm.core.ThreadPlanning.resolve(preset.automaticThreads, preset.threads, preset.batchThreads, node.cpuTopology)
     private fun memoryInfo() = android.app.ActivityManager.MemoryInfo().also { node.context.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(it) }
-    fun availableRam(): Long = memoryInfo().availMem
+    /** The one free-RAM figure for planning everywhere ([nodellm.core.PlanningRam]): MemAvailable, the platform manager's figure only as a fallback. */
+    fun availableRam(): Long = nodellm.core.PlanningRam.available(procMemAvailable()) { memoryInfo().availMem }
+    /** Both readings and the one in use, for the load log. */
+    fun ramSources(): String = nodellm.core.PlanningRam.describe(procMemAvailable(), memoryInfo().availMem)
+    /** Free RAM the main-model planners judge a load against: [availableRam] less the reserve of a speech model about to load (see [SpeechModelMemory.planningReserveBytes]). */
+    fun planningRam(available: Long = availableRam(), residentSpeech: Long? = speechPlanningReserve()): Long = SpeechModelMemory.planningFree(available, residentSpeech)
+    /** The active speech model for the speech chain and the library listing (the selection file lives beside the weights). */
+    internal fun speechSelection(): nodellm.core.SpeechModelSelection = nodellm.core.SpeechModelSelection(nodellm.gateway.fileRecordStore(directory))
+    internal fun activeSpeech(): nodellm.gateway.ActiveSpeechModel =
+        nodellm.gateway.LibraryActiveSpeechModel({ registry }, ::speechSelection)
+    /** RAM the main-model planners reserve for the selected speech model (see SpeechModelMemory.planningReserveBytes): only while it is pinned and not loaded yet; null when none is selected. */
+    internal fun speechPlanningReserve(): Long? = SpeechModelMemory.planningReserveBytes(activeSpeech().current(), registry.list(), node.speechEngine.residency())
+    /** Speech-to-text state for Status: the selected model, its residency and estimate (never measured, for now). */
+    internal fun speechStatus(): Map<String, Any?> {
+        val records = registry.list(); val active = activeSpeech().current(); val mode = speechResidencyMode()
+        return SpeechModelMemory.status(active, records, node.speechEngine.residency(), mode, speechResidencyDecision(mode, active, records))
+    }
+    /** The master's "Keep speech models loaded" mode (Administration). */
+    internal fun speechResidencyMode(): nodellm.gateway.SpeechResidencyMode = ResidencyModeSetting.read(node.preferences)
+    /** The residency verdict from measured free RAM, the main model's state and the speech estimate; read by the holder when it decides on an idle unload. */
+    internal fun speechResidencyDecision(mode: nodellm.gateway.SpeechResidencyMode = speechResidencyMode(),
+                                         active: nodellm.gateway.ActiveSpeechModelRef? = activeSpeech().current(),
+                                         records: List<nodellm.core.LocalModel> = registry.list()): nodellm.gateway.SpeechResidencyDecision {
+        val mainId = activeId()
+        return SpeechModelMemory.decision(mode, active, records, availableRam(), mainLoaded = node.backend.models.isNotEmpty(),
+            mainWeightsBytes = records.find { it.id == mainId }?.descriptor?.bytes, speechLoaded = node.speechEngine.residency().loaded)
+    }
     /** Device total RAM: the resident budget is a share of it (ResidentBudget). */
     fun totalRam(): Long = memoryInfo().totalMem
     /** Buffers a release of the loaded engine frees besides its weights: the written (resident) share of the lazily committed KV
@@ -54,8 +81,10 @@ class ModelStorage(internal val node: NodeRuntime) {
         val weights = releasableWeights(snapshot, streamed) ?: active?.descriptor?.bytes ?: 0L
         return AutomaticLimits.Loaded(active?.id == id, kv, snapshot["cacheInitialized"] == true || kvFormat != KvFormat.F16, weights, streamed)
     }
-    fun preset(id: String): nodellm.core.ModelPreset {
-        val model = registry.get(id); val defaults = fallbackPreset()
+    fun preset(id: String): nodellm.core.ModelPreset = preset(registry.get(id))
+    /** Same for a record already read: a library listing builds every preset from its one registry read. */
+    fun preset(model: nodellm.core.LocalModel): nodellm.core.ModelPreset {
+        val id = model.id; val defaults = fallbackPreset()
         // A GGUF declaring less than the minimum context stays listed; its load is refused with a clear reason.
         val context = minOf(defaults.contextSize.toLong(),model.descriptor.contextLength ?: defaults.contextSize.toLong()).coerceAtLeast(128L).toInt()
         return node.modelPresets.get(id,defaults.copy(contextSize=context,generation=defaults.generation.copy(maximumTokens=minOf(defaults.generation.maximumTokens,context-1)))).let {
@@ -63,13 +92,13 @@ class ModelStorage(internal val node: NodeRuntime) {
         }
     }
     @Synchronized fun savePreset(id: String, preset: nodellm.core.ModelPreset) {
-        val descriptor = nodellm.core.ModelDescriptor.inspect(registry.file(id))
+        val descriptor = nodellm.gateway.ChatModelFile.checked(nodellm.core.ModelDescriptor.describe(registry.file(id)))
         require(descriptor.contextLength == null || preset.contextSize <= descriptor.contextLength) { "Context exceeds the limit declared by the model" }
         if (activeId() == id && node.backend.models.isNotEmpty()) node.operations.requireIdle(insideModelTask = true)
         if (activeId() == id && node.backend.models.isNotEmpty()) node.engine.reconfigure {
             node.modelPresets.save(id,preset)
             val context = node.backend.models.firstOrNull()?.contextSize
-            val generation = if (preset.automatic && context != null) preset.generation.copy(maximumTokens=maxOf(1,context/2)) else preset.generation
+            val generation = nodellm.core.ContextChoice.loadedGeneration(preset, context, node.fixedPrompt(preset, id, count=false).tokens)
             val threads = threadsOf(id, preset)
             if ((preset.automatic || context == preset.contextSize) && node.backend.loadedThreads == threads.decode && node.backend.loadedThreadsBatch == threads.batch && node.backend.loadedKv==preset.kvFormat && node.backend.loadedStreaming==preset.streaming && node.backend.loadedWeightsInRam==preset.weightsInRam && node.backend.loadedBatch==preset.batchFor(preset.streaming)) node.backend.configureGeneration(generation,preset.systemPrompt)
         } else node.modelPresets.save(id,preset)
@@ -124,18 +153,21 @@ class ModelStorage(internal val node: NodeRuntime) {
         node.engine.reconfigure {
             check(node.preferences.edit().remove("model-file").remove("model-name").commit())
             node.backend.close(); node.diffusionBackend.close()
+            loadNotice = null   // the warning belonged to the load that is gone
         }
     }
     /** The chokepoint for every removal: busy work and the resident-model rules are checked before any file or preference changes. */
     @Synchronized fun remove(id: String, downloadState: String?) {
         nodellm.gateway.ModelRemoval.requireRemovable(id, activeId(), vision.status?.takeIf { it.attached }?.let { projectors.get(it.modelId)?.projectorId }, downloadState, node.operations)
+        // The selected speech model: a pinned or busy engine refuses, otherwise its weights are released before the file goes.
+        if (activeSpeech().current()?.id == id) node.speechEngine.releaseForRemoval()?.let { error(it) }
         registry.list().find { it.id == id }?.let { node.remembered.forget(it.fileName) }
         node.backend.prefix.removeFilesOf(registry.file(id)) // before the file goes: its tag is derived from it
         registry.remove(id); node.modelPresets.remove(id); projectors.forget(id)
     }
     private fun currentFile(): File? {
         val name = node.preferences.getString("model-file", null) ?: return null
-        require(name.matches(MODEL_FILE)) { "Invalid model path" }
+        require(name.matches(nodellm.core.ModelFileNames.LIBRARY)) { "Invalid model path" }
         return File(directory, name)
     }
 }

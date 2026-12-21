@@ -29,4 +29,16 @@ interface ModelRepository {
     fun loadWithContext(id: String, contextSize: Int) { throw UnsupportedOperationException("Context choice unavailable") }
     fun unload()
     fun remove(id: String)
+    /** Selects the one active speech-to-text model (master only); null clears the selection. Loads nothing. */
+    fun selectSpeech(id: String?) { throw UnsupportedOperationException("Speech model selection unavailable") }
+    /** Voice (text-to-speech) packages: bundled catalog, installed packages, selection and download state (master only). */
+    fun ttsLibrary(): Map<String, Any?> { throw UnsupportedOperationException("Voice models unavailable") }
+    /** Starts the resumable, verified download of catalog package [packageId]; the caller has already checked the license acceptance. */
+    fun downloadTts(packageId: String): Any { throw UnsupportedOperationException("Voice models unavailable") }
+    fun pauseTtsDownload(): Any { throw UnsupportedOperationException("Voice models unavailable") }
+    fun resumeTtsDownload(): Any { throw UnsupportedOperationException("Voice models unavailable") }
+    fun cancelTtsDownload(): Any { throw UnsupportedOperationException("Voice models unavailable") }
+    /** Selects the active voice: [id] is an installed package id (null clears it). A null [voice] or [speed] keeps the stored value of the same package. Loads nothing. */
+    fun selectTts(id: String?, voice: Int?, speed: Float?, quality: String? = null) { throw UnsupportedOperationException("Voice models unavailable") }
+    fun removeTts(id: String) { throw UnsupportedOperationException("Voice models unavailable") }
 }

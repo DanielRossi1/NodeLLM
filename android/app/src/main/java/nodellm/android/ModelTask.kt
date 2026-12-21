@@ -15,5 +15,18 @@ class ModelTask {
     fun finish(failure: String? = null, success: String = "") {
         message = failure ?: success; state = if (failure == null) "READY" else "FAILED"
     }
+    /**
+     * Runs [work] and always leaves the task finished: any Throwable (an Error from the native loader, an OutOfMemoryError) is a failure,
+     * so the task never stays LOADING/IMPORTING and blocking the next model operation. [success] is read only after [work] succeeded.
+     */
+    fun complete(success: () -> String, onFailure: (Throwable) -> Unit = {}, work: () -> Unit) {
+        var failure: String? = null
+        try { work() } catch (error: Throwable) {
+            runCatching { onFailure(error) }
+            failure = error.message?.takeIf { it.isNotBlank() } ?: "Model operation failed."
+        } finally {
+            finish(failure, if (failure == null) runCatching(success).getOrDefault("") else "")
+        }
+    }
     fun view() = mapOf("state" to state, "message" to message, "modelId" to modelId)
 }

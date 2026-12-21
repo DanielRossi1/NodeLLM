@@ -3,6 +3,8 @@ package nodellm.android
 import nodellm.core.InferenceDevice
 import nodellm.core.LocalModel
 import nodellm.core.ProjectorMemory
+import nodellm.core.VisionVerdictKey
+import nodellm.core.VisionVerdictStore
 
 /** What the last load did with the projector of the loaded model; valid only for the engine instance [epoch]. */
 internal class VisionStatus(val epoch: Long, val modelId: String, val projectorId: String?, val attached: Boolean, val reason: String?, val extraBytes: Long, val test: VisionSelfTest.Result?, val attach: ProjectorLoadReport?)
@@ -36,9 +38,24 @@ internal class VisionNode(private val node: NodeRuntime) {
         if (refusal != null || file == null) return set(false, refusal)
         val report = try { backend.vision.attach(file) } catch (error: Exception) { return set(false, "The projector could not be attached: ${error.message}") }
         if (!report.usable) return set(false, "The projector was refused: ${report.error.ifBlank { "it reports no vision encoder" }}.", report = report)
-        val test = VisionSelfTest.run(backend)
-        if (!test.passed) { backend.vision.detach(); return set(false, "The image self-test failed: ${test.message}", test, report) }
+        val key = verdictKey(model, pair)
+        val store = VisionVerdictStore(nodellm.gateway.fileRecordStore(java.io.File(node.context.filesDir, "vision-verdicts")))
+        // A stored pass of this exact pair and build replaces the test; any difference, or no key, runs it in full.
+        val test = if (key != null && store.passed(key)) VisionSelfTest.cachedPass() else VisionSelfTest.run(backend)
+        if (!test.passed) { key?.let(store::forget); backend.vision.detach(); return set(false, "The image self-test failed: ${test.message}", test, report) }
+        if (key != null && !test.cached) runCatching { store.recordPass(key) }.onFailure { android.util.Log.w("NodeLLM", "Vision verdict not stored: ${it.message}") }
         set(true, null, test, report)
+    }
+
+    /** Identity of the tested pair and build; null when a file is unreadable, which means the test always runs. */
+    private fun verdictKey(model: LocalModel, pair: ProjectorPair): VisionVerdictKey? {
+        val projector = pair.file ?: return null
+        val weights = node.modelStorage.registry.file(model.id)
+        if (!weights.isFile || !projector.isFile) return null
+        // Every app update reinstalls the native library, so the package update time stands for the runtime build.
+        val info = runCatching { node.context.packageManager.getPackageInfo(node.context.packageName, 0) }.getOrNull() ?: return null
+        val runtime = listOf(info.versionName, info.lastUpdateTime, CpuBackend.report["variant"]).joinToString("|")
+        return VisionVerdictKey(model.sha256, weights.length(), weights.lastModified(), pair.link.projectorSha256, projector.length(), projector.lastModified(), runtime, backend.loadedKv.label)
     }
 
     /** Null when the loaded model accepts images; otherwise the reason shown to the master. */
@@ -60,7 +77,7 @@ internal class VisionNode(private val node: NodeRuntime) {
         val report = current.attach; val test = current.test
         return mapOf("attached" to current.attached, "reason" to current.reason, "extraBytes" to current.extraBytes, "imageInput" to (unavailable() == null),
             "attachMs" to report?.initMs, "attachRssDeltaBytes" to report?.rssDeltaBytes, "projectorType" to report?.projectorType,
-            "selfTest" to test?.let { mapOf("passed" to it.passed, "message" to it.message, "ms" to it.ms, "answer" to it.answer, "imageTokens" to it.imageTokens) },
+            "selfTest" to test?.let { mapOf("passed" to it.passed, "message" to it.message, "ms" to it.ms, "answer" to it.answer, "imageTokens" to it.imageTokens, "cached" to it.cached) },
             "imageTokenCap" to ProjectorMemory.DEFAULT_IMAGE_TOKENS)
     }
 }

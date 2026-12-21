@@ -47,6 +47,11 @@ open class HubHttp(private val credential: () -> String? = { null }) {
         fun validate(url: URL) {
             if (url.protocol != "https" || url.userInfo != null || url.port !in setOf(-1, 443)) throw IllegalStateException("Hugging Face download refused: only plain HTTPS on port 443 is allowed")
             if (!(url.host == "huggingface.co" || url.host == "hf.co" || url.host.endsWith(".hf.co"))) throw IllegalStateException("Hugging Face download refused: ${url.host} is not an official Hub or CDN host")
+            // Accepted risk, documented: HttpsURLConnection resolves the name again when it connects, so the address checked here is not
+            // pinned (DNS rebinding between the check and the connect). Connecting to the checked address would need a custom socket factory
+            // that also keeps SNI and certificate matching for the host; HttpURLConnection offers no such hook. The residual risk is low: the
+            // handshake verifies the server certificate against the official host name, so a local address cannot answer as huggingface.co
+            // or an hf.co CDN name without a certificate that a trusted authority issued for it, and only HTTPS on port 443 is ever used.
             // Resolution fails with UnknownHostException while offline (retried as a network error); a local answer is a network state too, so it is retried, never used.
             val addresses = java.net.InetAddress.getAllByName(url.host)
             if (addresses.isEmpty() || addresses.any(::isLocalAddress))

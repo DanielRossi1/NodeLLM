@@ -22,7 +22,7 @@ class HubModelHeader(private val http: HubHttp, private val clock: () -> Long = 
         val key = "${variant.url()}|${variant.sha256}|${variant.bytes}"
         synchronized(cache) { cache[key] }?.let { return it }
         val source = RemoteGgufSource(http, variant, clock)
-        val descriptor = try { ModelDescriptor.inspect(source) } finally { source.close() }
+        val descriptor = try { ModelDescriptor.describe(source, variant.path) } finally { source.close() }
             .copy(bytes = variant.bytes, metadataSource = "Remote GGUF at a pinned revision; SHA-256 not yet verified")
         synchronized(cache) { cache[key] = descriptor }
         return descriptor

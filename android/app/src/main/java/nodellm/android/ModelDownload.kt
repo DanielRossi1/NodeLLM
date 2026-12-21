@@ -14,7 +14,12 @@ data class ModelDownloadState(val variant: HubVariant? = null, val fileName: Str
                               /** True only when the phone went offline during a transfer; a user pause and an app restart leave it false. */
                               var pausedByNetwork: Boolean = false,
                               /** Library model the master is downloading this projector for; the finished file is associated with it (see [ModelDownload]). */
-                              val companionFor: String? = null)
+                              val companionFor: String? = null,
+                              /** False after the finished file was discarded as unusable (checksum passed, header unreadable): Resume would only download it again. */
+                              var resumable: Boolean = true)
+
+/** The downloaded file matched its checksum but is not a readable model; it was discarded and downloading the same file again cannot help. */
+internal class UnusableDownload(message: String, cause: Throwable) : IllegalStateException(message, cause)
 
 /** A download uses the node's foreground service and is resumed only at the master's request. */
 class ModelDownload(private val registry: () -> ModelRegistry, private val http: HubHttp, private val changed: () -> Unit,
@@ -45,7 +50,7 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
             record.variant?.let { variant ->
                 HubCatalog.repository(variant.repository)
                 require(variant.revision.matches(Regex("[a-f0-9]{40}")) && variant.sha256.matches(Regex("[a-f0-9]{64}"))) { "Download journal has an invalid revision or checksum" }
-                require(record.fileName?.matches(Regex("model-[a-f0-9-]+\\.gguf")) == true && variant.bytes > 0 && record.received in 0..variant.bytes) { "Download journal has an invalid file name or size" }
+                require(record.fileName?.matches(nodellm.core.ModelFileNames.LIBRARY) == true && variant.bytes > 0 && record.received in 0..variant.bytes) { "Download journal has an invalid file name or size" }
                 require(variant.path.length <= 400 && variant.path.split('/').all { it.isNotEmpty() && it !in setOf(".","..") && '\\' !in it }) { "Download journal has an invalid file path" }
             }
             record.companionFor?.let { java.util.UUID.fromString(it) }
@@ -72,7 +77,8 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
     fun start(variant: HubVariant, companionFor: String? = null): ModelDownloadState = synchronized(lock) {
         restore(); check(worker?.isAlive != true && record.state !in setOf("DOWNLOADING", "VERIFYING", "PAUSED", "FAILED")) { "Finish or cancel the previous download first" }
         require(variant.bytes in 1..maximumBytes()) { nodellm.core.ModelSizeLimit.exceeded(maximumBytes(), variant.bytes) }
-        record = ModelDownloadState(variant, "model-${UUID.randomUUID()}.gguf", companionFor = companionFor); launch(); record.copy()
+        val extension = nodellm.core.ModelFileNames.extensionFor(variant.path) ?: throw IllegalArgumentException("Only GGUF and whisper.cpp model files can be downloaded")
+        record = ModelDownloadState(variant, "model-${UUID.randomUUID()}.$extension", companionFor = companionFor); launch(); record.copy()
     }
     /** Called when a validated network is back: resumes only a download that network loss paused (see [DownloadAutoResume]). */
     fun networkRestored(serviceRunning: Boolean): Boolean = synchronized(lock) {
@@ -83,6 +89,7 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
     }
     fun resume(): ModelDownloadState = synchronized(lock) {
         restore(); check(worker?.isAlive != true && record.variant != null && record.state in setOf("PAUSED", "FAILED")) { "No download to resume" }
+        check(record.resumable) { "The downloaded file was discarded because it is not a readable model. Cancel the download and choose another file or revision." }
         launch(); record.copy()
     }
     fun pause(): ModelDownloadState = synchronized(lock) { restore(); stopped = true; record.pausedByNetwork = false; if (worker?.isAlive == true) { record.state = "PAUSING"; save() }; record.copy() }
@@ -113,7 +120,12 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
             val hash = ModelRegistry.digest(partial)
             check(!stopped) { "Download paused" }
             if (hash != variant.sha256) { partial.delete(); error("Invalid checksum: the file was discarded") }
-            nodellm.core.ModelDescriptor.inspect(partial)
+            // The bytes are what the publisher declared, yet the header is unreadable: keeping the full partial would make every Resume hash it again.
+            try { nodellm.core.ModelDescriptor.describe(partial, variant.path) } catch (error: Exception) {
+                partial.delete()
+                throw UnusableDownload("Checksum passed but the model header is unreadable (${error.message?.take(60) ?: error::class.java.simpleName}). " +
+                    "File discarded; cancel and choose another file.", error)
+            }
             val final = File(registry().directory, record.fileName!!)
             synchronized(lock) {
                 check(!stopped) { "Download paused" }
@@ -128,7 +140,8 @@ class ModelDownload(private val registry: () -> ModelRegistry, private val http:
                 else if (record.state == "CANCELLING") { partial.delete(); record = ModelDownloadState() }
                 // A pause requested by the user while the transfer was failing stays a user pause: it is never resumed by the network.
                 else if (error is DownloadNetworkPause && !stopped) { record.state = "PAUSED"; record.received = partial.length(); record.notice = DownloadNetworkPause.notice(autoResumeArmed()); record.error = null; record.pausedByNetwork = true }
-                else { record.state = if (stopped) "PAUSED" else "FAILED"; record.received = partial.length(); record.notice = null; record.error = if (stopped) null else DownloadMessages.failure(error, variant.bytes - partial.length(), runCatching { registry().directory.usableSpace }.getOrNull(), record.failedAttempts) } // a pause is not an error
+                else { if (error is UnusableDownload) record.resumable = false
+                    record.state = if (stopped) "PAUSED" else "FAILED"; record.received = partial.length(); record.notice = null; record.error = if (stopped) null else DownloadMessages.failure(error, variant.bytes - partial.length(), runCatching { registry().directory.usableSpace }.getOrNull(), record.failedAttempts) } // a pause is not an error
                 runCatching { save() }.onFailure { record.error = "Progress was not saved: check free storage and retry." }
                 worker = null
             }

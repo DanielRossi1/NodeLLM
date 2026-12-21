@@ -28,11 +28,10 @@ class ModelImport(private val node: NodeRuntime) {
         if (!node.modelTask.begin(state, start, model)) throw nodellm.gateway.NodeBusy("Another model operation is in progress.")
         node.notifyUi()
         Thread({
-            val failure = try { work(); null } catch (error: Exception) {
-                android.util.Log.e("NodeLLM", "Model task failed", error)
-                error.message?.takeIf { it.isNotBlank() } ?: "Model operation failed."
-            }
-            node.modelTask.finish(failure, listOfNotNull(done, node.modelStorage.loadNotice).joinToString(" ")); node.notifyUi()
+            try {
+                node.modelTask.complete({ listOfNotNull(done, node.modelStorage.loadNotice).joinToString(" ") },
+                    { android.util.Log.e("NodeLLM", "Model task failed", it) }, work)
+            } finally { node.notifyUi() }
         }, "nodellm-model-task").start()
     }
 }

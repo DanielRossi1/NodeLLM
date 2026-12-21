@@ -123,7 +123,21 @@ class FixtureStore(private val preferences: FixturePreferences) : nodellm.core.R
         return editor.commit()
     }
 }
-class NodeRuntime(root: File) : AutoCloseable {
+/** The product ResidencyModeSetting on the fixture preferences: the default mode until a check stores another. */
+object ResidencyModeSetting {
+    fun read(preferences: FixturePreferences): nodellm.gateway.SpeechResidencyMode =
+        nodellm.gateway.SpeechResidencyMode.parse(preferences.getString("speech-residency", null)) ?: nodellm.gateway.SpeechResidencyMode.DEFAULT
+}
+/** A speech engine with no native model: it only counts its closes, so a check sees whether the engine was released before a file was deleted. */
+class FixtureSpeechEngine(private val closed: () -> Unit) : nodellm.gateway.SpeechToText {
+    override val loaded = nodellm.gateway.SpeechModelInfo("fixture", "/models/ggml-fixture.bin", true)
+    override fun transcribe(pcm: FloatArray, sampleRate: Int, language: String?, translate: Boolean) = nodellm.gateway.Transcription("ok", "en", 1, 1)
+    override fun cancel() {}
+    override fun close() = closed()
+}
+/** [procAvailable] stands in for /proc/meminfo MemAvailable (null: unreadable, so the platform manager figure is used). */
+class NodeRuntime(root: File, registryFor: (File) -> ModelRegistry = { ModelRegistry(it) }, procAvailable: () -> Long? = { null }) : AutoCloseable {
+    var speechEngineCloses = 0
     val context = FixtureContext(root)
     val preferences = FixturePreferences()
     val backend = NativeBackend()
@@ -134,7 +148,10 @@ class NodeRuntime(root: File) : AutoCloseable {
     val operations = NodeActivity({ false }, { false }, { false }, { modelTask.state in setOf("IMPORTING", "LOADING") })
     val huggingFaceSecret = FixtureSecret()
     val modelTask = FixtureTask()
-    val modelStorage = ModelStorage(this)
+    val modelStorage = ModelStorage(this, registryFor, procAvailable)
+    /** The real speech holder with no native library: it only reports residency, as before the first transcription. */
+    val speechEngine = nodellm.gateway.SpeechEngineHolder({ null }, { modelStorage.activeSpeech().current()?.path }, { File(it).isFile }, { FixtureSpeechEngine { speechEngineCloses++ } })
+    val voiceModels = VoiceModels(File(root, "voice"), HubHttp { huggingFaceSecret.read() }, { }, online = { false })
     val remembered = nodellm.core.RememberedModel(FixtureStore(preferences))
     val loadMarker = nodellm.core.LoadMarker(FixtureStore(preferences))
     val exitHistory = FixtureExitHistory()
@@ -148,5 +165,5 @@ class NodeRuntime(root: File) : AutoCloseable {
     val server: Any? = null
     var notifications = 0
     fun notifyUi() { notifications++ }
-    override fun close() = engine.close()
+    override fun close() { speechEngine.close(); engine.close() }
 }

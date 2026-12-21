@@ -54,7 +54,8 @@ class ModelSkills(private val directory: File?) {
     }
 
     /** A shared save replaces the shared skill of that name. A private save replaces only its owner's skill, and is refused
-     *  when the name belongs to a packaged skill, a shared skill or another client's skill: nothing is overwritten or shadowed. */
+     *  when the name belongs to a packaged or shared skill. Entries are keyed by (owner, name), so another client's skill of the same
+     *  name neither collides nor reveals itself: names are private per user. */
     @Synchronized fun save(entry: Entry, reserved: Set<String>): Boolean {
         validate(entry.name, entry.description, entry.body); require(entry.name !in reserved) { "A packaged skill already uses the name ${entry.name}; choose another name" }
         val current = salvage()
@@ -64,7 +65,8 @@ class ModelSkills(private val directory: File?) {
         if (entry.owner == null) {
             require(replaced || current.count { it.owner == null } < SHARED_LIMIT) { "The $SHARED_LIMIT shared-skill limit was reached; delete one in Administration first" }
         } else {
-            require(current.none { it.name == entry.name && it.owner != entry.owner }) { "A skill named ${entry.name} already exists; choose another name" }
+            // Only shared names are reserved (they are public, so refusing reveals nothing); other clients' names are invisible here.
+            require(current.none { it.name == entry.name && it.owner == null }) { "A skill named ${entry.name} already exists; choose another name" }
             require(replaced || current.count { it.owner == entry.owner } < PRIVATE_LIMIT) { "Each user can keep $PRIVATE_LIMIT private skills; ask the master to delete one first" }
             require(replaced || current.count { it.owner != null } < PRIVATE_TOTAL) { "Clients can keep $PRIVATE_TOTAL private skills in all; ask the master to delete one first" }
         }
@@ -107,7 +109,7 @@ class ModelSkills(private val directory: File?) {
             listOf("description" to "One sentence: what the skill does and when to use it.", "content" to "Step-by-step instructions in Markdown, at most 16 KB."))
         override val readOnly = false
         override fun validate(arguments: Map<String, String>) {
-            require(arguments.keys == setOf("name", "description", "content"))
+            ArgumentRules.keys(arguments, setOf("name", "description", "content"))
             validate(arguments.getValue("name"), arguments.getValue("description"), arguments.getValue("content"))
         }
         override fun execute(identity: Identity, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution {
