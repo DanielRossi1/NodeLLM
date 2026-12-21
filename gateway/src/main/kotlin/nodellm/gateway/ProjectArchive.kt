@@ -13,8 +13,10 @@ internal object ProjectLimits {
     const val MAX_FILES = 500
     const val MAX_FILE_BYTES = 262_144
     const val MAX_PROJECT_BYTES = 8_388_608
-    /** Compressed archive size; the uncompressed total is bounded by [MAX_PROJECT_BYTES] while reading. */
-    const val MAX_ARCHIVE_BYTES = 4_194_304
+    /** Compressed archive size. Incompressible text of a full project must re-import its own export: the project total plus
+     *  1 MiB for deflate framing and the per-entry ZIP headers (500 entries). The uncompressed total stays bounded by
+     *  [MAX_PROJECT_BYTES] and the ratio guard while reading. */
+    const val MAX_ARCHIVE_BYTES = MAX_PROJECT_BYTES + 1_048_576
     /** Files plus folder entries: folders are implicit in paths, so the count only bounds the directory parse. */
     const val MAX_ARCHIVE_ENTRIES = 600
     /** A stored file record is JSON, and each byte may become a six-character backslash-u escape: the cap covers that worst case. */
@@ -76,7 +78,7 @@ internal object ProjectArchive {
 
     /** Strict read and full validation; throws [ProjectLimit] for quotas and IllegalArgumentException for anything unsafe. */
     fun read(bytes: ByteArray): List<ArchivedFile> {
-        if (bytes.size > ProjectLimits.MAX_ARCHIVE_BYTES) throw ProjectLimit("Archives are limited to 4 MiB")
+        if (bytes.size > ProjectLimits.MAX_ARCHIVE_BYTES) throw ProjectLimit("Archives are limited to 9 MiB")
         return ProjectZipReader.read(bytes).also { ProjectLimits.validate(it) }
     }
 }
