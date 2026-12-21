@@ -3,7 +3,8 @@ package nodellm.gateway
 class Gateway {
     companion object { fun credential(authorization: String?, key: String?) = authorization ?: key }
     fun rejection(credential: String?): Reply? = if (credential == "Bearer ok") null else Reply.error(401, "UNAUTHORIZED", "Key required.")
-    fun dispatch(method: String, path: String, credential: String?, type: String?, body: ByteArray): Reply {
+    fun preflight(method: String, path: String, credential: String?): Reply? = rejection(credential)
+    fun dispatch(method: String, path: String, credential: String?, type: String?, body: ByteArray, preflighted: Boolean = false, connected: () -> Boolean = { true }): Reply {
         if (String(body) == "boom") throw StackOverflowError("/data/user/0/secret-path")
         if (String(body) == "oom") throw OutOfMemoryError("/data/user/0/secret-path")
         if (String(body) == "stream") return Reply(200, "", SlowStream(3_000))
@@ -51,5 +52,21 @@ class SlowStream(private val millis: Long) : java.io.InputStream() {
         val count = minOf(length, pending.size)
         pending.copyInto(buffer, offset, 0, count); pending = pending.copyOfRange(count, pending.size)
         return count
+    }
+}
+
+/** Mirrors the code constant of the real SpeechEngineHolder (SpeechEngineHolder.kt); that file needs the whole speech stack. */
+class SpeechEngineHolder {
+    companion object { const val CODE_ENGINE_UNAVAILABLE = "ENGINE_UNAVAILABLE" }
+}
+
+/** Mirrors the request-language rule and message of the real SpeechLanguage (SpeechLanguage.kt, WhisperLanguages); the real file needs PersonalProfile. */
+object SpeechLanguage {
+    const val AUTO_REQUEST = "auto"
+    private val supported = setOf("it", "en", "fr", "de", "es", "pt")
+    val UNSUPPORTED: String get() = "language must be \"$AUTO_REQUEST\" or a language the speech engine supports, such as ${supported.sorted().joinToString(", ")}."
+    fun accepts(tag: String?): Boolean {
+        val value = tag?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
+        return value == AUTO_REQUEST || value.substringBefore('-') in supported
     }
 }

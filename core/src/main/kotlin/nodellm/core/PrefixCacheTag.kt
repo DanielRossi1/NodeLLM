@@ -10,4 +10,11 @@ object PrefixCacheTag {
         }
         return "%016x".format(hash)
     }
+
+    /**
+     * Tag of one model file. The registry's SHA-256 is part of it when known, so a replaced file that keeps its name, size and
+     * modification time (a restored backup, a same-size re-download) never reuses the snapshots of the file it replaced.
+     */
+    fun ofModelFile(name: String, size: Long, modified: Long, sha256: String?): String =
+        if (sha256 == null) of(name, size.toString(), modified.toString()) else of(name, size.toString(), modified.toString(), sha256)
 }

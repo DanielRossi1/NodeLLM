@@ -45,6 +45,8 @@ int main() {
                "OK\n42\n", "classic entry with project files keeps sloppy assignment");
     expectText(project("main.js", "// import later\nconst s = 'export x';\nprint(s.length);\n", {}), "OK\n8\n",
                "import or export inside a comment or string does not make a module");
+    // Regression (21 December): the host reports a run stopped by its deadline as timed out through this fixed line.
+    expectText(nodellm_js_run("while (true) {}", nullptr), "ERROR\nJavaScript time limit exceeded", "an endless loop reports the time limit");
     std::puts("JavaScript module host checks passed: relative, root and parent imports; missing, escaping and failing modules refused; host globals absent");
     return 0;
 }

@@ -11,6 +11,8 @@ import java.io.File
 internal class PrefixCacheSupport(private val backend: NativeBackend) {
     /** Set once by the runtime; null keeps snapshots in RAM only. */
     @Volatile var directory: File? = null
+    /** The registry SHA-256 of a library file, set by the runtime; null for a file outside the library (its tag then lacks the hash). */
+    @Volatile var contentHash: (File) -> String? = { null }
     @Volatile private var tag: String? = null
     @Volatile private var written: String? = null
 
@@ -33,7 +35,7 @@ internal class PrefixCacheSupport(private val backend: NativeBackend) {
         return backend.nativeRemovePrefixFiles(path.toByteArray(), tagOf(file).toByteArray())
     }
 
-    private fun tagOf(file: File): String = PrefixCacheTag.of(file.name, file.length().toString(), file.lastModified().toString())
+    private fun tagOf(file: File): String = PrefixCacheTag.ofModelFile(file.name, file.length(), file.lastModified(), runCatching { contentHash(file) }.getOrNull())
 
     /** Keeps the signature of a turn that really decoded its prompt, per kind of tool set; cancelled and cached turns keep the previous one. */
     fun record(parameters: GenerationParameters, outcome: GenerationOutcome) {

@@ -135,5 +135,14 @@ fun main() {
     check(PrefixWarmupPolicy.stopReason(0, true, false, memoryLow = true) == "model-changed") { "a model change keeps its own reason" }
     check(PrefixWarmupPolicy.stoppedLine(PrefixWarmupPolicy.LOW_MEMORY, 1024).contains("not an error")) { "a low-memory stop is not an error" }
 
+    // A device that is busy at the start is waited for (not skipped); a wait that never ends gives up at the limit; a model change ends it.
+    var clock = 0L; var polls = 0
+    val sleep = { millis: Long -> clock += millis }
+    check(PrefixWarmupPolicy.awaitIdle({ polls++ < 3 }, { true }, { clock }, sleep, 200) == null && clock == 600L) { "busy at the start, idle after three polls: warm-up proceeds" }
+    clock = 0L
+    check(PrefixWarmupPolicy.awaitIdle({ true }, { true }, { clock }, sleep, 200, limitMillis = 1_000) == PrefixWarmupPolicy.IDLE_WAIT_TIMEOUT && clock == 1_000L) { "a never-idle device ends the wait at the limit" }
+    check(PrefixWarmupPolicy.awaitIdle({ true }, { false }, { clock }, sleep, 200) == "model-changed") { "a changed model ends the wait" }
+    check(PrefixWarmupPolicy.awaitIdle({ false }, { true }, { clock }, sleep, 200) == null) { "an idle device does not wait" }
+
     println("Prefix warm-up schedule checks passed: rate-derived limit, resume from saved chunk, whole-cache reuse, user turn cancel")
 }

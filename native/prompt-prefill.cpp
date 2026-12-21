@@ -5,6 +5,8 @@
 #include "prompt-batch.hpp"
 #include "prefix-snapshot-save.hpp"
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 PrefillPass prefill_prompt(Engine &engine, llama_context *context, const std::vector<llama_token> &tokens, size_t reused, size_t end,
                            size_t chunk, const PrefixPlan &prefix, const StepRequest &step, const std::function<bool()> &cancelled) {
@@ -25,12 +27,24 @@ PrefillPass prefill_prompt(Engine &engine, llama_context *context, const std::ve
     auto save = [&](size_t offset) { if (!save_prefix(engine, context, step.owner, tokens, offset)) prefix_saved = false; };
     // The checkpoint is taken where the stable system prefix (if captured now) is already behind it; at the end of the prompt
     // the whole prompt is prefilled first and the state is kept before the answer is decoded.
-    const size_t at = step_checkpoint_boundary(engine, step, tokens, reused);
-    const size_t kept = checkpoint_stop(at, reused, end, prefix.boundary, prefix.capture);
-    const size_t stop = kept ? kept : end;
-    const auto first = settled(run_prefill_batches(reused, stop, prefix.boundary, prefix.capture, chunk, stoppable, decode, save));
-    if (!kept || first.cancelled) return first;
-    save_step_checkpoint(engine, context, step.owner, tokens, stop, reused);
-    if (stop == end) return first;
-    return settled(run_prefill_batches(stop, end, 0, false, chunk, stoppable, decode, save));
+    const size_t step_at = step_checkpoint_boundary(engine, step, tokens, reused);
+    const size_t turn_at = turn_checkpoint_boundary(engine, step, tokens, reused);
+    const auto stops = plan_checkpoint_stops(turn_at, step_at, reused, end, prefix.boundary, prefix.capture);
+    // Ascending segments: up to the turn checkpoint (before the tail of the latest request), up to the step checkpoint, then the rest.
+    enum class Keep { Nothing, Turn, Step };
+    std::vector<std::pair<size_t, Keep>> segments;
+    if (stops.turn) segments.emplace_back(stops.turn, Keep::Turn);
+    if (stops.step) segments.emplace_back(stops.step, Keep::Step);
+    segments.emplace_back(end, Keep::Nothing);
+    size_t position = reused;
+    PrefillPass pass{reused, false};
+    for (const auto &[stop, keep] : segments) {
+        const bool head = position == reused; // the stable prefix, when captured now, ends inside the first segment (checkpoint_stop)
+        pass = settled(run_prefill_batches(position, stop, head ? prefix.boundary : 0, head && prefix.capture, chunk, stoppable, decode, save));
+        if (pass.cancelled) return pass;
+        if (keep == Keep::Turn) save_turn_checkpoint(engine, context, step.owner, tokens, stop, reused);
+        if (keep == Keep::Step) save_step_checkpoint(engine, context, step.owner, tokens, stop, reused);
+        position = stop;
+    }
+    return pass;
 }

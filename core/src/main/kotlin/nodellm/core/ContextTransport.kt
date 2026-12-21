@@ -10,9 +10,9 @@ object ContextTransport {
         var start = 0
         fun fits() = messages.size-start <= maximumMessages && messages.drop(start).sumOf { it.content.length.toLong() } <= maximumCharacters
         while (!fits()) {
-            val next = messages.indices.firstOrNull { it > start && messages[it].role == "user" } ?: throw ContextTransportOverflow()
+            val next = messages.indices.firstOrNull { it > start && ToolImageCarrier.isRequest(messages[it]) } ?: throw ContextTransportOverflow()
             start = next
         }
-        return ContextTail(messages.drop(start),start,messages.take(start).count { it.role == "user" })
+        return ContextTail(messages.drop(start),start,messages.take(start).count(ToolImageCarrier::isRequest))
     }
 }

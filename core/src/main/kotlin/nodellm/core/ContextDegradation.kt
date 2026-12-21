@@ -47,7 +47,7 @@ internal class ContextDegradation(private val original: List<ChatMessage>, priva
         val cumulative = groups.runningFold(emptySet<Int>()) { acc, group -> acc + group }.drop(1)
         val candidates = sequence {
             for (level in ToolResultExcerpt.LEVELS) yield(render(0, level, emptySet(), none))
-            for (start in 1..lastUser) if (original[start].role == "user") yield(render(start, 0, emptySet(), none))
+            for (start in 1..lastUser) if (ToolImageCarrier.isRequest(original[start])) yield(render(start, 0, emptySet(), none))
             for (dropped in cumulative) yield(render(lastUser, 0, dropped, none))
             for (level in ToolResultExcerpt.LEVELS) yield(render(lastUser, 0, allOlder, level))
             for (prose in ToolResultExcerpt.LEVELS) for (level in ToolResultExcerpt.LEVELS) yield(render(lastUser, 0, allOlder, level, prose))

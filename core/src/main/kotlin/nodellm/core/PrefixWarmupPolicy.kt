@@ -26,14 +26,48 @@ object PrefixWarmupPolicy {
     }
 
     /**
+     * True while interactive work needs the CPU: a generation waits for the backend ([backendWaiting]) or the global queue holds
+     * or runs any job ([queueIdle] false), which includes speech recognition and synthesis that never touch the language
+     * model's lock. The warm-up is background work outside that queue, so it yields to all of them and starts again only
+     * when the queue is idle; the master's jobs rank first in that queue, so they are included by the same rule. An open
+     * microphone ([microphoneOpen], with its settle delay) counts too: capture and voice detection run before any job is queued.
+     */
+    fun interactiveBusy(backendWaiting: Boolean, queueIdle: Boolean, microphoneOpen: Boolean = false): Boolean =
+        backendWaiting || !queueIdle || microphoneOpen
+
+    /** Longest a warm-up waits for the device to become idle (microphone released, queue empty) before it gives up. */
+    const val IDLE_WAIT_LIMIT_MILLIS = 10L * 60_000L
+    /** [awaitIdle] gave up because the device stayed busy for the whole limit. */
+    const val IDLE_WAIT_TIMEOUT = "idle-timeout"
+
+    /**
+     * Waits (polling every [pollMillis]) until [busy] is false. Returns null once idle, "model-changed" when [valid] turns false
+     * (the model changed or is switching), or [IDLE_WAIT_TIMEOUT] after [limitMillis]; the clock and the sleep are the caller's.
+     */
+    fun awaitIdle(busy: () -> Boolean, valid: () -> Boolean, nowMillis: () -> Long, sleep: (Long) -> Unit,
+                  pollMillis: Long, limitMillis: Long = IDLE_WAIT_LIMIT_MILLIS): String? {
+        val deadline = nowMillis() + limitMillis
+        while (busy()) {
+            if (!valid()) return "model-changed"
+            if (nowMillis() >= deadline) return IDLE_WAIT_TIMEOUT
+            sleep(pollMillis)
+        }
+        return if (valid()) null else "model-changed"
+    }
+
+    /** Stop reason of a warm-up that yields to an open microphone; it resumes once the microphone is released and the queue is idle. */
+    const val MICROPHONE_OPEN = "microphone-open"
+
+    /**
      * Why a running warm-up chunk stops, or null while it may continue. A queued client or master request stops it at its next
      * batch ([requested]): the request reuses the chunks already saved and never waits behind a background prefill.
      */
     fun stopReason(elapsedMillis: Long, modelChanged: Boolean, switching: Boolean, requested: Boolean = false,
-                   limitMillis: Long = FALLBACK_LIMIT_MILLIS, memoryLow: Boolean = false): String? = when {
+                   limitMillis: Long = FALLBACK_LIMIT_MILLIS, memoryLow: Boolean = false, microphoneOpen: Boolean = false): String? = when {
         modelChanged -> "model-changed"
         switching -> "model-switch"
         memoryLow -> LOW_MEMORY
+        microphoneOpen -> MICROPHONE_OPEN
         requested -> "request-queued"
         elapsedMillis > limitMillis -> "time-limit"
         else -> null

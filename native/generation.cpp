@@ -73,7 +73,7 @@ GenerationStats generate_request(JNIEnv *env, Engine &engine, const std::vector<
     const size_t end = request.prefill_only ? prefix.boundary : tokens.size();
     const size_t chunk = request.prefill_only ? kWarmupChunkTokens : static_cast<size_t>(params.n_batch);
     const auto prefill_start = std::chrono::steady_clock::now();
-    const StepRequest step{owner, roles, contents, request.tools, request.thinking, request.prefill_only};
+    const StepRequest step{owner, roles, contents, request.tools, request.thinking, request.prefill_only, request.settled_index, request.settled_turn};
     const auto pass = prefill_prompt(engine, context, tokens, reused, end, chunk, prefix, step, stop);
     if (pass.prefix_skipped) stats.prefix_boundary = 0; // not saved (low memory): a warm-up reports it as not saved
     if (pass.cancelled && keeps_prefix) request_memory.keep = true; // chunks decoded so far are exactly in the cache

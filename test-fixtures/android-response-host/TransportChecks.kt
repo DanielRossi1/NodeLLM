@@ -112,7 +112,24 @@ fun jsonControl(): Map<String, Any> {
     } finally { server.stop() }
 }
 
+/** The gateway's own status code reaches the wire, including codes NanoHTTPD's table lacks (502, 507). */
+fun statusLines() {
+    val server = AndroidServer(NodeRuntime())
+    try {
+        val reply = AndroidServer::class.java.getDeclaredMethod("reply", Reply::class.java).also { it.isAccessible = true }
+        for ((code, line) in mapOf(502 to "HTTP/1.1 502 Bad Gateway", 507 to "HTTP/1.1 507 Insufficient Storage", 429 to "HTTP/1.1 429 Too Many Requests", 503 to "HTTP/1.1 503 Service Unavailable")) {
+            val response = reply.invoke(server, Reply.error(code, "X", "x")) as NanoHTTPD.Response
+            check(response.status.requestStatus == code) { "status $code became ${response.status.requestStatus}" }
+            response.setRequestMethod(NanoHTTPD.Method.GET); response.setKeepAlive(false)
+            val wire = ByteArrayOutputStream()
+            NanoHTTPD.Response::class.java.getDeclaredMethod("send", OutputStream::class.java).also { it.isAccessible = true }.invoke(response, wire)
+            check(String(wire.toByteArray()).startsWith(line)) { "status line for $code: ${String(wire.toByteArray()).lineSequence().first()}" }
+        }
+    } finally { server.stop() }
+}
+
 fun main() {
+    statusLines()
     val cases = listOf(streamCase(true), streamCase(false))
     val server = AndroidServer(NodeRuntime())
     val policies = listOf("text/event-stream", "text/event-stream; charset=utf-8", " TEXT/EVENT-STREAM ; charset=utf-8",

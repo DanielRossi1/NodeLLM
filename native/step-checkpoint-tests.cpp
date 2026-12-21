@@ -56,9 +56,37 @@ int main() {
     expect(checkpoint_stop(10, 0, 10, 12, true) == 0, "a checkpoint is not kept across a prefix capture still ahead");
     expect(checkpoint_stop(12, 0, 20, 12, true) == 12, "a checkpoint after the prefix capture is kept");
 
+    // Turn checkpoint: the next chat turn shares only the tokens before the tail of the latest request, so the step state (taken after
+    // the tail) cannot match it and the turn state must.
+    const std::vector<int32_t> next_turn = {1, 2, 3, 4, 20, 21, 22, 23, 24};      // the same history, then the answer and a new request
+    const std::vector<int32_t> step_state = {1, 2, 3, 4, 5, 6, 7, 8};             // the previous prompt: history, request, tail
+    const std::vector<int32_t> turn_state = {1, 2, 3, 4};                          // the previous prompt up to the tail
+    const auto step_ckpt = make(key, step_state, 64), turn_ckpt = make(key, turn_state, 32);
+    expect(checkpoint_reuse(step_ckpt, key, next_turn) == 0, "the step checkpoint does not match the next chat turn");
+    const auto chosen = choose_checkpoint(step_ckpt, turn_ckpt, key, next_turn);
+    expect(chosen.slot == CheckpointSlot::Turn && chosen.reuse == 4, "the turn checkpoint serves the next chat turn");
+    const std::vector<int32_t> next_step = {1, 2, 3, 4, 5, 6, 7, 8, 30, 31};      // a tool step of the same run
+    const auto later = choose_checkpoint(step_ckpt, turn_ckpt, key, next_step);
+    expect(later.slot == CheckpointSlot::Step && later.reuse == 8, "the longer step checkpoint wins for a tool step");
+    expect(choose_checkpoint(step_ckpt, turn_ckpt, key + "x", next_turn).slot == CheckpointSlot::None, "another owner restores neither");
+    expect(choose_checkpoint(StepCheckpoint{}, StepCheckpoint{}, key, next_turn).reuse == 0, "no checkpoint, no choice");
+    expect(choose_checkpoint(make(key, turn_state, 8), make(key, turn_state, 8), key, next_turn).slot == CheckpointSlot::Step, "a tie goes to the step slot");
+
+    const auto both = plan_checkpoint_stops(40, 100, 20, 120, 0, false);
+    expect(both.turn == 40 && both.step == 100, "both checkpoints are kept, turn first");
+    expect(plan_checkpoint_stops(100, 100, 20, 120, 0, false).turn == 0, "a turn boundary equal to the step boundary is dropped");
+    expect(plan_checkpoint_stops(40, 0, 20, 120, 0, false).turn == 40, "a turn checkpoint is kept alone");
+    expect(plan_checkpoint_stops(40, 100, 20, 120, 64, true).turn == 0, "a turn boundary before a prefix capture is not kept");
+    expect(plan_checkpoint_stops(10, 100, 20, 120, 0, false).turn == 0, "a turn boundary inside the restored tokens is not kept");
+    expect(checkpoints_fit(kStepCheckpointMaxBytes / 2, kStepCheckpointMaxBytes / 2), "two halves fit");
+    expect(!checkpoints_fit(kStepCheckpointMaxBytes - 1, 2), "the pair never exceeds the budget");
+    expect(!checkpoints_fit(0, kTurnCheckpointMaxBytes + 1), "a turn state over half the budget is not kept");
+    expect(turn_checkpoint_line("kept", 3, 2, 4096) == "Turn checkpoint kept reuse=3 prefill=2 bytes=4096", "turn line format");
+    expect(turn_checkpoint_skipped_line("x") == "Turn checkpoint skipped: x", "turn skip line format");
+
     StepCheckpoint held = make(key, {1, 2}, 4);
     held.clear();
     expect(held.empty() && held.tokens.empty() && held.key.empty(), "clear frees the checkpoint");
-    std::puts("step-checkpoint: 26 checks passed");
+    std::puts("step-checkpoint: 42 checks passed");
     return 0;
 }

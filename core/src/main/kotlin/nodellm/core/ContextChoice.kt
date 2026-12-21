@@ -59,6 +59,11 @@ object ContextChoice {
     fun outputFor(context: Int, fixedPromptTokens: Int, wanted: Int = context / 2): Int =
         maxOf(1, minOf(wanted, context - fixedPromptTokens - SHORT_MESSAGE))
 
+    /** Sampling of a loaded model after its preset is saved: an Automatic preset follows the resident window with the same answer limit the load planned
+     *  ([outputFor]); a manual preset keeps its own number. One rule for the load and for a save while loaded. */
+    fun loadedGeneration(preset: ModelPreset, loadedContext: Int?, fixedPromptTokens: Int): SamplingSettings =
+        if (preset.automatic && loadedContext != null) preset.generation.copy(maximumTokens = outputFor(loadedContext, fixedPromptTokens)) else preset.generation
+
     fun table(descriptor: ModelDescriptor, format: KvFormat, available: Long, total: Long, loaded: AutomaticLimits.Loaded?,
               fixedPromptTokens: Int, saved: Int? = null, streaming: Boolean = false): Choice {
         val trained = maximum(descriptor); val min = minimum(descriptor, fixedPromptTokens)

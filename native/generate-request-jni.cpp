@@ -48,6 +48,8 @@ GenerateRequest read_generate_request(JNIEnv *env, jobject object) {
     request.prefill_until = until > 0 ? static_cast<size_t>(until) : 0;
     request.seed = env->GetLongField(object, field(env, object, "seed", "J"));
     request.images = images_field(env, object);
+    request.settled_index = env->GetIntField(object, field(env, object, "settledIndex", "I"));
+    request.settled_turn = bytes_field(env, object, "settledTurn");
     auto &options = request.sampling;
     options.top_k = integer("topK");
     options.min_p = number("minP");

@@ -27,13 +27,18 @@ std::vector<int32_t> probe_tokens(Engine &engine, const StepRequest &step, std::
 } // namespace
 
 size_t restore_step_checkpoint(Engine &engine, llama_context *context, const std::string &owner, const std::vector<llama_token> &tokens) {
-    if (owner.empty() || !exact_state(engine) || engine.step.empty()) return 0;
-    const size_t reuse = checkpoint_reuse(engine.step, prefix_key(engine, owner), tokens);
-    if (reuse == 0) return 0;
-    if (restore_sequence(context, engine.step.state)) return reuse;
+    if (owner.empty() || !exact_state(engine) || (engine.step.empty() && engine.turn.empty())) return 0;
+    const std::vector<int32_t> prompt(tokens.begin(), tokens.end());
+    const auto choice = choose_checkpoint(engine.step, engine.turn, prefix_key(engine, owner), prompt);
+    if (choice.slot == CheckpointSlot::None) return 0;
+    auto &slot = choice.slot == CheckpointSlot::Step ? engine.step : engine.turn;
+    if (restore_sequence(context, slot.state)) {
+        if (choice.slot == CheckpointSlot::Turn) record_native_log(turn_checkpoint_line("restored", choice.reuse, tokens.size() - choice.reuse, slot.state.size()));
+        return choice.reuse;
+    }
     // A refused state leaves the context empty; the request then prefills from the system prefix or from nothing.
     record_native_log("Step checkpoint restore refused: state dropped");
-    engine.step.clear();
+    slot.clear();
     return 0;
 }
 
@@ -60,6 +65,45 @@ size_t step_checkpoint_boundary(Engine &engine, const StepRequest &step, const s
     return 0;
 }
 
+size_t turn_checkpoint_boundary(Engine &engine, const StepRequest &step, const std::vector<llama_token> &tokens, size_t reused) {
+    if (step.owner.empty() || step.prefill_only || !exact_state(engine)) return 0;
+    const auto index = static_cast<size_t>(step.settled_index);
+    if (step.settled_index < 0 || index >= step.roles.size() || step.roles[index] != "user" || step.settled_turn.empty()) { engine.turn.clear(); return 0; }
+    // The next turn of the chat: the same messages up to the latest request, which is now history (no tail), then the answer.
+    std::vector<std::string> roles(step.roles.begin(), step.roles.begin() + static_cast<std::ptrdiff_t>(index) + 1);
+    std::vector<std::string> contents(step.contents.begin(), step.contents.begin() + static_cast<std::ptrdiff_t>(index) + 1);
+    contents.back() = step.settled_turn;
+    roles.push_back("assistant"); contents.push_back("x");
+    try {
+        const auto next = measure_prompt(engine, roles, contents, step.tools, step.thinking).tokens;
+        const std::vector<int32_t> prompt(tokens.begin(), tokens.end());
+        const size_t at = stable_turn_boundary(prompt, std::vector<int32_t>(next.begin(), next.end()));
+        if (at > reused && at >= kMinimumPrefixTokens && at <= tokens.size()) return at;
+        if (at <= reused) return 0; // a later step of the same run: the state kept by its first step still serves the next turn
+        engine.turn.clear();
+        record_native_log(turn_checkpoint_skipped_line("shared head " + std::to_string(at) + " of " + std::to_string(tokens.size()) + " prompt tokens after " + std::to_string(reused) + " restored"));
+    } catch (const std::exception &error) {
+        engine.turn.clear();
+        record_native_log(turn_checkpoint_skipped_line(std::string("probe failed: ") + error.what()));
+    }
+    return 0;
+}
+
+void save_turn_checkpoint(Engine &engine, llama_context *context, const std::string &owner, const std::vector<llama_token> &tokens,
+                          size_t count, size_t reused) {
+    auto drop = [&](const std::string &reason) { engine.turn.clear(); record_native_log(turn_checkpoint_skipped_line(reason)); };
+    if (owner.empty()) return;
+    if (!snapshot_allowed(engine, count)) return drop("sliding window evicts tokens of the prompt");
+    const size_t size = llama_state_seq_get_size_ext(context, 0, LLAMA_STATE_SEQ_FLAGS_NONE);
+    if (size > kTurnCheckpointMaxBytes) return drop("state " + std::to_string(size) + " bytes is over the cap " + std::to_string(kTurnCheckpointMaxBytes));
+    auto state = capture_sequence(context);
+    if (state.empty()) return drop("the context exported no state");
+    engine.turn.key = prefix_key(engine, owner);
+    engine.turn.tokens.assign(tokens.begin(), tokens.begin() + static_cast<std::ptrdiff_t>(count));
+    engine.turn.state = std::move(state);
+    record_native_log(turn_checkpoint_line("kept", reused, tokens.size() - reused, engine.turn.state.size()));
+}
+
 void save_step_checkpoint(Engine &engine, llama_context *context, const std::string &owner, const std::vector<llama_token> &tokens,
                           size_t count, size_t reused) {
     if (owner.empty()) return;
@@ -71,5 +115,9 @@ void save_step_checkpoint(Engine &engine, llama_context *context, const std::str
     engine.step.key = prefix_key(engine, owner);
     engine.step.tokens.assign(tokens.begin(), tokens.begin() + static_cast<std::ptrdiff_t>(count));
     engine.step.state = std::move(state);
+    if (!engine.turn.empty() && !checkpoints_fit(engine.step.state.size(), engine.turn.state.size())) { // the later state of this prompt wins
+        engine.turn.clear();
+        record_native_log(turn_checkpoint_skipped_line("dropped: with the step checkpoint it is over the budget"));
+    }
     record_native_log(step_checkpoint_line(reused, tokens.size() - reused, engine.step.state.size()));
 }

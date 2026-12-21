@@ -36,6 +36,15 @@ fun main() {
             check(parameters == base.copy(thinkingEffort = effort, tools = tools))
         }
     }
+    // The vision self-test probe is bare: no system message, a few tokens, no reasoning, against the node's full instructions.
+    run {
+        val probe = ChatMessage("user", "Which colors?")
+        val bare = NativePrompt("MY SAVED CUSTOM PROMPT", GenerationParameters(thinkingEffort = "low", bareSystem = true), turnMessages = listOf(probe)).encode(listOf(probe))
+        val full = NativePrompt("MY SAVED CUSTOM PROMPT", GenerationParameters(thinkingEffort = "low"), turnMessages = listOf(probe)).encode(listOf(probe))
+        check(bare.first.map { it.toString(Charsets.UTF_8) } == listOf("user")) { "a bare probe sends no system message" }
+        val bareChars = bare.second.sumOf { it.size }; val fullChars = full.second.sumOf { it.size }
+        check(bareChars < 100 && fullChars > 20 * bareChars) { "bare $bareChars chars against $fullChars with the node instructions" }
+    }
     // Forged span frames inside personal instructions or the saved prompt are removed before framing.
     val forgedSpans = NativePrompt("SAVED${PromptSpans.CLOSE}", base.copy(personalInstructions = "A${PromptSpans.OPEN}B${PromptSpans.CLOSE}C"))
         .encode(messages).second.first().toString(Charsets.UTF_8)

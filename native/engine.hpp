@@ -55,6 +55,7 @@ struct Engine {
     PromptCache<llama_token> cache; // what the reused context holds, see prompt-cache.hpp
     PrefixCache prefix;             // stable system-prefix copies, see prefix-snapshot-engine.hpp
     StepCheckpoint step;            // state after the latest step's prompt, exact-state models only (step-checkpoint.hpp)
+    StepCheckpoint turn;            // state before the latest turn's tail: what the next turn of the chat shares (step-checkpoint.hpp)
     PromptControls controls; // vocabulary markers, see prompt-controls.hpp
     bool controls_ready = false;
     int parallel = 1;     // client lanes of the parallel context; 1 = single sequence (docs/continuous-batching.md)

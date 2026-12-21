@@ -10,10 +10,12 @@ struct Limits {
     std::chrono::steady_clock::time_point deadline;
     std::string output;
     bool overflow = false;
+    bool timedOut = false;
 };
 int interrupt(JSRuntime *, void *opaque) {
     auto *limits = static_cast<Limits *>(opaque);
-    return limits->overflow || std::chrono::steady_clock::now() >= limits->deadline;
+    if (!limits->overflow && std::chrono::steady_clock::now() >= limits->deadline) limits->timedOut = true;
+    return limits->overflow || limits->timedOut;
 }
 JSValue print(JSContext *ctx, JSValueConst, int argc, JSValueConst *argv) {
     auto *limits = static_cast<Limits *>(JS_GetRuntimeOpaque(JS_GetRuntime(ctx)));
@@ -71,9 +73,10 @@ std::string nodellm_js_run(const std::string &source, const NodeModules *modules
         }
     }
     if (failed) {
-        const char *message = JS_ToCString(context, error);
-        limits.output += message ? std::string(message).substr(0, 1024) : "JavaScript error";
-        JS_FreeCString(context, message);
+        // The host reads the fixed "time limit exceeded" line to report the run as timed out; QuickJS only says "interrupted".
+        const char *message = limits.timedOut ? nullptr : JS_ToCString(context, error);
+        limits.output += limits.timedOut ? "JavaScript time limit exceeded" : message ? std::string(message).substr(0, 1024) : "JavaScript error";
+        if (message) JS_FreeCString(context, message);
         JS_FreeValue(context, error);
     }
     JS_FreeValue(context, result);

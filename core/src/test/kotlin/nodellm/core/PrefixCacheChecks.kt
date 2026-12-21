@@ -26,6 +26,12 @@ fun main() {
 
     val tag = PrefixCacheTag.of("MiniCPM5", "1234", "5678")
     check(tag == PrefixCacheTag.of("MiniCPM5", "1234", "5678") && tag.length == 16 && tag.all { it in "0123456789abcdef" })
+    // Regression: name, size and modification time alone could not tell a replaced file from the old one.
+    val shaA = "a".repeat(64); val shaB = "b".repeat(64)
+    check(PrefixCacheTag.ofModelFile("m.gguf", 10, 20, shaA) != PrefixCacheTag.ofModelFile("m.gguf", 10, 20, shaB) &&
+        PrefixCacheTag.ofModelFile("m.gguf", 10, 20, shaA) == PrefixCacheTag.ofModelFile("m.gguf", 10, 20, shaA) &&
+        PrefixCacheTag.ofModelFile("m.gguf", 10, 20, null) == PrefixCacheTag.of("m.gguf", "10", "20") &&
+        PrefixCacheTag.ofModelFile("m.gguf", 10, 20, null) != PrefixCacheTag.ofModelFile("m.gguf", 10, 20, shaA)) { "the registry hash is part of the tag" }
     check(tag != PrefixCacheTag.of("MiniCPM5", "1234", "5679") && PrefixCacheTag.of("a", "bc") != PrefixCacheTag.of("ab", "c"))
 
     // A queued request stops a warm-up at its next batch; a model change, a switch or the run limit stop it too.

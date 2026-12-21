@@ -52,7 +52,7 @@ internal fun NativeBackend.runGeneration(model: String, messages: List<ChatMessa
     val raw = RawOutputRecord(); val started = System.nanoTime(); val session = if (lane == null) hints else null; val show = raw.tee(onText); val sink = TokenSink(cancelled, { text -> session?.onWork(); show(text) }) { captureMemory() }; android.util.Log.i("NodeLLM", "Generation ${prompt.diagnostic}")
     listOfNotNull(prompt.toolCallOpening?.let { "Tool calls disabled: ${prompt.callBanReason}" }, StructuredGrammarKind.describe(parameters)).forEach { android.util.Log.i("NodeLLM", it) }
     val request = NativeGenerateRequest.of(parameters, prompt.tools, prompt.thinking,
-        ReasoningBudget.tokens(parameters.thinkingEffort,parameters.maximumTokens,prompt.weight,parameters.reasoningReserve,parameters.reasoningStage), prompt.toolCallOpening, images)
+        ReasoningBudget.tokens(parameters.thinkingEffort,parameters.maximumTokens,prompt.weight,parameters.reasoningReserve,parameters.reasoningStage), prompt.toolCallOpening, images, prompt.settledTurn(sent))
     // The decode thread runs at display priority for the request and reports its cadence to the ADPF session (single-sequence path).
     val stats = try { BackgroundThreads.asDecodeThread {
         session?.begin(loadedStreaming)

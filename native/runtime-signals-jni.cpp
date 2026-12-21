@@ -42,6 +42,7 @@ Java_nodellm_android_NativeRuntimeJni_nativeTrim(JNIEnv *env, jobject, jlong han
         auto &engine = *reinterpret_cast<Engine *>(handle);
         if (!engine.batch) {
             engine.prefix.memory.clear();
+            engine.turn.clear(); // the lower-value copy goes at the first sign of memory pressure
             engine.histories.clear();
             if (level == kHard) {
                 engine.step.clear();

@@ -69,7 +69,9 @@ class NativeBackend : InferenceBackend {
     /** Parallel lanes run without the backend lock: the native step group serializes the context (docs/continuous-batching.md). */
     override fun generateInLane(master: Boolean, model: String, messages: List<ChatMessage>, parameters: GenerationParameters, cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome =
         if (!parallel.enabled) generate(model, messages, parameters, cancelled, onText)
-        else try { runGeneration(model, messages, parameters, cancelled, onText, master) } finally { prefetch.refresh() } // not under the backend monitor
+        else try { lanes.enter { runGeneration(model, messages, parameters, { lanes.draining || cancelled() }, onText, master) }.also { if (it.reason == FinishReason.CANCELLED && lanes.draining && !cancelled()) throw GenerationPreempted() } } finally { prefetch.refresh() } // not under the backend monitor; close() waits for the lane
+    /** Lanes in flight: [close] asks them to stop and waits for them before the native engine is deleted. */
+    private val lanes = LaneGate()
     /** Parallel lanes of the loaded model (planParallel); one client lane means the single-sequence engine. */
     @Volatile var parallel: ParallelPlan = ParallelPlan(1, 0, 0); private set
     override val parallelSlots: Int get() = parallel.clients
@@ -114,14 +116,17 @@ class NativeBackend : InferenceBackend {
 
     @Synchronized
     override fun close() {
-        android.util.Log.i("NodeLLM", "Engine release: wasLoaded=${handle != 0L}"); if (handle != 0L) nativeClose(handle)
-        handle = 0; identity = LoadStamp(null, 0L, ++epochCounter); model = null; loadedDevice = InferenceDevice.CPU; parallel = ParallelPlan(1, 0, 0); memorySnapshot=emptyMap(); prefix.forget(); vision.forget()
+        android.util.Log.i("NodeLLM", "Engine release: wasLoaded=${handle != 0L}")
+        lanes.drain(LANE_DRAIN_MILLIS) {   // no lane can use the engine while it is deleted; a lane that never stops keeps it loaded
+            if (handle != 0L) nativeClose(handle)
+            handle = 0; identity = LoadStamp(null, 0L, ++epochCounter); model = null; loadedDevice = InferenceDevice.CPU; parallel = ParallelPlan(1, 0, 0); memorySnapshot=emptyMap(); prefix.forget(); vision.forget()
+        }
     }
 
     @Synchronized fun configureGeneration(sampling: SamplingSettings, prompt: String) {
         check(handle != 0L); systemPrompt = prompt; model = model?.copy(defaultGeneration=sampling)
     }
-    companion object { const val DEFAULT_SYSTEM_PROMPT = NodeInstructions.DEFAULT }
+    companion object { const val DEFAULT_SYSTEM_PROMPT = NodeInstructions.DEFAULT; private const val LANE_DRAIN_MILLIS = 15_000L }
     @Synchronized internal fun samplingProbe(topK: Int, minP: Float, penalty: Float, lastN: Int, repeated: Boolean) =
         nativeSamplingProbe(handle,topK,minP,penalty,lastN,repeated)
     private external fun nativeSamplingProbe(handle: Long,topK: Int,minP: Float,penalty: Float,lastN: Int,repeated: Boolean): Int

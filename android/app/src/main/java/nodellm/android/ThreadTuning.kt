@@ -38,7 +38,7 @@ class ThreadTuning(private val node: NodeRuntime) {
 
     /** Master action: discards the stored result and measures again on the loaded model. */
     fun retune(id: String): Map<String, Any?> {
-        check(node.modelStorage.activeId() == id && node.backend.models.isNotEmpty()) { "Load the model before tuning its threads." }
+        TuningGate.retuneRefusal(node.modelStorage.activeId() == id && node.backend.models.isNotEmpty(), node.backend.loadedDevice)?.let { error(it) }
         cache.remove(keyOf(id)); start(id)
         return status(id)
     }
@@ -114,7 +114,7 @@ class ThreadTuning(private val node: NodeRuntime) {
                 return TuningOutcome(TuningState.KEPT, decode, batch, emptyList(), TuningGate.MODEL_CHANGED)
             val now = SystemClock.elapsedRealtime()
             val poll = start.poll(now, now - startedAt, node.engine.waiting(), node.engine.masterBusy(), memAvailable() ?: -1L,
-                warmingUp = node.prefixWarmup.inProgress(), contextAllocated = node.backend.contextAllocated(),
+                memTotal() ?: -1L, warmingUp = node.prefixWarmup.inProgress(), contextAllocated = node.backend.contextAllocated(),
                 sinceGenerationMillis = node.engine.millisSinceGenerationEnd(), loading = modelLoading(), thermal = thermalSampler.sample())
             startPoll = poll
             val reason = poll.blocker

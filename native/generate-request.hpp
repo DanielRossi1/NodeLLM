@@ -17,6 +17,8 @@ struct GenerateRequest {
     size_t prefill_until = 0; // warm-up chunk: the prefix ends at this many tokens (0: the whole stable prefix), see prefix-progress.hpp
     int64_t seed = -1; // -1 selects the llama default seed; otherwise 0..4294967294
     SamplingOptions sampling;
+    int settled_index = -1; // message of the prompt whose next-turn rendering is [settled_turn] (-1: none), see step-checkpoint.hpp
+    std::string settled_turn;
     std::vector<std::string> images; // prepared PNG files of the turn, in the order of the image markers (image-parts.hpp)
 };
 
