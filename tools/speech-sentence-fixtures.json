@@ -1,0 +1,19 @@
+[
+  {"name": "italian abbreviations and numbers", "text": "Ciao, sono qui per aiutarti. Il valore di pi greco è 3.14 e costa 1.000 euro. Vedi es. questo caso, ecc. e basta. Fine della prova!",
+   "sentences": ["Ciao, sono qui per aiutarti.", "Il valore di pi greco è 3.14 e costa 1.000 euro.", "Vedi es. questo caso, ecc. e basta.", "Fine della prova!"]},
+  {"name": "titles and initials", "text": "Il Sig. Rossi e la Dott.ssa Bianchi sono arrivati. Hanno chiesto di J. Smith? Nessuno ha risposto...  Poi tutto è finito bene.",
+   "sentences": ["Il Sig. Rossi e la Dott.ssa Bianchi sono arrivati.", "Hanno chiesto di J. Smith?", "Nessuno ha risposto...", "Poi tutto è finito bene."]},
+  {"name": "english titles and files", "text": "Dr. Smith met Mr. Jones at 5 p.m. today, e.g. in the lobby. Visit https://example.com/a.b?x=1 for details. Open main.kt now. Done.",
+   "sentences": ["Dr. Smith met Mr. Jones at 5 p.m. today, e.g. in the lobby.", "Visit for details. Open main.kt now.", "Done."]},
+  {"name": "list markers", "text": "Ecco i passi:\n1. Apri il file di configurazione\n2. Modifica il valore indicato\n\nPoi salva tutto e riavvia il servizio.",
+   "sentences": ["Ecco i passi: Apri il file di configurazione", "Modifica il valore indicato", "Poi salva tutto e riavvia il servizio."]},
+  {"name": "soft wrap", "text": "Questa frase è scritta su due righe\ncon un a capo morbido nel mezzo.", "sentences": ["Questa frase è scritta su due righe con un a capo morbido nel mezzo."]},
+  {"name": "closed code block", "text": "Ecco il codice di esempio:\n```kotlin\nval x = 1. Poi 2.\nprintln(x)\n```\nQuesto è tutto per ora.", "sentences": ["Ecco il codice di esempio:", "Questo è tutto per ora."]},
+  {"name": "code block closed by the last line of the answer", "text": "Ecco il codice di esempio:\n```kotlin\nval x = 1\n```", "sentences": ["Ecco il codice di esempio:"]},
+  {"name": "unclosed code block is dropped", "text": "Spiego bene la cosa.\n```\nnon chiuso", "sentences": ["Spiego bene la cosa."]},
+  {"name": "ordinary words are not abbreviations", "text": "Please turn the lamp on. Then wait for the light. Today I will leave the set. Then I left the room slowly. Nessuno è andato al mar. Poi siamo tornati a casa.",
+   "sentences": ["Please turn the lamp on.", "Then wait for the light.", "Today I will leave the set.", "Then I left the room slowly.", "Nessuno è andato al mar.", "Poi siamo tornati a casa."]},
+  {"name": "references with a number are abbreviations", "text": "Vedi art. 5 del codice civile. Il posto No. 3 è libero ora. Parto il 12 dic. 2026 per Roma. Fine del discorso.",
+   "sentences": ["Vedi art. 5 del codice civile.", "Il posto No. 3 è libero ora.", "Parto il 12 dic. 2026 per Roma.", "Fine del discorso."]},
+  {"name": "markup only", "text": "---\n\n| a | b |\n|---|---|", "sentences": []}
+]

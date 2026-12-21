@@ -61,7 +61,7 @@ android {
     }
     sourceSets.getByName("main") {
         java.srcDirs("../../core/src/main/kotlin", "../../gateway/src/main/kotlin")
-        assets.srcDirs("../../web")
+        assets.srcDirs("../../web", "../../build/android-assets")
         jniLibs.srcDirs("../../build/native-libs")
     }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }

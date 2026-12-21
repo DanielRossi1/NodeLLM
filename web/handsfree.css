@@ -1,0 +1,40 @@
+/* Hands-free: the REC toggle in the chat header and the status panel. Colors come from the theme tokens (light and dark).
+   Idle is a red ring; active is a filled red dot that blinks like a studio recording light. */
+.handsfree-rec{position:absolute;right:max(10px,env(safe-area-inset-right));top:calc(env(safe-area-inset-top) + 10px);z-index:4;display:grid;place-items:center;width:var(--touch-min);height:var(--touch-min);padding:0;border:0;border-radius:var(--radius-pill);background:transparent;cursor:pointer}
+.handsfree-rec[hidden]{display:none}
+.handsfree-rec:hover{background:var(--soft)}
+.handsfree-rec:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.handsfree-rec-dot{display:block;box-sizing:border-box;width:20px;height:20px;border:2px solid var(--rec);border-radius:50%;background:transparent}
+.handsfree-rec[aria-pressed=true] .handsfree-rec-dot{background:var(--rec);animation:handsfree-rec-blink 1.4s ease-in-out infinite}
+@keyframes handsfree-rec-blink{0%,100%{opacity:1;filter:drop-shadow(0 0 6px var(--rec))}50%{opacity:.3;filter:none}}
+.handsfree-panel{max-width:780px;width:100%;margin:0 auto 10px;border:1px solid var(--line);border-radius:20px;background:var(--panel);box-shadow:var(--shadow);padding:14px 16px;display:grid;gap:10px;flex-shrink:0}
+.handsfree-panel[hidden]{display:none}
+.handsfree-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.handsfree-state{font-weight:650;font-size:var(--text-body)}
+.handsfree-level{flex:1;max-width:240px;height:10px;border-radius:var(--radius-md);background:var(--soft);overflow:hidden}
+.handsfree-level span{display:block;height:100%;width:100%;background:var(--accent);transform-origin:left center;transform:scaleX(var(--level,0));transition:transform 80ms linear}
+.handsfree-transcript{margin:0;color:var(--muted);min-height:1.5em;overflow-wrap:anywhere}
+.handsfree-stop{width:100%;min-height:var(--touch-min);font-weight:600}
+@media (prefers-reduced-motion:reduce){.handsfree-level span{transition:none}.handsfree-rec[aria-pressed=true] .handsfree-rec-dot{animation:none;filter:none}}
+/* Hands-free layout (applyHandsfreeLayout in handsfree-ui.js sets data-handsfree on the chat column): the composer area is hidden, the conversation
+   fills the column and follows the newest message smoothly; the status panel becomes a one-line strip where the composer was. */
+.chat-main[data-handsfree=on] .composer{display:none}
+.chat-main[data-handsfree=on] .chat-scroll{scroll-behavior:smooth}
+.chat-main[data-handsfree=on] .handsfree-panel{max-width:780px;margin:0 auto 6px;padding:8px 12px;gap:6px;border-radius:16px}
+.chat-main[data-handsfree=on] .handsfree-head{justify-content:flex-start;gap:10px}
+.chat-main[data-handsfree=on] .handsfree-transcript{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:0}
+.chat-main[data-handsfree=on] .handsfree-stop{width:auto;align-self:flex-end;padding-inline:16px}
+@media (prefers-reduced-motion:reduce){.chat-main[data-handsfree=on] .chat-scroll{scroll-behavior:auto}}
+
+/* Read-aloud player: a compact pill above the composer; Stop is always reachable, an error stays until dismissed. */
+.speech-player{max-width:780px;width:fit-content;min-width:min(260px,100%);margin:0 auto 8px;display:flex;align-items:center;gap:10px;padding:4px 6px 4px 12px;border:1px solid var(--line);border-radius:999px;background:var(--panel);box-shadow:var(--shadow);flex-shrink:0;font-size:var(--text-small)}
+.speech-player[hidden]{display:none}
+.speech-player-icon{display:inline-flex;color:var(--accent);flex-shrink:0}
+.speech-player[data-state=speaking] .speech-player-icon{animation:speech-pulse 1.4s ease-in-out infinite}
+.speech-player[data-state=preparing] .speech-player-icon{opacity:.55}
+.speech-player[data-state=error]{border-radius:16px;border-color:var(--error)}
+.speech-player-label{flex:1;min-width:0;overflow-wrap:anywhere}
+.speech-player-stop{min-height:var(--touch-min);min-width:var(--touch-min);padding-inline:14px;border-radius:999px;font-weight:600}
+.message[data-reading=true]{box-shadow:-3px 0 0 var(--accent);border-radius:var(--radius-md)}
+@keyframes speech-pulse{50%{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.speech-player[data-state=speaking] .speech-player-icon{animation:none}}
