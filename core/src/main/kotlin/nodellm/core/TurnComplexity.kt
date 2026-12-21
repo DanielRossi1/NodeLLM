@@ -32,13 +32,13 @@ object TurnComplexity {
     /** The latest turn is the client's reply when one is supplied, otherwise the last user message of the history; null when neither exists. */
     fun weigh(messages: List<ChatMessage>, parameters: GenerationParameters): TurnWeight {
         parameters.turnWeight?.let { return it }
-        val latest = parameters.latestUserReply.ifBlank { messages.lastOrNull { it.role == "user" }?.content } ?: return TurnWeight.STANDARD
+        val latest = parameters.latestUserReply.ifBlank { messages.getOrNull(ToolImageCarrier.latestRequestIndex(messages))?.content } ?: return TurnWeight.STANDARD
         return of(latest, afterProposal = proposes(priorReply(messages, parameters)))
     }
 
     /** The assistant reply before the latest turn: the last reply before the last user message, or the last reply when the turn is the client's. */
     private fun priorReply(messages: List<ChatMessage>, parameters: GenerationParameters): String? {
-        val history = if (parameters.latestUserReply.isNotBlank()) messages else messages.subList(0, messages.indexOfLast { it.role == "user" }.coerceAtLeast(0))
+        val history = if (parameters.latestUserReply.isNotBlank()) messages else messages.subList(0, ToolImageCarrier.latestRequestIndex(messages).coerceAtLeast(0))
         return history.lastOrNull { it.role == "assistant" }?.content
     }
 

@@ -43,6 +43,21 @@ fun main() {
         val texts = f.turns.first { turn -> turn.first.any { it.content == "First question" } }.first.map { it.content }
         check(texts.indexOf("First question") in 0 until texts.indexOf("First answer") && texts.indexOf("First answer") < texts.indexOf("Again?"))
 
+        // Regression: a message with an attachment is inlined before the rebuild, but the saved chat holds the typed text. Still 202, not 409.
+        val inlining = ConversationRoutes(f.conversations, WorkspaceRoutes(storage),
+            expand = { _, request -> request.copy(messages = request.messages.map { it.copy(content = it.content + "\n\n[attached document text]") }) })
+        val withDocument = inlining.handle(f.first, "POST", "/api/conversations/runs", "application/json", body("\"$evicted\"", chat).toByteArray())!!
+        check(withDocument.status == 202) { "Expected 202 with an attachment, got ${withDocument.status}: ${withDocument.body}" }
+        val documentId = JsonInput.objectFrom(withDocument.body.toByteArray()).get("id").asString
+        f.terminal(documentId)
+        check(f.turns.last().first.any { it.content == "First answer" } && f.turns.last().first.last().content.endsWith("[attached document text]"))
+
+        // An attachment the node cannot give the model says why (for example no vision projector), instead of a generic 400.
+        val refusing = ConversationRoutes(f.conversations, WorkspaceRoutes(storage),
+            expand = { _, _ -> throw IllegalArgumentException("Attachment \u00abphoto.png\u00bb cannot be used: The loaded model has no vision projector associated.") })
+        val noProjector = refusing.handle(f.first, "POST", "/api/conversations/runs", "application/json", body("\"$evicted\"", chat).toByteArray())!!
+        check(noProjector.status == 400 && noProjector.body.contains("ATTACHMENT_UNAVAILABLE") && noProjector.body.contains("no vision projector")) { "${noProjector.status} ${noProjector.body}" }
+
         // Evicted journal and a chat that does not end with the request: typed expiry, not a malformed request.
         for (chatId in listOf(lastIsAnswer, UUID.randomUUID().toString(), null)) {
             val expired = post(body("\"$evicted\"", chatId))

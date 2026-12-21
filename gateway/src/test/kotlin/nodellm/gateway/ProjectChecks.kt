@@ -32,6 +32,16 @@ fun main() {
         repeat(32){index->file.addProperty("path","$index.js");file.addProperty("content","x".repeat(ProjectLimits.MAX_FILE_BYTES));call("alice","POST","/api/projects/$b/files/write",file.toString())}
         file.addProperty("path","overflow.js");file.addProperty("content","x");check(runCatching {call("alice","POST","/api/projects/$b/files/write",file.toString())}.isFailure)
         check(RequestBodyLimits.maximumBytes("POST","/api/projects/$b/files/write",null)==ProjectLimits.MAX_FILE_RECORD_BYTES && RequestBodyLimits.maximumBytes("POST","/api/projects",null)==65_536) { "file write body limit" }
+        // The route must accept a project file larger than the 64 KiB default body limit (up to the file limit), not answer BODY_TOO_LARGE.
+        val routes=WorkspaceRoutes(workspace);val owner=nodellm.core.Identity("alice","k",nodellm.core.Role.USER,setOf("inference:submit"))
+        val bigId=create("alice","large").get("id").asString
+        val large=JsonObject().apply { addProperty("path","large.txt");addProperty("content","x".repeat(100_000));addProperty("expectedVersion",0) }
+        val written=routes.handle(owner,"POST","/api/projects/$bigId/files/write","application/json",large.toString().toByteArray())!!
+        check(written.status==200) { "a 100 KB project file is written: ${written.status} ${written.body}" }
+        val tooLarge=routes.handle(owner,"POST","/api/projects/$bigId/files/write","application/json",ByteArray(ProjectLimits.MAX_FILE_RECORD_BYTES+1))!!
+        check(tooLarge.status==413&&tooLarge.body.contains("${ProjectLimits.MAX_FILE_RECORD_BYTES} byte")) { "the real limit is named: ${tooLarge.body}" }
+        val chatBody=routes.handle(owner,"POST","/api/chats","application/json",ByteArray(70_000))!!
+        check(chatBody.status==413&&chatBody.body.contains("64 KiB")) { "chat bodies keep the 64 KiB limit" }
         println("Project checks passed: owner isolation, persistence, conflicts, safe virtual paths, quotas, membership/migration and deletion preserving chats")
     }finally { root.deleteRecursively() }
 }

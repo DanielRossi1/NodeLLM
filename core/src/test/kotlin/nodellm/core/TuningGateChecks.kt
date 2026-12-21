@@ -65,5 +65,11 @@ fun main() {
     check(coolLog.shouldLog(0, TuningGate.THERMAL_WAIT, periodic = true) && !coolLog.shouldLog(10_000, TuningGate.THERMAL_WAIT, periodic = true)) { "the first cool-down wait is logged, the next poll is not" }
     check(coolLog.shouldLog(30_000, TuningGate.THERMAL_WAIT, periodic = true)) { "a long cool-down wait is logged again every 30 seconds" }
 
+    // Re-tune is a CPU measurement: refused on a GPU load (its timings would be stored under the CPU key) and with nothing loaded.
+    check(TuningGate.retuneRefusal(true, InferenceDevice.CPU) == null) { "CPU load may re-tune" }
+    check(TuningGate.retuneRefusal(true, InferenceDevice.GPU)!!.let { "GPU" in it && "CPU" in it }) { "GPU load is refused with a reason" }
+    check(TuningGate.retuneRefusal(false, InferenceDevice.CPU)!!.startsWith("Load the model")) { "nothing loaded" }
+    check(TuningGate.retuneRefusal(false, InferenceDevice.GPU)!!.startsWith("Load the model")) { "nothing loaded wins" }
+
     println("Tuning gate checks passed: startup, model-loading, queue, master, context, generation, memory readiness, pressure and low-memory blockers")
 }

@@ -26,8 +26,10 @@ fun main(arguments: Array<String>) {
     val engine = JobEngine(PriorityScheduler(QueuePolicy()), if (config.fixtureModel) FixtureModel else null)
     val workspace = nodellm.gateway.UserWorkspace(config.root.resolve("build/users").toFile())
     val skills = HostSkills.routes(config.root, workspace)
+    val speech = HostSpeech.service(config, engine)
+    val tts = HostTts.service(config, engine)
     val api = ApiRoutes(Gateway(registry, engine, workspace = workspace, tools = HostSkills.broker(skills),
-        skillContext = { identity, selected -> skills.index(identity, selected) }, skills = skills))
+        skillContext = { identity, selected -> skills.index(identity, selected) }, skills = skills, speech = speech, tts = tts))
     val server = HttpServer.create(address, 16)
     val pool = ThreadPoolExecutor(8, 8, 30, TimeUnit.SECONDS, ArrayBlockingQueue(32),
         ThreadPoolExecutor.AbortPolicy())
@@ -40,7 +42,7 @@ fun main(arguments: Array<String>) {
         } finally { exchange.close() }
     }
     Runtime.getRuntime().addShutdownHook(Thread {
-        server.stop(0); pool.shutdownNow(); engine.close()
+        server.stop(0); pool.shutdownNow(); engine.close(); speech.close(); tts.close()
         Files.deleteIfExists(config.root.resolve("build/dev-user-key"))
         Files.deleteIfExists(config.root.resolve("build/dev-address"))
     })

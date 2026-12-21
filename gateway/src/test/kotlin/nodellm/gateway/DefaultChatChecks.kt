@@ -40,5 +40,9 @@ fun main() {
         !DefaultChatTools.skillSaveEnabled(listOf(mapOf("id" to ModelSkills.CREATE, "policy" to "ASK")))) { "only ALLOW enables skills.create by default" }
     check(PrefixSignature.of(PersonalTurn.defaultChat(profile, owner, skills, emptyList(), ToolProtocols.MINICPM_XML), 1331, PrefixRate(1024, 26_000)).encode()
         != PrefixSignature.of(real, 1331, PrefixRate(1024, 26_000)).encode()) { "a signature without tools is a different prefix" }
+    // Regression: with no guide to read, skills.read invited a made-up name ("writing/story", "Available skills: none") and burned turns.
+    val offered = listOf(BuiltinSkills.NAME, UserQuestion.NAME, MathTool.NAME, "mcp.call")
+    check(DefaultChatTools.withoutEmptyGuideIndex(offered, emptySet()) == listOf(UserQuestion.NAME, MathTool.NAME, "mcp.call")) { "no guides: the readers are not offered" }
+    check(DefaultChatTools.withoutEmptyGuideIndex(offered, setOf("a")) == offered && DefaultChatTools.withoutEmptyGuideIndex(offered, null) == offered) { "guides or no restriction: unchanged" }
     println("Default chat checks passed: the synthesized signature equals the first real default turn's, tools included")
 }

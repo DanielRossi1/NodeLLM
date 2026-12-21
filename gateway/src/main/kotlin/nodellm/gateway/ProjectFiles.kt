@@ -4,7 +4,9 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.util.UUID
 
-internal open class ProjectChanged(message: String = "The file changed. Reopen it before saving.") : RuntimeException(message)
+internal open class ProjectChanged(message: String = "The file changed. Reopen it before saving.") : RuntimeException(message), ClientSafeFailure {
+    override val clientMessage: String get() = message!!
+}
 
 /**
  * Immutable text records plus one atomic manifest; no host directory or executable permissions. A replaced, moved or deleted

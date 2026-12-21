@@ -20,10 +20,15 @@ internal object ProtocolMarkers {
     /** An answer that tried a call the node did not execute: everything from the first call markup outside closed code is cut,
      *  with an unclosed fence the call opened. Its arguments (a path, a language) are part of the call, so they go too. */
     fun withoutUnexecutedCall(text: String): String {
-        val cut = callOpening.findAll(text).firstOrNull { !CodeSpans.isCode(text, it.range.first) }?.range?.first ?: return text
-        val before = text.substring(0, cut)
-        val kept = before.substring(0, openFenceStart(before).takeIf { it >= 0 } ?: before.length).trimEnd()
+        val kept = beforeCall(text) ?: return text
         return if (kept.isEmpty()) UNEXECUTED_NOTE else kept + "\n\n" + UNEXECUTED_NOTE
+    }
+
+    /** The prose before the first call markup outside code (and before the fence that call opened), trimmed; null when there is no call. */
+    fun beforeCall(text: String): String? {
+        val cut = callOpening.findAll(text).firstOrNull { !CodeSpans.isCode(text, it.range.first) }?.range?.first ?: return null
+        val before = text.substring(0, cut)
+        return before.substring(0, openFenceStart(before).takeIf { it >= 0 } ?: before.length).trimEnd()
     }
 
     /** Start of the fence still open at the end of [text], or -1 when every fence is closed. */

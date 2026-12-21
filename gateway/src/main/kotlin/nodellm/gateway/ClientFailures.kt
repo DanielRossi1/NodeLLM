@@ -34,3 +34,11 @@ internal inline fun requireRun(condition: Boolean, message: () -> String) {
 }
 
 internal fun failRun(message: String): Nothing = throw ConversationFailure(message)
+
+/** For an error nobody wrote a message for: its type (never its text, which may hold paths or prompts) is shown and logged, so the cause is findable. */
+internal fun Throwable.unexpectedMessage(): String {
+    val kind = javaClass.simpleName.ifBlank { "Error" }
+    val frame = stackTrace.firstOrNull()?.let { "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}" } ?: "unknown"
+    ToolCallDiagnostics.sink("Conversation failed unexpectedly: $kind at $frame")
+    return "Conversation failed (internal error: $kind)."
+}

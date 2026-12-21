@@ -2,7 +2,8 @@ package nodellm.core
 
 /** A built-in tool switched on for this turn: its name and the argument names of its schema. Only mcp.call's built-in server carries them. */
 data class BuiltinToolHint(val name: String, val arguments: List<String>) {
-    companion object { const val MAXIMUM = 8 }
+    /** Above the node's built-in catalogue (16 tools with every service switched on), so enabling tools can never make a run fail. */
+    companion object { const val MAXIMUM = 32; const val OPTIONAL_MARK = "?" }
 }
 
 /**
@@ -21,7 +22,10 @@ internal object HarnessBlocks {
     private const val BUILTIN_SERVER = "builtin"
     /** The built-in tools that answer what the model would otherwise guess, each with the case it serves; a case is named only when its tool is enabled. */
     private val TOOL_CASES = listOf("calc" to "arithmetic", "utc_time" to "UTC time", "word_count" to "word, line or character counts",
-        "device_status" to "battery or storage")
+        "device_status" to "battery or storage", "timer_set" to "countdown timers for a duration", "alarm_set" to "alarms at a clock time such as 7:30",
+        "alarm_dismiss" to "cancelling, deleting or turning off an alarm", "calendar_add_event" to "adding calendar events", "calendar_events" to "reading calendar events",
+        "sms_draft" to "text message drafts", "sensors_read" to "sensor readings", "location_last_known" to "the phone's location", "network_status" to "Wi-Fi or mobile data",
+        "contacts_search" to "finding contacts", "camera_capture" to "taking a photo to look at", "microphone_level" to "room noise level", "microphone_transcribe" to "listening to speech")
     /** The arithmetic tool of every default chat; the compute rule names it only when offered (see [DeliberationGuidance]). */
     const val MATH = "math.calc"
 
@@ -60,13 +64,14 @@ internal object HarnessBlocks {
     fun builtinFor(offered: Set<String>, builtin: List<BuiltinToolHint>): List<BuiltinToolHint> = if (MCP_CALL in offered) builtin else emptyList()
 
     /** Names only the enabled built-in tools with their argument names, the cases that need a tool instead of memory, and one call
-     *  example built from the first enabled tool: its real name and argument names, with placeholder values. */
+     *  example built from the first enabled tool: its real name and required argument names, with placeholder
+     *  values. Optional arguments carry a trailing "?" in the list and stay out of the example. */
     private fun builtinText(turn: Turn): String {
         val names = turn.builtin.map { it.name }.toSet()
         val tools = turn.builtin.joinToString(", ") { "${it.name}(${it.arguments.joinToString(", ")})" }
         val cases = TOOL_CASES.filter { it.first in names }.joinToString(", ") { "${it.second} (${it.first})" }
         val first = turn.builtin.first()
-        val arguments = first.arguments.joinToString(",") { "\"$it\":\"...\"" }
+        val arguments = first.arguments.filterNot { it.endsWith(BuiltinToolHint.OPTIONAL_MARK) }.joinToString(",") { "\"$it\":\"...\"" }
         val example = "Example: mcp.call {\"server\":\"$BUILTIN_SERVER\",\"tool\":\"${first.name}\",\"arguments\":{$arguments}}."
         return "Built-in tools (call with $MCP_CALL, server \"$BUILTIN_SERVER\"): $tools." +
             (if (cases.isEmpty()) "" else " Use tools, not memory: $cases.") + " $example"

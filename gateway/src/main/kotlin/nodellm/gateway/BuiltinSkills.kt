@@ -98,7 +98,12 @@ class BuiltinSkills(private val learned: ModelSkills? = null, private val overri
         fun document(name: String, description: String, content: String): String = "---\nname: $name\ndescription: ${description.trim()}\n---\n${content.trim()}"
         /** The model may write a guide's name with other case, separators, a "skills/" prefix or ".md"; the name itself is still required. */
         internal fun canonical(name: String): String = name.trim().lowercase().removePrefix("skills/").removeSuffix(".md").replace(Regex("[\\s_]+"), "-")
-        fun validate(arguments: Map<String, String>) = require(arguments.keys == setOf("name") && arguments.getValue("name").length in 1..48)
-        fun validateRun(arguments: Map<String, String>) = require(arguments.keys.all { it in setOf("name", "task") } && arguments["name"]?.length in 1..48 && (arguments["task"]?.length ?: 0) <= 2000)
+        fun validate(arguments: Map<String, String>) {
+            ArgumentRules.keys(arguments, setOf("name")); ArgumentRules.length("name", arguments.getValue("name"), 1..48, "Use a skill name exactly as listed.")
+        }
+        fun validateRun(arguments: Map<String, String>) {
+            ArgumentRules.keys(arguments, setOf("name"), setOf("task")); ArgumentRules.length("name", arguments.getValue("name"), 1..48, "Use a skill name exactly as listed.")
+            ArgumentRules.length("task", arguments["task"].orEmpty(), 0..2000, "Summarize the task in fewer characters.")
+        }
     }
 }

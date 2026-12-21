@@ -14,7 +14,7 @@ internal class HistoryImport(private val workspace: UserWorkspace,private val ar
             catch(error: HistoryLimit) { throw error }
             catch(error: Exception) { throw IllegalArgumentException("Invalid history backup",error) }
         val chats=HistoryFormat.rows(data,"chats",100);val projectRows=HistoryFormat.rows(data,"projects",32)
-        if(workspace.count(user)+chats.size>100)throw HistoryLimit("Import exceeds the 100-chat/version limit. Delete chats or use a smaller backup.")
+        workspace.requireRoomForImport(user,chats.size)
         if(projects.count(user)+projectRows.size>32)throw HistoryLimit("Import exceeds the 32-project limit.")
         val chatIds=chats.associate { it.get("id").asString to UUID.randomUUID().toString() }
         val projectIds=projectRows.associate { it.get("id").asString to UUID.randomUUID().toString() }

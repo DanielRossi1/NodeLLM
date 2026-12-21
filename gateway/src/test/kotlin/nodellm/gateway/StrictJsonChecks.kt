@@ -41,7 +41,7 @@ private fun depthBoundsHoldOnBothPaths() {
         override fun read(slot: String): String? = error("No secrets used")
         override fun save(slot: String, secret: String) = error("No secrets used")
     }
-    val call = McpCallTool(McpServers(null, vault, client = { _, _ -> error("No connection allowed") }))
+    val call = McpCallTool(McpServers(null, vault, client = { _, _, _ -> error("No connection allowed") }))
     onSmallStack {
         for (text in listOf(lenientDeep, deep)) {
             val failure = runCatching { ModelJson.parse(text) }.exceptionOrNull()

@@ -8,8 +8,9 @@ import nodellm.core.RecordStore
 /** Retained IDs are the commit point. Uncommitted/retired records never become visible by namespace scan. */
 internal data class ConversationIndex(val ids: List<String>, val pending: String? = null, val retired: String? = null)
 internal class ConversationManifest(private val records: RecordStore, private val files: ConversationFiles) {
-    /** An interrupted purge is completed before any index or namespace scan, so a removed run never reappears. */
-    fun load(): ConversationIndex = if (records.exists(PURGE_INTENT)) completePurge(readIntent()) else readIndex(checkFiles = true)
+    /** An interrupted purge is completed before any index or namespace scan, so a removed run never reappears. A missing or damaged
+     *  snapshot is not checked here: the store reads each one when it is needed and quarantines the unreadable ones. */
+    fun load(): ConversationIndex = if (records.exists(PURGE_INTENT)) completePurge(readIntent()) else readIndex()
     /** Commits the intent before any removal: a crash at any later point is finished by the next [load]. */
     fun purge(ids: Set<String>) {
         val value = JsonObject().apply { addProperty("version", 1); add("ids", Gson().toJsonTree(ids.map { ConversationManifest.canonical(it) }.sorted())) }
@@ -36,7 +37,7 @@ internal class ConversationManifest(private val records: RecordStore, private va
     /** Removes the records first, then the index entries, then the intent: every crash point leaves a state [load] completes. */
     private fun completePurge(ids: Set<String>): ConversationIndex {
         for (id in ids) listOf("json", "json.partial", "partial").forEach { files.remove(records, "$id.$it") }
-        val base = readIndex(checkFiles = false)
+        val base = readIndex()
         val next = ConversationIndex(base.ids.filter { it !in ids }, base.pending?.takeUnless { it in ids }, base.retired?.takeUnless { it in ids })
         write(next)
         files.remove(records, PURGE_INTENT)
@@ -50,7 +51,7 @@ internal class ConversationManifest(private val records: RecordStore, private va
         require(ids.size <= 100 && ids.distinct().size == ids.size) { "Invalid conversation purge record" }
         return ids.toSet()
     }
-    private fun readIndex(checkFiles: Boolean): ConversationIndex {
+    private fun readIndex(): ConversationIndex {
         if (!records.exists(RETENTION_INDEX)) {
             val entries = records.names() ?: error("Could not read conversation journal directory")
             val ids = entries.filter { it.substringAfterLast('.', "") == "json" }.sorted().map { canonical(it.substringBeforeLast('.', it)) }
@@ -65,7 +66,6 @@ internal class ConversationManifest(private val records: RecordStore, private va
         fun optional(key: String) = value.get(key).takeUnless { it.isJsonNull }?.let { canonical(it.asString) }
         val pending = optional("pending"); val retired = optional("retired")
         require((pending == null || retired == null) && pending !in ids && retired !in ids)
-        if (checkFiles) check(ids.all { records.exists("$it.json") }) { "Retained conversation snapshot is missing" }
         return ConversationIndex(ids, pending, retired)
     }
     /** Reads a control record only when it is present, regular and within [limit]; anything else is [invalid]. */

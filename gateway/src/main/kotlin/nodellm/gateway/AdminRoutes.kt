@@ -8,7 +8,7 @@ import nodellm.core.*
  */
 class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val queue: QueuePolicy,
                   private val tools: ToolPolicy, private val control: NodeControl, eraser: UserDataEraser? = null,
-                  conversations: ConversationEngine? = null) {
+                  conversations: ConversationEngine? = null, private val certificateProbe: CertificateProbe = SocketCertificateProbe()) {
     private val clients = ClientAdminRoutes(keys, engine, eraser?.let { UserPurge(keys, engine, conversations, it) })
 
     fun handle(master: Identity, method: String, path: String, type: String?, body: ByteArray): Reply {
@@ -18,10 +18,12 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
             return Reply.error(415, "JSON_REQUIRED", "JSON is required.")
         return try {
             clients.handle(master, method, path, body) ?: ModelAdminRoutes(control).handle(method, path, body) ?: SkillAdminRoutes(control.skillLibrary, control) { control.builtinSkills }.handle(method, path, body) ?:
-                McpAdminRoutes(control.mcpServers, control::requestServicePermission).handle(method, path, body) ?: SandboxAdminRoutes.handle(method, path, body) ?: node(master, method, path, body)
+                McpAdminRoutes(control.mcpServers, certificateProbe, requestPermission = control::requestServicePermission).handle(method, path, body) ?: SandboxAdminRoutes.handle(method, path, body) ?: node(master, method, path, body)
         } catch (error: ModelDataUnavailable) { Reply.error(503,"MODEL_STORAGE_UNAVAILABLE",error.message ?: "Model storage is unavailable.") }
         catch (error: NodeBusy) { Reply.error(409, "NODE_BUSY", error.message ?: "The node is busy.") }
         catch (error: UsageLimit) { Reply.error(400, "INVALID_SETTINGS", error.message ?: "Invalid settings.") }
+        catch (error: InvalidField) { Reply.error(400, "INVALID_SETTINGS", error.message ?: "Invalid settings.", error.field) }
+        catch (error: ModelNotConfigurable) { speechRefusal(error) }
         catch (_: IllegalArgumentException) { Reply.error(400, "INVALID_SETTINGS", "Invalid values: check the highlighted fields.") }
         catch (error: IllegalStateException) { Reply.error(409, "NODE_STATE", error.message ?: "This operation is not possible now.") }
         catch (_: Exception) { Reply.error(503, "ADMIN_STORAGE_FAILED", "Could not save configuration on the phone.") }
@@ -47,6 +49,11 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
         }
         path == "/api/admin/inference-device" && method == "PUT" -> {
             control.setInferenceDevice(JsonFields(body, setOf("device")).string("device", 8).also { require(it == "cpu" || it == "gpu") }); saved()
+        }
+        path == "/api/admin/speech-residency" && method == "PUT" -> {
+            val mode = JsonFields(body, setOf("mode")).string("mode", 16)
+            require(SpeechResidencyMode.parse(mode) != null) { "Unknown speech residency mode" }
+            control.setSpeechResidency(mode); saved()
         }
         path == "/api/admin/diffusion-device" && method == "PUT" -> {
             control.setDiffusionDevice(JsonFields(body, setOf("device")).string("device", 8).also { require(it == "cpu" || it == "gpu") }); saved()
@@ -98,6 +105,8 @@ class AdminRoutes(keys: KeyRegistry, private val engine: JobEngine, private val 
     private fun saved() = Reply.json(200, mapOf("saved" to true))
 
     companion object {
+        /** The 400 for a settings request on a speech model: the text names the reason instead of the generic invalid-values line. */
+        internal fun speechRefusal(error: ModelNotConfigurable): Reply = Reply.error(400, "SPEECH_MODEL", error.message ?: ChatModelFile.SPEECH_MESSAGE)
         val managedTools = listOf("web.search", "web.fetch", *BrowserTool.NAMES.toTypedArray(), UserQuestion.NAME, DocumentReadTool.NAME, CsvTool.NAME, "web.images", CodeRunTool.NAME, ProjectWriteTool.NAME, ProjectWriteTool.READ, ProjectEditTool.NAME, ProjectDeleteTool.NAME, ProjectMoveTool.NAME, ProjectListTool.NAME, ChatSearchTool.NAME, KnowledgeSearchTool.NAME, ChartTool.NAME, DiagramTool.NAME, MathTool.NAME, ModelSkills.CREATE, BuiltinSkills.NAME, "deep.research", "mcp.tools", "mcp.call", "skills.run")
     }
 }

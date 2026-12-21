@@ -42,20 +42,34 @@ class KnowledgeBase(private val root: File?, private val attachments: Attachment
             try { atomic(File(dir, "index.json"), gson.toJson(documents + document).toByteArray()) } catch (error: Exception) { copy.delete(); throw error } }
         return document
     }
-    @Synchronized fun purge(user: String) { val ids = runCatching { list(user) }.getOrDefault(emptyList()).map { it.id }; folder(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.remove(user); synchronized(passageCache) { ids.forEach { passageCache.remove(it) } } }
+    @Synchronized fun purge(user: String) {
+        // Cached passages are cleared from every id that can be known: the index, the memory copy and the text files on disk,
+        // so an invalid index cannot leave an erased user's text behind in the cache.
+        val dir = folder(user)
+        val ids = (runCatching { list(user) }.getOrDefault(emptyList()).map { it.id } + (memory[user]?.keys ?: emptySet()) +
+            (dir?.listFiles()?.filter { it.name.endsWith(".txt") }?.map { it.name.removeSuffix(".txt") } ?: emptyList())).toSet()
+        synchronized(passageCache) { ids.forEach { passageCache.remove(it) } }
+        dir?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.remove(user)
+    }
     @Synchronized fun remove(user: String, id: String): Boolean {
         UUID.fromString(id); val documents = list(user); if (documents.none { it.id == id }) return false
         val dir = folder(user) ?: run { synchronized(passageCache) { passageCache.remove(id) }; return memory[user]?.remove(id) != null }
         atomic(File(dir, "index.json"), gson.toJson(documents.filter { it.id != id }).toByteArray()); File(dir, "$id.txt").delete(); synchronized(passageCache) { passageCache.remove(id) }; return true
     }
-    private fun text(user: String, document: Document): String =
-        folder(user)?.let { File(it, "${document.id}.txt").readText() } ?: memory[user]?.get(document.id)?.second ?: ""
+    /** The stored text, or null when the copy is missing or unreadable (a damaged document: see [damaged]). */
+    private fun text(user: String, document: Document): String? {
+        val dir = folder(user) ?: return memory[user]?.get(document.id)?.second ?: ""
+        return try { File(dir, "${document.id}.txt").takeIf { it.isFile }?.readText() } catch (_: java.io.IOException) { null }
+    }
+    /** Ids of listed documents whose text copy is missing or unreadable. The user can remove them and add the document again. */
+    @Synchronized fun damaged(user: String): Set<String> = list(user).filter { text(user, it) == null }.map { it.id }.toSet()
 
     /** BM25 over ~700-character passages split at paragraph or sentence ends; best [limit] passages first. */
     fun search(user: String, query: String, limit: Int = 5, cancelled: () -> Boolean = { false }): List<Passage> {
         val terms = words(query).distinct().take(16); if (terms.isEmpty()) return emptyList()
         // Snapshot files under the library lock; passage splitting and BM25 must not block other users' list() calls.
-        val texts = synchronized(this) { list(user).map { it to text(user, it) } }
+        val texts = synchronized(this) { list(user).mapNotNull { document -> text(user, document)?.let { document to it }
+            ?: run { System.err.println("NodeLLM knowledge document skipped: its text copy is missing or unreadable"); null } } }
         val passages = mutableListOf<Triple<Document, Int, String>>(); val tokens = mutableListOf<List<String>>()
         for ((document, text) in texts) {
             val cached = synchronized(passageCache) { passageCache[document.id] }

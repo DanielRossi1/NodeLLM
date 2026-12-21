@@ -1,20 +1,19 @@
 package nodellm.gateway
 
 import nodellm.core.*
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Single-slot image generation over its own priority scheduler: the loaded model is either a text
- * model or a diffusion model, never both, so image work never contends with text jobs in one queue.
- * Master jobs still go first among image jobs, exactly as in the text engine.
+ * Image generation as native jobs in the node's one global queue ([JobEngine.submitNative]): master jobs go first,
+ * endpoint and key priorities apply, and an image job waits for the running chat job exactly like any other request.
+ * This class keeps only the image-specific state (request, progress, result); scheduling lives in the [JobEngine].
  */
 class ImageEngine(
     private val backend: ImageBackend,
     internal val attachments: Attachments,
-    private val scheduler: PriorityScheduler = PriorityScheduler(QueuePolicy()),
+    private val jobs: JobEngine,
     private val authorized: (Identity) -> Boolean = { true },
     private val randomSeed: () -> Long = { System.nanoTime() },
-) : AutoCloseable {
+) {
     private class Work(
         val identity: Identity,
         val request: ImageGenerationRequest,
@@ -26,24 +25,20 @@ class ImageEngine(
 
     private val lock = Object()
     private val work = linkedMapOf<String, Work>()
-    private val closed = AtomicBoolean(false)
-    private val worker = Thread({ loop() }, "nodellm-images").apply { isDaemon = true; start() }
+    private val scheduler get() = jobs.scheduler
 
     val loaded: ImageModelInfo? get() = backend.loaded
 
     fun submit(identity: Identity, request: ImageGenerationRequest): Job {
         request.validate()
-        check(!closed.get()) { "Image engine stopped" }
-        check(authorized(identity)) { "Identity revoked" }
+        if (!authorized(identity)) throw IdentityRevoked()
         check(backend.loaded != null) { "No image model loaded" }
         val resolved = request.copy(seed = request.resolvedSeed(randomSeed))
-        // Enqueue and record under one lock: the worker must never see a queued job without its work record.
-        return synchronized(lock) {
-            scheduler.submit(identity, ENDPOINT).also {
-                work[it.id] = Work(identity, resolved, totalSteps = resolved.steps)
-                work.keys.removeAll { id -> !scheduler.retains(id) } // records follow the scheduler's retained jobs
-                lock.notifyAll()
-            }
+        val data = Work(identity, resolved, totalSteps = resolved.steps)
+        // The task closes over its own record, so the worker never needs a lookup that could run before the record is stored.
+        val native = NativeWork({ cancelled -> generate(data, cancelled) }, { running -> if (running) backend.cancel() })
+        return jobs.submitNative(identity, ENDPOINT, native).also {
+            synchronized(lock) { work[it.id] = data; work.keys.removeAll { id -> !scheduler.retains(id) } } // records follow the scheduler's retained jobs
         }
     }
 
@@ -74,64 +69,33 @@ class ImageEngine(
         return (data.completedSteps.toDouble() / data.totalSteps).coerceIn(0.0, 1.0)
     }
 
-    fun cancel(identity: Identity, id: String): Boolean {
-        val queued = scheduler.owned(identity, id)?.state == JobState.QUEUED
-        val cancelled = scheduler.cancel(identity, id)
-        if (cancelled && !queued) backend.cancel()
-        if (cancelled) synchronized(lock) { lock.notifyAll() }
-        return cancelled
-    }
+    /** Cancels the image job [identity]'s route submitted (client gone, timeout); needs no cancel scope. */
+    fun cancelOwn(identity: Identity, id: String): Boolean = jobs.cancelOwn(identity, id)
 
-    fun idle(): Boolean = !scheduler.busy()
+    /** True while no job of the shared queue is queued or running. */
+    fun idle(): Boolean = jobs.idle()
 
-    private fun loop() {
-        while (!closed.get()) {
-            val picked = synchronized(lock) {
-                var job = scheduler.next()
-                while (job == null && !closed.get()) {
-                    try { lock.wait() } catch (_: InterruptedException) { return }
-                    job = scheduler.next()
-                }
-                job
-            } ?: return
-            val data = synchronized(lock) { work[picked.id] }
-            if (data == null) { scheduler.finish(picked.id, false); continue }
-            generate(picked, data)
-        }
-    }
-
-    private fun generate(job: Job, data: Work) {
-        var success = false
+    private fun generate(data: Work, cancelled: () -> Boolean): Boolean {
         try {
-            check(authorized(data.identity) && scheduler.live(job.id)) { "Request is no longer active" }
-            val png = backend.generate(data.request, { closed.get() || !authorized(data.identity) || !scheduler.live(job.id) }) { done, total ->
+            check(authorized(data.identity) && !cancelled()) { "Request is no longer active" }
+            val png = backend.generate(data.request, { cancelled() || !authorized(data.identity) }) { done, total ->
                 data.completedSteps = done; if (total > 0) data.totalSteps = total
             }
-            check(scheduler.live(job.id)) { "Request was cancelled" }
+            check(!cancelled()) { "Request was cancelled" }
             data.imageId = attachments.registerGenerated(data.identity.userId, png)
-            success = true
+            return true
         } catch (error: OutOfMemoryError) {
             data.error = ImageNotes.OUT_OF_MEMORY
         } catch (error: Exception) {
-            if (scheduler.live(job.id)) data.error = error.message?.take(200) ?: ImageNotes.FAILED
+            if (!cancelled()) data.error = error.message?.take(200) ?: ImageNotes.FAILED
         } catch (error: Throwable) {
             if (error is VirtualMachineError && error !is StackOverflowError) throw error
-            if (scheduler.live(job.id)) data.error = ImageNotes.FAILED_UNEXPECTEDLY
-        } finally {
-            scheduler.finish(job.id, success)
-            synchronized(lock) { lock.notifyAll() }
+            if (!cancelled()) data.error = ImageNotes.FAILED_UNEXPECTEDLY
         }
-    }
-
-    @Synchronized override fun close() {
-        if (!closed.compareAndSet(false, true)) return
-        backend.cancel()
-        synchronized(lock) { lock.notifyAll() }
-        worker.interrupt()
-        worker.join(5000)
+        return false
     }
 
     companion object {
-        const val ENDPOINT = "images"
+        const val ENDPOINT = Endpoints.IMAGES
     }
 }

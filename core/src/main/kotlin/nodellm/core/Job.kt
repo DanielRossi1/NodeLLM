@@ -10,7 +10,9 @@ data class Job(
     val submittedAt: Long,
     val sequence: Long,
     val state: JobState = JobState.QUEUED,
-    val master: Boolean = false
+    val master: Boolean = false,
+    /** Scheduler clock (ms) when the job reached a terminal state; null while it is queued, running or requeued. */
+    val finishedAt: Long? = null
 )
 
 class QueueFull(message: String) : IllegalStateException(message)

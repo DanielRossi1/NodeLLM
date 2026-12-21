@@ -14,15 +14,22 @@ object AttachmentSniffer {
     private const val MAX_TEXT_BYTES = 16L shl 20
     private const val TEXT_CHUNK_BYTES = 8192
 
+    private fun ByteArray.starts(vararg bytes: Int) = size >= bytes.size && bytes.indices.all { this[it] == bytes[it].toByte() }
+
+    /** The MIME type of a PNG, JPEG or WebP image from its first bytes, or null for anything else. */
+    fun imageMime(head: ByteArray): String? = when {
+        head.starts(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> "image/png"
+        head.starts(0xFF, 0xD8, 0xFF) -> "image/jpeg"
+        head.starts(0x52, 0x49, 0x46, 0x46) && head.size >= 12 && String(head, 8, 4, Charsets.US_ASCII) == "WEBP" -> "image/webp"
+        else -> null
+    }
+
     fun detect(file: File): Type? {
         val head = file.inputStream().use { input -> ByteArray(16).let { it.copyOf(maxOf(0, input.read(it))) } }
-        fun starts(vararg bytes: Int) = head.size >= bytes.size && bytes.indices.all { head[it] == bytes[it].toByte() }
+        imageMime(head)?.let { return Type("image", it) }
         return when {
-            starts(0x25, 0x50, 0x44, 0x46, 0x2D) -> Type("document", "application/pdf")
-            starts(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A) -> Type("image", "image/png")
-            starts(0xFF, 0xD8, 0xFF) -> Type("image", "image/jpeg")
-            starts(0x52, 0x49, 0x46, 0x46) && head.size >= 12 && String(head, 8, 4, Charsets.US_ASCII) == "WEBP" -> Type("image", "image/webp")
-            starts(0x50, 0x4B, 0x03, 0x04) -> office(file)
+            head.starts(0x25, 0x50, 0x44, 0x46, 0x2D) -> Type("document", "application/pdf")
+            head.starts(0x50, 0x4B, 0x03, 0x04) -> office(file)
             text(file) -> Type("document", "text/plain")
             else -> null
         }

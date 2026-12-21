@@ -10,10 +10,16 @@ import nodellm.gateway.*
 
 /** Runs code in the isolated :sandbox process. The language registry supplies the limits; the native result is parsed by SandboxResult. */
 class SandboxClient(private val context: Context) {
-    private companion object { const val TAG = "NodeLLM" }
+    private companion object { const val TAG = "NodeLLM"; val slot = SandboxSlot() }
     fun run(source: String, language: String = "javascript", cancelled: () -> Boolean = { false }, modules: String = ""): ToolExecution {
         val spec = SandboxLanguages.find(language)
         check(spec != null && SandboxLanguages.isAvailable(spec.id)) { "Sandbox language unavailable: ${language.take(32)}" }
+        // One run per sandbox process: a runaway run is stopped at its own timeout and cannot delay the next one (see SandboxSlot).
+        check(slot.acquire(cancelled)) { "Execution cancelled" }
+        try { return runBound(source, spec, cancelled, modules) } finally { slot.release() }
+    }
+
+    private fun runBound(source: String, spec: SandboxLanguage, cancelled: () -> Boolean, modules: String): ToolExecution {
         val ready = CountDownLatch(1)
         var response: Bundle? = null
         var failed = false

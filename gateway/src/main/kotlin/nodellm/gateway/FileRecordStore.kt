@@ -6,6 +6,9 @@ import nodellm.core.RecordNames
 import nodellm.core.RecordNamespaces
 import nodellm.core.RecordStore
 
+/** A record store over one folder (the model library folder for the speech selection). */
+fun fileRecordStore(directory: File): RecordStore = FileRecordStore(directory)
+
 /** Adapter: a namespace is a directory under the root; a record is a file in it, written by [AtomicWrite]. */
 internal class FileRecordNamespaces(private val root: File) : RecordNamespaces {
     override fun names(): List<String> = root.listFiles()?.filter { it.isDirectory }?.map { it.name } ?: emptyList()

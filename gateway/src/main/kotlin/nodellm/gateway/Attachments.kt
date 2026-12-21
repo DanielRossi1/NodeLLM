@@ -1,6 +1,7 @@
 package nodellm.gateway
 
 import nodellm.core.ChatMessage
+import nodellm.core.ImageInput
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -51,12 +52,32 @@ class Attachments(val store: AttachmentStore, private val preparer: AttachmentPr
 
     fun registerGenerated(user: String, png: ByteArray): String { // generated PNGs enter the same store/quota/preview path as uploads
         val (width, height) = pngDimensions(png)
-        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(png).joinToString("") { "%02x".format(it.toInt() and 255) }
-        var meta = store.create(user, "generated.png", png.size.toLong(), sha); var offset = 0
-        while (offset < png.size) { val end = minOf(offset + store.limits.chunkBytes, png.size); meta = store.append(user, meta.id, offset.toLong(), png.copyOfRange(offset, end)); offset = end }
+        val meta = receive(user, "generated.png", png)
         store.update(user, meta.id) { it.copy(state = "PREPARING", kind = "image", mime = "image/png", width = width, height = height) }
         store.preparedImagePartial(user, meta.id).writeBytes(png); store.commitImage(user, meta.id)
         store.update(user, meta.id) { it.copy(state = "READY", usable = true) }; return meta.id
+    }
+
+    /**
+     * Keeps a picture a tool produced in [user]'s own store, through the upload path (checksum, quota, decode and normalization),
+     * and returns it as model input. Preparation runs here, not in the background, so the result is READY or null. A picture
+     * that cannot be prepared (quota, undecodable) is deleted again and gives null: the caller still has the tool's text.
+     */
+    fun keepProduced(user: String, image: ToolImage, tool: String): ImageInput? {
+        var id: String? = null
+        return try {
+            val meta = receive(user, "$tool-image", image.bytes); id = meta.id
+            finish(user, meta.id) { it.copy(state = "PREPARING", kind = "image", mime = image.mime) }
+            prepare(user, meta.id)
+            images.input(user, meta.id)
+        } catch (_: RuntimeException) { null }.also { if (it == null) id?.let { stale -> runCatching { store.delete(user, stale) } } }
+    }
+
+    private fun receive(user: String, name: String, bytes: ByteArray): AttachmentMeta {
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it.toInt() and 255) }
+        var meta = store.create(user, name, bytes.size.toLong(), sha); var offset = 0
+        while (offset < bytes.size) { val end = minOf(offset + store.limits.chunkBytes, bytes.size); meta = store.append(user, meta.id, offset.toLong(), bytes.copyOfRange(offset, end)); offset = end }
+        return meta
     }
 
     private fun pngDimensions(png: ByteArray): Pair<Int, Int> {

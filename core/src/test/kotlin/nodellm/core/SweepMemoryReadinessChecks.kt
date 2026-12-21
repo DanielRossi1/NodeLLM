@@ -3,9 +3,30 @@ package nodellm.core
 /** The thread sweep starts only when free RAM held above its computed requirement over a trailing window of real polls. */
 fun main() {
     val mib = 1L shl 20
-    val need = SweepMemoryReadiness.BENCH_NEED_BYTES
+    // A large synthetic bench need keeps the original 2 GiB scenarios below (400 MiB minimum margin + 1648 MiB = 2048 MiB).
+    val need = 1_648 * mib
     check(SweepMemoryReadiness.requiredBytes(need) == 2_048 * mib)
-    check(SweepMemoryReadiness.requiredBytes(-1) == SweepMemoryReadiness.HARD_FLOOR_BYTES)
+    check(SweepMemoryReadiness.requiredBytes(-1) == SweepMemoryReadiness.MIN_MARGIN_BYTES)
+
+    // The margin scales with MemTotal: 400 MiB minimum, 5% above 8 GiB, and the unknown total gives the minimum.
+    check(SweepMemoryReadiness.marginBytes(-1) == 400 * mib && SweepMemoryReadiness.marginBytes(5_400 * mib) == 400 * mib)
+    check(SweepMemoryReadiness.marginBytes(16_384 * mib) in (819 * mib)..(820 * mib))
+    check(SweepMemoryReadiness.marginBytes(16_384 * mib) > SweepMemoryReadiness.marginBytes(8_192 * mib))
+
+    // Regression: a 5.4 GB phone with the model loaded keeps ~1.3 GB free; the default bench need no longer starves the sweep.
+    val phone = SweepMemoryReadiness()
+    val phoneTotal = 5_400 * mib
+    val phoneNeed = SweepMemoryReadiness.BENCH_NEED_BYTES
+    listOf(0L, 4_000L, 8_000L).forEach { check(!phone.observe(it, 1_237 * mib, phoneNeed, phoneTotal).ready) }
+    val phoneReady = phone.observe(12_000, 1_237 * mib, phoneNeed, phoneTotal)
+    check(phoneReady.ready && phoneReady.requiredBytes < 1_237 * mib) { phoneReady.describe() }
+
+    // A genuinely low device still waits: 600 MiB free against the 656 MiB requirement.
+    val starved = SweepMemoryReadiness()
+    listOf(0L, 4_000L, 8_000L, 12_000L, 16_000L).forEach {
+        val verdict = starved.observe(it, 600 * mib, phoneNeed, phoneTotal)
+        check(!verdict.ready && (it < 12_000L || verdict.hold == SweepMemoryReadiness.Hold.BELOW_REQUIRED))
+    }
 
     // Ready: 2.2 GiB, stable for 12 s with four polls, against 2 GiB required (1.5 GiB floor + 512 MiB bench).
     val stable = SweepMemoryReadiness()

@@ -10,6 +10,10 @@ internal data class JobWork(val identity: Identity, val request: GenerationReque
     @Volatile var waitingForModel = false
     /** True once the runtime has taken the request; a request that never started can report MODEL_NOT_LOADED. */
     @Volatile var started = false
+    /** Set when the master needs the slot: the generation stops at its next token (see JobEngine.preemptClientsForMaster). */
+    @Volatile var preempted = false
+    /** Non-empty text pieces streamed so far (guarded by the engine lock): the measured count settled when the runtime fails mid-generation. */
+    var emitted = 0
     /** Reasoning block opened by the template for this turn, decided once at submission (see [ReasoningStart]). */
     @Volatile var reasoningPrefilled = false
     fun interrupted() = shutdown || deadline.exceeded

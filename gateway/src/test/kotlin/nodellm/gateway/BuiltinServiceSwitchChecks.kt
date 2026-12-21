@@ -8,7 +8,7 @@ import nodellm.core.*
 private val user = Identity("user-1", "client-1", Role.USER, Scopes.user)
 
 private fun registry(directory: File?, services: FakeServices) =
-    McpServers(directory, McpMemoryVault(), { 0L }, services.tools { 0L }) { _, _ -> error("no external server in this check") }
+    McpServers(directory, McpMemoryVault(), { 0L }, services.tools { 0L }) { _, _, _ -> error("no external server in this check") }
 
 /** Host check: the owner's service switches: default OFF, ON only with the permission, refusal and revocation, persistence, and what the model sees. */
 fun main() {

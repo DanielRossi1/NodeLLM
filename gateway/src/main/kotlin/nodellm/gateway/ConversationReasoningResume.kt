@@ -10,7 +10,10 @@ internal object ConversationReasoningResume {
 
     fun applies(run: ConversationRun, reason: FinishReason, text: String): Boolean = reason == FinishReason.LENGTH && text.isBlank() &&
         run.progress.reasoningResumes < ATTEMPTS && run.steps + 1 < run.maximumSteps &&
-        run.remainingTokens() >= ConversationPresentation.MINIMUM_RETRY_TOKENS
+        run.remainingTokens() >= floor(run)
+
+    /** Output a resume needs: the chat run's own answer reserve, else room for one more complete call. */
+    private fun floor(run: ConversationRun): Int = run.answerReserve.takeIf { it > 0 } ?: ConversationPresentation.MINIMUM_RETRY_TOKENS
 
     fun resume(run: ConversationRun, reasoning: String) {
         run.progress.reasoningResumes++

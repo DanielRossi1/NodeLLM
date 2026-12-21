@@ -20,6 +20,20 @@ fun main() {
     val code = "print(\"a<b\")\nx = 'q' && y"
     val single = parse("Let me compute.\n" + call("python.execute", "{\"code\": ${quoted(code)}}")).calls.single()
     check(single.name == "python.execute" && single.arguments == mapOf("code" to code)) { single.toString() }
+    // Regression: a 2B model wrote mcp.call's fields beside the name; they are read as its arguments, only for mcp.call.
+    val flat = parse("<tool_call>\n{\"name\": \"mcp.call\", \"server\": \"builtin\", \"tool\": \"location_last_known\"}\n</tool_call>").calls.single()
+    check(flat.name == "mcp.call" && flat.arguments == mapOf("server" to "builtin", "tool" to "location_last_known")) { flat.toString() }
+    check(McpCallTool.completed(flat).arguments == flat.arguments + ("arguments" to "{}")) { "a call without arguments gets an empty object" }
+    check(McpCallTool.completed(ToolCall("1", "web.search", mapOf("query" to "a"))).arguments == mapOf("query" to "a")) { "other tools are untouched" }
+    check(refused("<tool_call>\n{\"name\": \"web.search\", \"server\": \"builtin\"}\n</tool_call>")) { "extra fields stay refused for other tools" }
+    // Regression: a repeated member name kept the last value silently, unlike the Qwen XML parser, which refuses a duplicate parameter.
+    check(refused("<tool_call>\n{\"name\": \"web.search\", \"arguments\": {\"query\": \"a\", \"query\": \"b\"}}\n</tool_call>")) { "duplicate argument names are refused" }
+    check(refused("<tool_call>\n{\"name\": \"web.search\", \"name\": \"python.execute\", \"arguments\": {\"query\": \"a\"}}\n</tool_call>")) { "a duplicate call name is refused" }
+    // Regression: {"name":"network_status","arguments":{}} (a tool without arguments called by its own name) reaches the unknown-tool correction.
+    val bare = parse(call("network_status", "{}")).calls.single()
+    check(bare.name == "network_status" && bare.arguments.isEmpty()) { bare.toString() }
+    check(ArgumentCorrection.unknown(bare, listOf("mcp.tools", "mcp.call")).contains("\"tool\":\"network_status\"")) { "the correction shows the mcp.call form" }
+    check(!ArgumentCorrection.unknown(bare, listOf("web.search")).contains("builtin")) { "no mcp.call hint without mcp.call" }
     // Several calls in one turn keep their order and are all parsed.
     val two = parse(call("web.search", "{\"query\": \"a\"}") + "\n" + call("web.fetch", "{\"url\": \"https://example.org\"}"))
     check(two.calls.map { it.name } == listOf("web.search", "web.fetch")) { two.calls.toString() }
@@ -45,7 +59,6 @@ fun main() {
         "null argument" to call("web.search", "{\"query\": null}"),
         "extra key" to "<tool_call>{\"name\": \"web.search\", \"arguments\": {\"query\": \"x\"}, \"id\": \"1\"}</tool_call>",
         "invalid name" to call("Web Search", "{\"query\": \"x\"}"),
-        "no arguments" to call("web.search", "{}"),
         "five arguments" to call("web.search", "{\"a\": \"1\", \"b\": \"2\", \"c\": \"3\", \"d\": \"4\", \"e\": \"5\"}"),
         "prose inside the tag" to "<tool_call>{\"name\": \"web.search\", \"arguments\": {\"query\": \"x\"}} done</tool_call>",
         "top-level scalar" to "<tool_call>\"web.search\"</tool_call>",

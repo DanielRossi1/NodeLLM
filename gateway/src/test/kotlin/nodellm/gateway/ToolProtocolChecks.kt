@@ -41,8 +41,8 @@ fun main() {
     val generic = ToolCallInstructions.apply(GenerationParameters(tools = tools, skillContext = "s".repeat(16_000)), ToolProtocols.GENERIC).skillContext
     check(generic.length <= 16_384 && "- web.search: Search the web." in generic && "offset (optional)" in generic && "<function=TOOL_NAME>" in generic) { "tool list kept whole" }
     check("<function name=" in ToolCallInstructions.apply(GenerationParameters(tools = tools)).skillContext)
-    val messages = ToolCallInstructions.genericMessages(listOf(ChatMessage("user", "Cerca"), ChatMessage("assistant", call),
-        ChatMessage("tool", "{\"output\":\"A\"}", "1", "web.search"), ChatMessage("tool", "{\"output\":\"B\"}", "2", "web.fetch"), ChatMessage("assistant", "Fatto")))
+    val messages = ToolCallInstructions.genericTurns(listOf(ChatMessage("user", "Cerca"), ChatMessage("assistant", call),
+        ChatMessage("tool", "{\"output\":\"A\"}", "1", "web.search"), ChatMessage("tool", "{\"output\":\"B\"}", "2", "web.fetch"), ChatMessage("assistant", "Fatto"))).map { it.message }
     check(messages.map { it.role } == listOf("user", "assistant", "user", "assistant") && "(web.search)" in messages[2].content && "(web.fetch)" in messages[2].content)
     println("Tool protocol checks passed: strict Qwen3.5 calls, generic protocol for unknown templates, none for fixed system prompts, results as messages")
 }

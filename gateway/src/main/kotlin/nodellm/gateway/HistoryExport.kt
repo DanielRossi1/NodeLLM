@@ -47,6 +47,6 @@ internal class HistoryExport(private val workspace: UserWorkspace,private val pr
             budget(portable);result.getAsJsonArray("projects").add(portable)
         }
         HistoryFormat.validate(result)
-        return result.toString().also { if(it.toByteArray().size>HistoryFormat.MAX_BYTES)throw HistoryLimit("Backup exceeds 16 MiB. Export a single conversation instead.") }
+        return result.toString().also { if(it.length>HistoryFormat.MAX_BYTES)throw HistoryLimit("Backup exceeds 16 MiB. Export a single conversation instead.") }
     }
 }

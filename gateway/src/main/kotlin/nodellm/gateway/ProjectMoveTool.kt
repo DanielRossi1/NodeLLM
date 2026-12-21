@@ -20,8 +20,9 @@ class ProjectMoveTool(private val workspace: UserWorkspace) : NodeTool {
 
     override fun validate(arguments: Map<String, String>) {
         val model = ProjectBase.modelArguments(arguments)
-        require(model.keys - "overwrite" == setOf("path", "to", "project") && model.getValue("path").length in 1..160 && model.getValue("to").length in 1..160) {
-            "$NAME needs path, to and project; overwrite is optional" }
+        ArgumentRules.keys(model, setOf("path", "to", "project"), setOf("overwrite"))
+        ArgumentRules.length("path", model.getValue("path"), 1..160, "Use the current path exactly as listed.")
+        ArgumentRules.length("to", model.getValue("to"), 1..160, "Use a relative destination path.")
         require(model["overwrite"] == null || model["overwrite"] == "true" || model["overwrite"] == "false") { "overwrite must be \"true\" or \"false\"" }
     }
 

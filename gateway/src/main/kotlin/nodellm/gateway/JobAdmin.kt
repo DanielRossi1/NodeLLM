@@ -39,8 +39,9 @@ fun JobEngine.adminJobs(actor: Identity, channel: Channel): List<Map<String, Any
     scheduler.adminList(actor, channel).map { job ->
         val data = work[job.id]
         mapOf("id" to job.id, "userId" to job.owner, "clientId" to job.client, "endpoint" to job.endpoint,
-            "state" to job.state, "elapsedMs" to (System.nanoTime() / 1_000_000 - job.submittedAt).coerceAtLeast(0),
-            "priority" to scheduler.priority(job), "master" to job.master, "maximumTokens" to data?.request?.parameters?.maximumTokens,
+            "state" to job.state, "elapsedMs" to scheduler.elapsedMillis(job),
+            "priority" to scheduler.priority(job), "priorityLevel" to PriorityLevel.combined(scheduler.priority(job)).name,
+            "agingBonus" to scheduler.agingBonus(job), "master" to job.master, "maximumTokens" to data?.request?.parameters?.maximumTokens,
             "temperature" to data?.request?.parameters?.temperature, "model" to data?.request?.model,
             "timeoutMillis" to data?.deadline?.timeoutMillis, "deadlineExceeded" to data?.deadline?.exceeded,
             "messageCount" to data?.request?.messages?.size, "promptTokens" to data?.outcome?.promptTokens,

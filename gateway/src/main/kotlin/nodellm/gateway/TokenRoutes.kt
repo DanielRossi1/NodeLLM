@@ -26,6 +26,8 @@ class TokenRoutes(private val engine: JobEngine, private val personalize: (Ident
             Reply.error(400, "INVALID_REQUEST", "Invalid token request: ${error.message ?: "check the fields"}")
         } catch (error: UnsupportedOperationException) {
             Reply.error(501, "TOKENIZER_UNAVAILABLE", error.message ?: "Tokenization is unavailable on this runtime.")
+        } catch (_: IdentityRevoked) {
+            identityRevoked()
         } catch (error: IllegalStateException) {
             Reply.error(503, "ENGINE_UNAVAILABLE", error.message ?: "Engine unavailable.")
         } catch (_: RuntimeException) {

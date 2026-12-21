@@ -40,5 +40,31 @@ fun main() {
     ToolCallDiagnostics.argumentsRejected("project.write_file", mapOf("content" to "token-xyz"), "arguments do not match the tool schema")
     ToolCallDiagnostics.argumentSink = {}
     check(seen == listOf("Tool arguments rejected: tool=project.write_file fields=[content] reason=arguments do not match the tool schema")) { seen.toString() }
-    println("Tool argument checks passed: zero-argument calls reach the name check, both-form refusal, ./ aliases, values never logged")
+
+    // Regression (21 December, phone): a 40 KB project.write_file ended as the generic "Invalid tool or arguments." Each refusal names the
+    // argument, the limit and the next step, for the model and for the /api/tools/runs caller.
+    fun refusal(block: () -> Unit) = runCatching(block).exceptionOrNull()?.message.orEmpty()
+    val big = refusal { ProjectWriteTool.validate(mapOf("project" to "p", "path" to "a.txt", "content" to "x".repeat(40_000))) }
+    check("content is 40000 bytes" in big && "32 KiB" in big && ProjectEditTool.NAME in big) { big }
+    check("path is 0 characters" in refusal { ProjectWriteTool.validate(mapOf("project" to "p", "path" to "", "content" to "x")) }) { "empty path" }
+    val extra = refusal { ProjectWriteTool.validate(mapOf("project" to "p", "path" to "a", "content" to "x", "mode" to "w")) }
+    check("Unknown argument mode" in extra && "content, path, project" in extra) { extra }
+    check("Missing argument content" in refusal { ProjectWriteTool.validate(mapOf("project" to "p", "path" to "a")) }) { "missing" }
+    check("query is 700 characters" in refusal { ToolArguments.validate("web.search", mapOf("query" to "q".repeat(700))) }) { "web.search" }
+    check("text is 20000 bytes" in refusal { CsvTool.validate(mapOf("text" to "a,b\n".repeat(5000), "delimiter" to ",")) }) { "csv" }
+    check("name is 60 characters" in refusal { BuiltinSkills.validate(mapOf("name" to "n".repeat(60))) }) { "skills.read" }
+    val bare = ToolBroker(ToolPolicy(mapOf(ProjectWriteTool.NAME to Decision.ALLOW)), RecordingExecutor(listOf(ProjectWriteTool.definition)), { true })
+    bare.use { broker ->
+        val routes = ToolRoutes(broker)
+        val user = Identity("arg-user", "arg-client", Role.USER, Scopes.user)
+        val reply = routes.handle(user, false, "POST", "/api/tools/runs", "application/json",
+            """{"tool":"project.write_file","arguments":{"project":"p","path":"a.txt","content":"${"x".repeat(40_000)}"}}""".toByteArray())!!
+        val text = reply.body
+        check(reply.status == 400 && "INVALID_TOOL_REQUEST" in text && "content is 40000 bytes" in text && "32 KiB" in text) { "$reply $text" }
+        val unknownTool = routes.handle(user, false, "POST", "/api/tools/runs", "application/json", """{"tool":"nope.x","arguments":{}}""".toByteArray())!!
+        check(unknownTool.status == 400 && "Unknown tool: nope.x" in unknownTool.body) { unknownTool.body }
+        val notStrings = routes.handle(user, false, "POST", "/api/tools/runs", "application/json", """{"tool":"project.write_file","arguments":{"path":7}}""".toByteArray())!!
+        check(notStrings.status == 400 && "Argument path must be a string" in notStrings.body) { notStrings.body }
+    }
+    println("Tool argument checks passed: zero-argument calls reach the name check, both-form refusal, ./ aliases, values never logged, specific argument refusals")
 }

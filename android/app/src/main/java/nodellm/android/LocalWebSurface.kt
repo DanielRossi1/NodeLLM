@@ -17,14 +17,14 @@ internal typealias FileChooser = (ValueCallback<Array<Uri>>, WebChromeClient.Fil
 
 /** Shared production WebView setup; callers own its lifecycle and attach the native channel on load. */
 object LocalWebSurface {
-    fun create(context: Context, chooser: FileChooser? = null, loaded: () -> Unit,
+    fun create(context: Context, chooser: FileChooser? = null, loaded: (WebView) -> Unit,
                rendererGone: (WebView, RenderProcessGoneDetail) -> Boolean = { _, _ -> false }): WebView {
         // Chrome DevTools can drive the master page; only debuggable builds may expose it. Release builds stay closed.
         WebView.setWebContentsDebuggingEnabled((context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0)
         return WebView(context).apply { configure(context, chooser, loaded, rendererGone) }
     }
 
-    private fun WebView.configure(context: Context, chooser: FileChooser?, loaded: () -> Unit, rendererGone: (WebView, RenderProcessGoneDetail) -> Boolean) {
+    private fun WebView.configure(context: Context, chooser: FileChooser?, loaded: (WebView) -> Unit, rendererGone: (WebView, RenderProcessGoneDetail) -> Boolean) {
         // Important while the app is shown; waived when hidden, so the renderer does not keep memory the node needs for inference.
         // A renderer that still dies is replaced by the owner.
         setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)

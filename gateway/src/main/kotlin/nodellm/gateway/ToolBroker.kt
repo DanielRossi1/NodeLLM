@@ -36,12 +36,17 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
                trusted: Set<String> = emptySet(), selectedSkills: Set<String>? = null): Map<String, Any?> = synchronized(lock) {
         check(!closed)
         if (!eligible(identity)) throw ToolDenied()
-        val definition = catalog().find { it.id == tool } ?: throw IllegalArgumentException("Unknown tool")
+        val definition = catalog().find { it.id == tool } ?: throw ToolArgumentError("Unknown tool: $tool.")
         if (!definition.ready) throw ToolUnavailable(definition.reason)
         val accepted = CodeRunSource.reconciled(tool, projects, identity, arguments)
         try { nodeTool(tool)?.validate(accepted) ?: ToolArguments.validate(tool, accepted) }
         catch (error: com.google.gson.JsonParseException) {
-            throw IllegalArgumentException("Tool arguments contain malformed JSON.", error)
+            throw ToolArgumentError("Tool arguments contain malformed JSON.")
+        } catch (error: ToolArgumentError) { throw error }
+        catch (error: IllegalArgumentException) {
+            // A validator that refused without its own text (a bare require) still tells the caller which tool and what to check.
+            val text = error.message?.takeIf { it.isNotBlank() && it != "Failed requirement." }
+            throw ToolArgumentError(text ?: "Invalid arguments for $tool. Check the argument names, values and limits in the tool description.")
         }
         sweep()
         // The phone master is outside the shared client cap but keeps its own per-identity cap.
@@ -54,7 +59,7 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
         }
         val inlined = CodeRunSource.inline(tool, projects, identity, accepted)
         val run = ToolRun(identity, tool, ProjectBase.bound(projects, identity, tool, accepted), clock(), mode, trusted, bound = bound(tool) + ProjectBase.boundNames(tool), selectedSkills = selectedSkills).also { it.readOnly = nodeTool(tool)?.readOnly == true; it.sourceDigest = CodeRunSource.digest(tool, accepted, inlined) }
-        ToolConsent.admit(run, policy, clock())
+        ToolConsent.admit(run, policy, clock(), ::autoApproved, ::sensitive)
         runs[run.id] = run
         if (run.state == "QUEUED") { if(tool==UserQuestion.NAME)run.state="WAITING_INPUT" else schedule(run) }
         run.view()
@@ -68,6 +73,10 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
     fun result(identity: Identity, id: String): Map<String, Any?>? = synchronized(lock) {
         sweep()
         runs[id]?.takeIf { eligible(identity) && it.identity.userId == identity.userId }?.view()
+    }
+    /** Drops the pictures of a finished run once the caller has stored them: the result stays listed, the pixels do not stay in memory. */
+    fun releaseImages(identity: Identity, id: String): Unit = synchronized(lock) {
+        runs[id]?.takeIf { eligible(identity) && it.identity.userId == identity.userId }?.let { run -> run.result = run.result?.copy(images = emptyList()) }
     }
     fun cancel(identity: Identity, id: String): Boolean = synchronized(lock) {
         val run = runs[id]?.takeIf { eligible(identity) && it.identity.userId == identity.userId } ?: return false
@@ -95,8 +104,12 @@ class ToolBroker(private val policy: ToolPolicy, private val executor: ToolExecu
     private fun sweep() = runs.values.filter { !it.terminal() }
         .filter { !authorized(it.identity) || ToolApprovalWindow.expired(it, clock(), window) }.forEach { ToolApprovalWindow.cancel(it, if (!authorized(it.identity)) ToolApprovalWindow.REVOKED else ToolApprovalWindow.EXPIRED, window) }
     private fun permitted(run: ToolRun): Boolean = synchronized(lock) {
-        !closed && !run.terminal() && authorized(run.identity) && !ToolApprovalWindow.expired(run, clock(), window) && ToolConsent.permits(run, policy, clock())
+        !closed && !run.terminal() && authorized(run.identity) && !ToolApprovalWindow.expired(run, clock(), window) && ToolConsent.permits(run, policy, clock(), ::autoApproved, ::sensitive)
     }
+    /** The master's run-without-asking marks for this call; a tool that offers no such mark is never covered. */
+    private fun autoApproved(run: ToolRun): Boolean = (nodeTool(run.tool) as? AutoApprovable)?.autoApproves(run.arguments) == true
+    /** A call to a sensitive built-in: nothing but the master's approval of that call lets it run (see [ToolConsent]). */
+    private fun sensitive(run: ToolRun): Boolean = (nodeTool(run.tool) as? AutoApprovable)?.isSensitive(run.arguments) == true
     /** One lane task per admitted run; local tools and network-bound tools never share a worker (see [ToolLane]). */
     private fun schedule(admitted: ToolRun) {
         admitted.scheduled = true

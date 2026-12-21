@@ -37,9 +37,18 @@ object ProjectWriteTool {
         return parameters.copy(skillContext = system, turnNotes = listOf(parameters.turnNotes, volatile).filter { it.isNotBlank() }.joinToString("\n\n"))
     }
 
-    fun validate(arguments: Map<String, String>) = ProjectBase.modelArguments(arguments).let { model -> require(model.keys == setOf("path", "content", "project") &&
-        model.getValue("path").length in 1..160 && model.getValue("content").toByteArray().size <= 32768) }
-    fun validateRead(arguments: Map<String, String>) = require(arguments.keys in setOf(setOf("path", "project"),setOf("path", "project","offset")) && arguments.getValue("path").length in 1..160).also { ToolText.offset(arguments) }
+    fun validate(arguments: Map<String, String>) {
+        val model = ProjectBase.modelArguments(arguments)
+        ArgumentRules.keys(model, setOf("path", "content", "project"))
+        ArgumentRules.length("path", model.getValue("path"), 1..160, "Use a relative file path such as src/main.py.")
+        ArgumentRules.bytes("content", model.getValue("content"), 32768,
+            "Split the file into smaller parts: write the first part with $NAME, then add the rest with ${ProjectEditTool.NAME}.")
+    }
+    fun validateRead(arguments: Map<String, String>) {
+        ArgumentRules.keys(arguments, setOf("path", "project"), setOf("offset"))
+        ArgumentRules.length("path", arguments.getValue("path"), 1..160, "Use a path exactly as listed in the project files.")
+        ToolText.offset(arguments)
+    }
 
     internal fun execute(workspace: UserWorkspace, identity: Identity, arguments: Map<String, String>): ToolExecution {
         validate(arguments)
@@ -49,6 +58,8 @@ object ProjectWriteTool {
                 arguments.getValue("content"), arguments[ProjectBase.BASE_SHA]) }
             ProjectOutput.saved("Saved $path (${saved.get("bytes").asLong} bytes, version ${saved.get("version").asLong}) in the project files.", saved)
         } catch (error: ProjectConflict) { ProjectOutput.conflict(error, path) }
+        // A refused path, NUL text or file/folder clash is a failed result the model can read and fix, not "Tool failed.".
+        catch (error: IllegalArgumentException) { ToolExecution(error.message ?: "The file was not saved.", failed = true) }
     }
     internal fun read(workspace: UserWorkspace, identity: Identity, arguments: Map<String, String>): ToolExecution {
         validateRead(arguments)

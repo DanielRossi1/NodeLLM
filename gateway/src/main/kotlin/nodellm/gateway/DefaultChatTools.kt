@@ -28,6 +28,13 @@ object DefaultChatTools {
     fun skillSaveEnabled(definitions: List<Map<String, Any>>): Boolean =
         definitions.any { it["id"] == ModelSkills.CREATE && it["policy"] == Decision.ALLOW.name }
 
+    /** Names of the guide readers: with no guide to read they only invite a made-up name (a 2B model asked for "writing/story" and wasted two turns). */
+    private val GUIDE_READERS = setOf(BuiltinSkills.NAME, BuiltinSkills.RUN)
+
+    /** [names] without the guide readers when [selected] (the turn's usable guides, see SkillRoutes.selection) is known to be empty; null means unrestricted. */
+    fun withoutEmptyGuideIndex(names: List<String>, selected: Set<String>?): List<String> =
+        if (selected != null && selected.isEmpty()) names.filterNot { it in GUIDE_READERS } else names
+
     /** The schemas of a default turn for this identity and model: none when the model cannot use tools. */
     fun offered(broker: ToolBroker, identity: Identity, model: ModelCapabilities?): List<ModelTool> {
         if (model?.tools != true) return emptyList()

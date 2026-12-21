@@ -12,7 +12,10 @@ private fun argumentsOf(vararg pairs: Pair<String, String>) = JsonObject().apply
 /** Host check: utc_time, word_count and device_status with injected clock and device source, plus the tool definitions. */
 fun main() {
     val tools = BuiltinTools.standard(clock = { 1_700_000_000_123L }, device = FixedDevice(DeviceStatus(83, true, 12_000_000_000L, 110_000_000_000L)))
-    check(tools.all().map { it.name } == listOf("calc", "utc_time", "word_count", "device_status", "calendar_events", "contacts_search", "location_last_known", "network_status")) { "the four base tools and four service bridges" }
+    check(tools.all().map { it.name } == listOf("calc", "utc_time", "word_count", "device_status", "calendar_events", "contacts_search", "location_last_known", "network_status",
+        "microphone_transcribe", "microphone_level", "sensors_read", "camera_capture", "calendar_add_event", "alarm_set", "timer_set", "alarm_dismiss", "sms_draft")) {
+        "the four base tools, eight read bridges, calendar writing and three alarm tools"
+    }
     for (tool in tools.all()) {
         check(tool.description.length <= 200 && tool.description.contains("Use ") && tool.description.contains("Not ")) { "${tool.name} says when to use it and when not" }
         check(tool.schema.get("type").asString == "object") { "${tool.name} has an object schema" }

@@ -40,6 +40,17 @@ object ReasoningText {
     }
 
     /**
+     * The reasoning written so far when the output stops inside its reasoning block: the block is open (explicit marker or template
+     * prefill) and its closing marker never came. Null when the output has a complete reasoning prefix or no reasoning block. Used
+     * only for a cut by the output limit: the same rule as the web client's `prefilled && stopped`, so a cut prefilled block is never an answer.
+     */
+    fun cutInside(raw: String, prefilled: Boolean = false): String? {
+        val text = raw.trim()
+        if (prefixEnd(text, prefilled) >= 0) return null
+        return when { text.startsWith(OPEN) -> text.removePrefix(OPEN).trim(); prefilled -> text; else -> null }
+    }
+
+    /**
      * A reply repeated verbatim across a stray closing marker (`X</think>X`, no opening marker) is one answer, not two.
      * Returns that single copy, or null when the output has no such repetition.
      */

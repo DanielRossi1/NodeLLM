@@ -30,6 +30,8 @@ internal class ConversationFixture(val decision: Decision = Decision.ALLOW, time
     val executions = AtomicInteger()
     val turns = CopyOnWriteArrayList<Pair<List<ChatMessage>, GenerationParameters>>()
     var finishReason = FinishReason.STOP
+    /** Completion tokens a generation reports as spent, capped by its limit; a test spends the whole limit to exhaust a budget. */
+    var spend: (GenerationParameters) -> Int = { 10 }
     var answer: (List<ChatMessage>, GenerationParameters) -> String = { messages, parameters ->
         if (parameters.tools.isEmpty() || messages.last().role == "tool") "42"
         else "<function name=\"code.run\"><param name=\"language\">javascript</param><param name=\"code\">print(6 * 7)</param></function>"
@@ -47,7 +49,7 @@ internal class ConversationFixture(val decision: Decision = Decision.ALLOW, time
         override fun generate(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
                               cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome {
             check(!cancelled()); turns += messages.toList() to parameters
-            onText(answer(messages, parameters)); return GenerationOutcome(finishReason, 20, minOf(10, parameters.maximumTokens))
+            onText(answer(messages, parameters)); return GenerationOutcome(finishReason, 20, minOf(spend(parameters), parameters.maximumTokens))
         }
         override fun close() = Unit
     }, { it == master || keys.active(it) }, admission = { identity, request ->
@@ -64,6 +66,9 @@ internal class ConversationFixture(val decision: Decision = Decision.ALLOW, time
     }
     override fun close() { conversations.close(); broker.close(); jobs.close() }
 }
+
+/** Upper bound for a fixture generation to wait on its test's gate; every test counts its gate down in finally, so this never decides a pass or a fail. */
+internal const val GATE_SECONDS = 30L
 
 internal fun awaitConversationCheck(condition: () -> Boolean) {
     val deadline = System.nanoTime() + 10_000_000_000L

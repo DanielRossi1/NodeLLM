@@ -22,6 +22,17 @@ object UserQuestion {
         val values=choices.asJsonArray.map { require(it.isJsonPrimitive && it.asJsonPrimitive.isString);it.asString }
         require(values.distinct().size==3 && values.all { it.isNotBlank() && it.length<=160 && '\u0000' !in it }) { "the 3 choices must be different and 1–160 characters each" }
     }
+    /** Suggestions added when the model gave fewer than three, so the card always offers three next to the free-text field. */
+    val FILLERS = listOf("Use a sensible default", "Skip this detail", "I will explain in my own words")
+    /** The call's suggestions as exactly three: trimmed, distinct, the first three kept, fewer topped up from [FILLERS]. Free text is always offered by the card.
+     *  Choices that are not a JSON array of strings stay as written, so [validate] refuses them with the normal correction. */
+    fun withThreeChoices(arguments: Map<String,String>): Map<String,String> {
+        val raw=arguments["choices"] ?: return arguments
+        val list=runCatching { ModelJson.parse(raw) }.getOrNull()?.takeIf { it.isJsonArray }?.asJsonArray ?: return arguments
+        if(!list.all { it.isJsonPrimitive && it.asJsonPrimitive.isString }) return arguments
+        val given=list.map { it.asString.trim().take(160) }.filter { it.isNotEmpty() && '\u0000' !in it }.distinct()
+        return arguments+("choices" to ModelJson.write((given.take(3)+FILLERS.filter { it !in given }).take(3)))
+    }
     fun choices(arguments: Map<String,String>): List<String> {
         validate(arguments);return ModelJson.parse(arguments.getValue("choices")).asJsonArray.map { it.asString }
     }

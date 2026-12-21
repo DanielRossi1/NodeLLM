@@ -12,8 +12,11 @@ class KnowledgeSearchTool(private val library: KnowledgeBase) : NodeTool {
         "Key words to look for, in the documents' language.")
     override val readOnly = true
 
-    override fun validate(arguments: Map<String, String>) =
-        require(arguments.keys == setOf("query") && arguments.getValue("query").isNotBlank() && arguments.getValue("query").length <= 300)
+    override fun validate(arguments: Map<String, String>) {
+        ArgumentRules.keys(arguments, setOf("query"))
+        ArgumentRules.length("query", arguments.getValue("query"), 1..300, "Search for a few key words.")
+        ArgumentRules.require(arguments.getValue("query").isNotBlank()) { "query is blank. Give the words to search for." }
+    }
 
     override fun execute(identity: Identity, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution {
         validate(arguments)
@@ -41,13 +44,18 @@ class KnowledgeSearchTool(private val library: KnowledgeBase) : NodeTool {
 
 /** Owner-scoped library routes: list, add a prepared document attachment, remove. */
 internal class KnowledgeRoutes(private val library: KnowledgeBase?) {
+    /** Each document with a [damaged] flag: true when its text copy is gone, so it can be removed and added again. */
+    private fun listing(store: KnowledgeBase, user: String): List<Map<String, Any>> {
+        val damaged = store.damaged(user)
+        return store.list(user).map { mapOf("id" to it.id, "name" to it.name, "characters" to it.characters, "addedAt" to it.addedAt, "damaged" to (it.id in damaged)) }
+    }
     fun handle(identity: Identity, method: String, path: String, body: ByteArray): Reply? {
         if (path != "/api/knowledge" && !path.startsWith("/api/knowledge/")) return null
         if (identity.role == Role.USER && "inference:submit" !in identity.scopes) return Reply.error(403, "SCOPE_REQUIRED", "The key cannot use the document library.")
         val store = library ?: return Reply.error(503, "KNOWLEDGE_UNAVAILABLE", "The document library is unavailable on this node.")
         return try {
             when {
-                path == "/api/knowledge" && method == "GET" -> Reply.json(200, mapOf("documents" to store.list(identity.userId),
+                path == "/api/knowledge" && method == "GET" -> Reply.json(200, mapOf("documents" to listing(store, identity.userId),
                     "limits" to mapOf("documents" to KnowledgeBase.MAX_DOCUMENTS, "characters" to KnowledgeBase.MAX_CHARACTERS)))
                 path == "/api/knowledge" && method == "POST" -> Reply.json(201, store.add(identity.userId, JsonFields(body, setOf("attachment")).string("attachment", 36)))
                 method == "DELETE" -> if (store.remove(identity.userId, path.removePrefix("/api/knowledge/"))) Reply.json(200, mapOf("deleted" to true))

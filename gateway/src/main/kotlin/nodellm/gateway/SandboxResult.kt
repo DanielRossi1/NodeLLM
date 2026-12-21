@@ -7,6 +7,8 @@ package nodellm.gateway
 data class SandboxResult(val stdout: String, val stderr: String, val exitStatus: Int, val timedOut: Boolean, val truncated: Boolean) {
     companion object {
         const val SEPARATOR = '\u001E'
+        /** Python, Lua and JavaScript: "<Language> time limit exceeded"; SQLite: "Error at line N: execution time limit exceeded (T ms)". */
+        private val TIME_LIMIT_LINE = Regex("""(?m)^(?:Error at line \d+: )?(?:Python |Lua |JavaScript |execution )time limit exceeded""")
         fun parse(raw: String, limits: SandboxLimits): SandboxResult {
             val status = raw.substringBefore('\n')
             if (status != "OK" && status != "ERROR") return failure("Sandbox returned an invalid result.")
@@ -18,7 +20,9 @@ data class SandboxResult(val stdout: String, val stderr: String, val exitStatus:
             }
             val outStdout = bounded(stdout, limits.outputBytes)
             val outStderr = bounded(stderr, limits.outputBytes)
-            return SandboxResult(outStdout.first, outStderr.first, if (status == "OK") 0 else 1, false, outStdout.second || outStderr.second)
+            // The native protocol has no timeout flag; every runtime writes the same "time limit exceeded" line when its own deadline stops a run.
+            val timedOut = status == "ERROR" && TIME_LIMIT_LINE.containsMatchIn(stderr)
+            return SandboxResult(outStdout.first, outStderr.first, if (status == "OK") 0 else 1, timedOut, outStdout.second || outStderr.second)
         }
         /** The phone stopped the run at its external limit; the partial output is not available. */
         fun timeout(): SandboxResult = SandboxResult("", "", 1, true, false)

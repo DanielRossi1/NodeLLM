@@ -2,12 +2,13 @@ package nodellm.gateway
 
 /**
  * Where the JSON object or array that starts at [from] ends. [end] is the exclusive end index, or -1 when the text stops first;
- * [inString] tells whether it stopped inside a string. Only brackets outside strings count; strict parsing judges the rest.
+ * [inString] tells whether it stopped inside a string; [closers] are the brackets still open at that point, in the order that closes them.
+ * Only brackets outside strings count; strict parsing judges the rest.
  */
-internal class JsonExtent private constructor(val end: Int, val inString: Boolean) {
+internal class JsonExtent private constructor(val end: Int, val inString: Boolean, val closers: String = "") {
     companion object {
         fun of(text: String, from: Int): JsonExtent {
-            var depth = 0; var inString = false; var escaped = false
+            val open = StringBuilder(); var inString = false; var escaped = false
             for (index in from until text.length) {
                 val char = text[index]
                 when {
@@ -17,11 +18,11 @@ internal class JsonExtent private constructor(val end: Int, val inString: Boolea
                         char == '"' -> inString = false
                     }
                     char == '"' -> inString = true
-                    char == '{' || char == '[' -> depth++
-                    char == '}' || char == ']' -> if (--depth == 0) return JsonExtent(index + 1, false)
+                    char == '{' || char == '[' -> open.append(if (char == '{') '}' else ']')
+                    char == '}' || char == ']' -> { open.setLength(maxOf(open.length - 1, 0)); if (open.isEmpty()) return JsonExtent(index + 1, false) }
                 }
             }
-            return JsonExtent(-1, inString)
+            return JsonExtent(-1, inString, open.reversed().toString())
         }
     }
 }

@@ -18,10 +18,13 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
 import nodellm.core.KeepAwakeGrace
+import nodellm.core.VisibleInstances
 import nodellm.gateway.BuiltinService
 
 class MainActivity : Activity() {
-    private companion object { const val HOME = "https://nodellm.local/"; const val BACK_ANSWER_MS = 400L; const val SCREEN_POLL_MS = 1000L; const val SERVICE_REQUEST_BASE = 40 }
+    private companion object { const val HOME = "https://nodellm.local/"; const val BACK_ANSWER_MS = 400L; const val SCREEN_POLL_MS = 1000L; const val SERVICE_REQUEST_BASE = 40
+        /** Started instances of this activity in the process: overlapping instances must not clear the visible flag of the one in front. */
+        val instances = VisibleInstances() }
     private val ui = Handler(Looper.getMainLooper())
     private val node get() = (application as NodeApplication).node
     private lateinit var web: WebView
@@ -29,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var historySaver: HistoryDocumentSaver
     private lateinit var exporter: FileExporter
     private lateinit var camera: CameraCapture
+    private lateinit var speech: SpeechPort
+    private lateinit var voice: VoicePort
     private val modelRequest = 11
     private val fileRequest = 13
     private var pendingFiles: ValueCallback<Array<Uri>>? = null
@@ -38,6 +43,8 @@ class MainActivity : Activity() {
         super.onCreate(state)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 12)
         startForegroundService(Intent(this, NodeService::class.java))
+        speech = SpeechPort(this, node)
+        voice = VoicePort(this, node) { code -> requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), code) }
         web = newWebView()
         historySaver = HistoryDocumentSaver(this,node); exporter = FileExporter(this); camera = CameraCapture.of(this).also { it.restore(state) }
         channel = NativeChannel(node, web, backup = historySaver::save, appearance = { color -> PhoneAppearance.apply(window, web, color) }, exporter = exporter::export, cameraAvailable = camera::available)
@@ -48,7 +55,7 @@ class MainActivity : Activity() {
         web.loadUrl(if (crashTest) "chrome://crash" else HOME)
     }
 
-    private fun newWebView(): WebView = LocalWebSurface.create(this, ::chooseFiles, { channel.attach() }, ::rendererGone)
+    private fun newWebView(): WebView = LocalWebSurface.create(this, ::chooseFiles, { view -> channel.attach(); speech.attach(view); voice.attach(view) }, ::rendererGone)
 
     /** A renderer that died leaves its WebView dead: a fresh WebView replaces it and reloads the page; after a crash loop the error screen is shown. */
     private fun rendererGone(dead: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -74,6 +81,8 @@ class MainActivity : Activity() {
     private val exit: () -> Unit = { runOnUiThread { finishAndRemoveTask() } }
 
     override fun onResume() { super.onResume(); node.foreground = true; EventNotifier.clear(this); screenTick.run() } // the chat now shows them
+    override fun onStart() { super.onStart(); node.visible = instances.started() }
+    override fun onStop() { node.visible = instances.stopped(); super.onStop() }
     override fun onPause() { node.foreground = false; ui.removeCallbacks(screenTick); window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); screenOn = false; super.onPause() }
 
     /** The screen stays on only while a reply streams and for [KeepAwakeGrace.GRACE_MILLIS] after it; the flag is changed only when the decision changes. */
@@ -141,6 +150,8 @@ class MainActivity : Activity() {
     /** The answer to a service prompt: the switch is ON only if Android granted the permission. Other requests are not ours. */
     override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(request, permissions, results)
+        if (request == camera.permissionRequestCode) camera.permissionResult(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        if (request == VoicePort.PERMISSION_REQUEST) voice.permissionResult(results.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED)
         if (request < SERVICE_REQUEST_BASE) return
         val service = BuiltinService.entries.getOrNull(request - SERVICE_REQUEST_BASE) ?: return
         node.mcp.completeBuiltinServiceRequest(service)
@@ -148,6 +159,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (::speech.isInitialized) speech.release()
+        if (::voice.isInitialized) voice.release()
         // Clear only what THIS instance registered: another MainActivity may be the one on screen now.
         if (node.modelPicker === picker) node.modelPicker = null
         if (node.servicePermissionPrompt === servicePrompt) node.servicePermissionPrompt = null

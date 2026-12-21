@@ -4,7 +4,10 @@ import nodellm.core.*
 
 /** Runs the calls of one model turn: admission, the arguments the server binds, the execution and the result the model reads. */
 internal class ConversationToolStep(private val tools: ToolBroker, private val update: (ConversationRun.() -> Unit) -> Unit,
-                                    private val active: () -> Boolean) {
+                                    private val active: () -> Boolean, attachments: Attachments? = null) {
+    private val pictures = ToolImageStep(attachments)
+    /** Adds the pictures the turn's tools produced, as untrusted user-role messages after all its tool results. */
+    fun endBatch() { val messages = pictures.take(); if (messages.isNotEmpty()) update { transcript += messages } }
     /** Tool id of the call in progress; the driver cancels it when the run stops. */
     var currentTool: String? = null
     private val batch = ConversationBatch()
@@ -28,8 +31,9 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
             event("tool_rejected", mapOf("callId" to call.id, "tool" to call.name, "reason" to "Skipped: path already changed in this step")) }
     }
 
-    fun execute(run: ConversationRun, call: ToolCall, notes: List<String> = emptyList()) {
+    fun execute(run: ConversationRun, requested: ToolCall, notes: List<String> = emptyList()) {
         checkActive()
+        val call = McpCallTool.completed(requested)
         if (call.name == UserQuestion.NAME && run.questionsAsked > 0) {
             update { ConversationNoProgress.idle(this); transcript += ChatMessage("tool", ArgumentCorrection.invalid(call, "One clarification was already requested. " + UserQuestion.followUp(run.questionReply)), call.id, call.name)
                 event("tool_rejected", mapOf("tool" to call.name, "reason" to "Clarification limit; no second question")) }
@@ -68,6 +72,7 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
             ToolCallDiagnostics.argumentsRejected(call.name, call.arguments, "arguments do not match the tool schema")
             val message = ArgumentCorrection.message(schema, call, ToolCallInstructions.correctionExample(run.protocol, call.name, run.schemas))
             // Missing fields get one correction; a value of the wrong type gets the same budget as any refused argument.
+            ConversationGuards.release(run, key)
             val mistyped = ArgumentCorrection.missing(schema, call).isEmpty()
             requireRun(run.argumentCorrections < if (mistyped) ConversationRun.MAX_ARGUMENT_CORRECTIONS else 1) {
                 if (mistyped) "The model kept sending invalid tool arguments; no tool was executed." else "Required tool arguments are still missing; no tool was executed." }
@@ -80,17 +85,19 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
         }
         // Work only: an identical code run with no file change since its last success is answered, not run again.
         ConversationNoProgress.repeatedRun(run, key)?.let { previous ->
+            ConversationGuards.release(run, key)
             update { ConversationNoProgress.idle(this); transcript += ChatMessage("tool", previous, call.id, call.name)
                 event("tool_rejected", mapOf("callId" to call.id, "tool" to call.name, "reason" to "Identical run without file changes; no execution")) }
             return
         }
         // Progress: a write of the content the file already has is answered without running, and it is not progress.
         if (ConversationProgress.unchangedWrite(run, call)) {
+            ConversationGuards.release(run, key)
             update { ConversationNoProgress.idle(this); transcript += ChatMessage("tool", ConversationProgress.unchangedResult(call), call.id, call.name)
                 event("tool_rejected", mapOf("callId" to call.id, "tool" to call.name, "reason" to "File unchanged; no execution")) }
             return
         }
-        batch.blockedBy(call)?.let { path -> skipChanged(call, path); return }
+        batch.blockedBy(call)?.let { path -> ConversationGuards.release(run, key); skipChanged(call, path); return }
         // Server-bound arguments (project, chat) come from the verified request, never from the model's call.
         // A code run names a project file only in a project conversation: the project is bound here, and a model-given project is dropped.
         val codeRun = CodeRunTool.isCodeTool(call.name)
@@ -100,9 +107,11 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
         val mode = DestructiveCalls.approvalMode(call, run.progress.createdInRun, run.request.parameters.approvalMode)
         val admitted = try { tools.submit(run.identity, call.name, arguments, mode, FetchProvenance.trusted(run.typedUrls, run.transcript), run.selectedSkills) } catch (_: QueueFull) {
             // A full tool lane is a refusal the model can read, not a failed run: the call is skipped with its reason.
+            ConversationGuards.release(run, key)
             skip(call, "the tool queue is full right now"); return
         } catch (error: IllegalArgumentException) {
             if (error is UsageLimit || error is ContextBudgetExceeded) throw error
+            ConversationGuards.release(run, key)
             // Regression: documents.read with id "1" ended the whole run with "Invalid UUID string: 1".
             requireRun(run.argumentCorrections < ConversationRun.MAX_ARGUMENT_CORRECTIONS) { "The model kept sending invalid tool arguments; no tool was executed." }
             ToolCallDiagnostics.argumentsRejected(call.name, call.arguments, error.message ?: "invalid arguments")
@@ -119,18 +128,21 @@ internal class ConversationToolStep(private val tools: ToolBroker, private val u
         val execution = awaitToolExecution(tools, run, id, update, ::checkActive)
         val digest = java.security.MessageDigest.getInstance("SHA-256").digest(execution.output.toByteArray()).contentToString()
         val repeats = (run.results[digest] ?: 0) + 1; run.results[digest] = repeats
+        val kept = pictures.keep(run.identity.userId, call.name, execution)
+        if (execution.images.isNotEmpty()) tools.releaseImages(run.identity, id)
         val limit = ToolTruncation.budget(run.contextWindow)
         val modelResult = ModelJson.write(mapOf("tool" to call.name, "callId" to call.id,
             "failed" to execution.failed, "output" to RepeatedResults.annotate(call.name, execution.forModel(call.name, limit), repeats), "sources" to execution.sources,
             "truncated" to ((execution.modelOutput ?: execution.output).length > limit), "contentTrusted" to false) +
             (if (call.name == UserQuestion.NAME && !execution.failed) mapOf("context" to UserQuestion.INPUT_CONTEXT) else emptyMap()) +
-            (if (notes.isEmpty()) emptyMap() else mapOf("notes" to notes)))
+            ((notes + listOfNotNull(kept.note)).let { all -> if (all.isEmpty()) emptyMap() else mapOf("notes" to all) }))
         currentTool = null
         if (!execution.failed) batch.settled(call, execution.metadata)
         var streak = 0
         update {
             if (call.name == UserQuestion.NAME && !execution.failed) questionReply = execution.output
-            activeTool = null; event("tool_end", mapOf("callId" to call.id, "runId" to id, "tool" to call.name, "result" to execution))
+            activeTool = null; event("tool_end", mapOf("callId" to call.id, "runId" to id, "tool" to call.name, "result" to
+                if (kept.ids.isEmpty()) execution else execution.copy(images = emptyList(), metadata = execution.metadata + ("imageIds" to kept.ids))))
             transcript += ChatMessage("tool", modelResult, call.id, call.name)
             streak = ConversationGuards.failureStreak(this, key, execution.failed)
             if (!execution.failed) argumentCorrections = 0

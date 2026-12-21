@@ -1,12 +1,12 @@
 package nodellm.gateway
 
 import nodellm.core.*
-import java.util.concurrent.Semaphore
 
 class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: Long = 120_000,
                       maximumConnections: Int = 2, private val streamIdleMillis: Long = CompletionStream.DEFAULT_IDLE_MILLIS,
                       private val personalize: (Identity, GenerationRequest) -> GenerationRequest = { _, request -> request }) {
-    private val connections = Semaphore(maximumConnections)
+    /** [maximumConnections] is the limit of one key; all keys together may hold what the queue can: its slots plus its waiting room. */
+    private val connections = ConcurrencyGate(maximumConnections) { engine.scheduler.clientSlots + engine.scheduler.clientQueueCapacity }
     init { require(timeoutMillis in 1..600_000 && maximumConnections in 1..4 && streamIdleMillis in 1..600_000) }
     /** Request parsing and response shapes of one compatible API; admission and limits are shared. */
     interface Api {
@@ -49,7 +49,8 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
             return Reply.error(400, "STREAM_REQUIRES_HTTP", "Use HTTPS for streaming; the local bridge uses jobs.")
         if (engine.models.isEmpty() && !engine.queuesWithoutModel) return Reply.error(503, "MODEL_NOT_LOADED", "No model loaded.")
         val master = identity.role == Role.MASTER
-        if (!master && !connections.tryAcquire()) return Reply.error(429, "COMPLETION_CONNECTION_LIMIT", "Too many simultaneous responses. Try again later.")
+        if (!master && !connections.tryAcquire(identity.clientId)) return ConcurrencyGate.refusal("COMPLETION_CONNECTION_LIMIT", "Too many simultaneous responses for this key. Try again later.")
+        val releaseConnection = { if (!master) connections.release(identity.clientId) }
         var ownedJob: Job? = null
         var session: CompletionSession? = null
         var handedOff = false
@@ -60,9 +61,10 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
                 catch (error: UsageLimit) { return Reply.error(429, "TOKEN_BUDGET_EXCEEDED", error.message ?: "Token budget exhausted.") }
                 catch (error: ContextBudgetExceeded) { return Reply.error(400, "CONTEXT_LIMIT", error.message ?: "The request exceeds the context limit.") }
                 catch (_: IllegalArgumentException) { return Reply.error(400, "MODEL_UNAVAILABLE", MODEL_UNAVAILABLE) }
+                catch (_: IdentityRevoked) { return identityRevoked() }
                 catch (_: IllegalStateException) { return Reply.error(503, "ENGINE_UNAVAILABLE", "Engine unavailable.") }
             ownedJob = job
-            val current = CompletionSession(engine, identity, job.id, request.generation.model!!, timeoutMillis, if (master) ({}) else connections::release, request.stops,
+            val current = CompletionSession(engine, identity, job.id, request.generation.model!!, timeoutMillis, releaseConnection, request.stops,
                 reasoningPrefix(personalized))
             session = current
             if (request.stream) {
@@ -73,11 +75,13 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
             current.use {
                 val text = StringBuilder()
                 while (true) {
+                    if (!ClientPresence.connected()) return clientGone()
                     val update = current.next() ?: return Reply.error(403, "IDENTITY_REVOKED", "Credential revoked.")
                     text.append(update.text)
                     if (update.terminal) return if (update.state == JobState.COMPLETED)
                         Reply.json(200, api.result(current, text.toString(), update.outcome))
                     else if (engine.neverStarted(identity, job.id)) modelNotLoadedReply()
+                    else if (update.error == PREEMPTED_MESSAGE) Reply.error(503, "PREEMPTED", PREEMPTED_MESSAGE).copy(headers = mapOf("Retry-After" to "5"))
                     else Reply.error(502, "GENERATION_FAILED", update.error ?: "Generation cancelled or interrupted.")
                 }
             }
@@ -88,7 +92,7 @@ class ChatCompletions(private val engine: JobEngine, private val timeoutMillis: 
             if (!handedOff) {
                 val current = session
                 if (current != null) current.close()
-                else try { ownedJob?.let { engine.cancel(identity, it.id) } } finally { if (!master) connections.release() }
+                else try { ownedJob?.let { engine.cancelOwn(identity, it.id) } } finally { releaseConnection() }
             }
         }
     }

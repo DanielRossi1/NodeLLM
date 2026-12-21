@@ -9,7 +9,7 @@ private val calcArguments = mapOf("server" to "Built-in tools", "tool" to "calc"
 private fun pageText(output: String): Pair<String, Boolean> = ModelJson.parse(output).asJsonObject.let { it.get("text").asString to (it.get("contentTrusted").asBoolean == false) }
 
 private fun builtinServers(directory: java.io.File? = java.nio.file.Files.createTempDirectory("mcp-builtin").toFile()): McpServers =
-    McpServers(directory, McpMemoryVault(), { 0L }, BuiltinTools.standard({ 0L }, DeviceStatusSource.NONE)) { _, _ -> error("no external server in this check") }
+    McpServers(directory, McpMemoryVault(), { 0L }, BuiltinTools.standard({ 0L }, DeviceStatusSource.NONE)) { _, _, _ -> error("no external server in this check") }
 
 /** Host check: the built-in server through the MCP registry: discovery, mcp.tools, mcp.call, ASK approval, disabled state and persistence. */
 fun main() {

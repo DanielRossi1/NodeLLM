@@ -22,4 +22,7 @@ object SnapshotFields {
         is List<*> -> value.map { finite(it) }
         else -> value
     }
+
+    /** Battery temperature in Celsius from the platform's tenths of a degree; null when the reading is absent, never a fake value. */
+    fun celsiusFromTenths(tenths: Int?): Double? = tenths?.let { it / 10.0 }
 }

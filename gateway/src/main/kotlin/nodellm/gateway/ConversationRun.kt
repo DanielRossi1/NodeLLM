@@ -43,6 +43,8 @@ internal class ConversationRun(val identity: Identity, val request: GenerationRe
     /** Progress counters of this run: successful tools, file changes and code runs in order, and the final-step rules. */
     val progress = RunProgress().also { it.inherit(inherited) }
     var state = "QUEUED"
+    /** Set when a stop kept the text of the turn in progress as this run's answer (see [InterruptedTurn]). */
+    var interrupted = false
     var output = ""
     /** Reasoning of each model turn, in order; for display only. */
     val reasoning = mutableListOf<String>()
@@ -61,7 +63,13 @@ internal class ConversationRun(val identity: Identity, val request: GenerationRe
     fun remainingTokens(): Int = runTokens - completionTokens
     /** Output tokens of the next model turn: one reply (a Work step is capped by [ConversationBudget.stepReply]), or less when the run has less left. */
     fun stepTokens(contextSize: Int?): Int =
-        minOf(if (outputBudget == null) request.parameters.maximumTokens else ConversationBudget.stepReply(request.parameters.maximumTokens, contextSize), remainingTokens())
+        minOf(if (outputBudget == null) request.parameters.maximumTokens else ConversationBudget.stepReply(request.parameters.maximumTokens, contextSize),
+            remainingTokens().let { left -> heldBack().let { if (left > it) left - it else left } })
+    /** Output a chat run keeps for a reasoning resume (see [ConversationBudget.answerReserve]); a Work run budgets per step and keeps none. */
+    val answerReserve: Int = if (outputBudget == null) ConversationBudget.answerReserve(runTokens) else 0
+    /** The reserve still held back from the next step: until a resume has switched thinking off, while one more step may still run after it. */
+    private fun heldBack(): Int =
+        if (progress.reasoningOff || progress.reasoningResumes >= ConversationReasoningResume.ATTEMPTS || steps + 2 >= maximumSteps) 0 else answerReserve
     /** A run with more than one reply of output reserves room for a complete tool call in every tool-enabled step. */
     fun reservesToolCall(): Boolean = outputBudget != null
     var promptTokens = 0
@@ -97,6 +105,11 @@ internal class ConversationRun(val identity: Identity, val request: GenerationRe
     /** Guide reads admitted in this run; capped by [SkillReadBudget]. */
     var skillReads = 0
     var responseCorrections = 0
+    /**
+     * True once the run re-prompts the model (a format or final-answer correction, a plan re-prompt, a reasoning resume): from then on the text a turn writes is a draft that
+     * may be replaced, so it is not spoken while it is written (see [ConversationEngine.visibleSoFar]).
+     */
+    fun correcting(): Boolean = responseCorrections > 0 || progress.finalCorrections > 0 || progress.planReprompts > 0 || progress.reasoningResumes > 0
     /** No further tool calls in this run (repeated results); the next step must answer with what was found. */
     var toolsClosed = false
     /** The master's run is queued until a model that matches it is loaded (same notice as /api/jobs). */
@@ -139,7 +152,7 @@ internal class ConversationRun(val identity: Identity, val request: GenerationRe
         "activeJob" to activeJob, "activeTool" to activeTool, "events" to events.toList(),
         "completionTokens" to completionTokens, "promptTokens" to promptTokens, "promptFallbacks" to promptFallbacks, "steps" to steps, "calls" to calls,
         "turnTimings" to turnTimings.toList(), "timings" to timingTotals(), "contextWindow" to contextWindow,"finishReason" to finishReason,"maximumTokens" to request.parameters.maximumTokens, "maximumSteps" to maximumSteps, "timeoutMillis" to timeoutMillis,
-        "typedUrls" to typedUrls.sorted(), "reasoningPrefilled" to reasoningPrefilled, "facts" to RunFacts.of(progress).toJson()) + (chat?.let { mapOf("chat" to it) } ?: emptyMap()) + (project?.let { mapOf("project" to it) } ?: emptyMap()) + (persistenceError?.let { mapOf("persistenceError" to it) } ?: emptyMap()) + (progress.kvNote?.let { mapOf("kvNote" to it) } ?: emptyMap()) +
+        "typedUrls" to typedUrls.sorted(), "reasoningPrefilled" to reasoningPrefilled, "facts" to RunFacts.of(progress).toJson()) + (chat?.let { mapOf("chat" to it) } ?: emptyMap()) + (project?.let { mapOf("project" to it) } ?: emptyMap()) + (persistenceError?.let { mapOf("persistenceError" to it) } ?: emptyMap()) + (progress.kvNote?.let { mapOf("kvNote" to it) } ?: emptyMap()) + (if (interrupted) mapOf("interrupted" to true) else emptyMap()) +
         (if (identity.role == Role.MASTER && parseFailures.isNotEmpty()) mapOf("toolDiagnostics" to parseFailures.map { it.view() }) else emptyMap())
     companion object {
         val terminalStates = setOf("COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED")

@@ -18,7 +18,7 @@ object RollingContext {
     fun fit(messages: List<ChatMessage>, context: Int, maximumTokens: Int,
             cancelled: () -> Boolean = { false }, count: (List<ChatMessage>) -> Int): ContextSelection {
         require(messages.isNotEmpty() && context > 1 && maximumTokens in 1 until context)
-        val lastUser = messages.indexOfLast { it.role == "user" }
+        val lastUser = ToolImageCarrier.latestRequestIndex(messages)
         require(lastUser >= 0) { "At least one user turn is required" }
         val original = messages.toList()
         fun measure(input: List<ChatMessage>): Int {
@@ -31,7 +31,7 @@ object RollingContext {
             catch (overflow: ContextWindowOverflow) { throw explained(original, lastUser, context, maximumTokens, ::measure) }
         val kept = fitted.count { message -> original.any { it === message } }
         return ContextSelection(fitted, ContextWindow(context, before, after, maximumTokens, original.size - fitted.size,
-            original.count { it.role == "user" } - fitted.count { it.role == "user" }, shortenedMessages = fitted.size - kept))
+            original.count(ToolImageCarrier::isRequest) - fitted.count(ToolImageCarrier::isRequest), shortenedMessages = fitted.size - kept))
     }
 
     /** Messages of [original] not kept (by identity) in [kept]: the input of optional summary compaction. */

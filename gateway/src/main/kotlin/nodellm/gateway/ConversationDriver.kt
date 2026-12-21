@@ -4,10 +4,12 @@ import nodellm.core.*
 internal class ConversationDriver(private val jobs: JobEngine, private val tools: ToolBroker,
                                   private val update: (ConversationRun.() -> Unit) -> Unit,
                                   private val active: () -> Boolean,
+                                  /** Where the pictures a tool produces are kept for their owner; null keeps none. */
+                                  attachments: Attachments? = null,
                                   /** Project paths at the end of the run, for the final claim check; null when the run has no project. */
                                   private val projectFiles: () -> Set<String>? = { null }) {
     private var currentJob: String? = null
-    private val step = ConversationToolStep(tools, update, active)
+    private val step = ConversationToolStep(tools, update, active, attachments)
     fun run(run: ConversationRun) {
         try { if (!ConversationModelWait(jobs, update, active).ready(run)) return
             while (true) {
@@ -46,7 +48,10 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
                 update { activeJob = null; completionTokens += spent; promptTokens += outcome.promptTokens ?: 0; if (outcome.promptFallback) promptFallbacks++; contextWindow = outcome.contextWindow; finishReason = outcome.reason; recordTurn(outcome, spent)
                     progress.repetitions = if (repeated) progress.repetitions + 1 else 0 }
                 requireRun(parameters.visualOutputFormat == VisualOutputFormat.NONE || outcome.reason == FinishReason.STOP) { "Structured visual output was interrupted before completion." }
+                val cutReasoning = if (reason == FinishReason.LENGTH) ReasoningText.cutInside(raw, run.reasoningPrefilled) else null
                 val parsed = if (parameters.visualOutputFormat != VisualOutputFormat.NONE) VisualCorrection.turn(raw)
+                    // A cut inside the reasoning has no call and no answer: it goes to the reasoning resume, never to the malformed-call correction, and a cut prefilled block is not shown as the answer.
+                    else if (cutReasoning != null) ModelTurn("", emptyList(), cutReasoning.ifEmpty { null })
                     else if (parameters.tools.isEmpty() && run.calls == 0) ModelTurn(ReasoningText.answer(raw, run.reasoningPrefilled), emptyList()) else ConversationPresentation.parse(run, raw, reason, parameters.tools.isNotEmpty(), update) ?: continue
                 // A SHORT turn that tried a call ends after this step: the refusal is not fed back, no further step runs and the
                 // final gate is skipped, so the model's own visible text is the answer.
@@ -116,13 +121,16 @@ internal class ConversationDriver(private val jobs: JobEngine, private val tools
                         else -> step.execute(run, ArgumentRepair.repair(run.schemas, call), turn.notes[call.id].orEmpty())
                     }
                 }
+                step.endBatch()
             }
         } catch (error: Throwable) {
             val stopped = !active() // Checked before the update: a removed project cancels the run inside active().
+            val partial = if (stopped) currentJob?.let { InterruptedTurn.streamed(jobs, run.identity, it) } else null
             update {
                 state = if (stopped) "CANCELLED" else "FAILED"
-                if (responseCorrections > 0 && output.isBlank()) output = ReasoningText.answer(transcript.lastOrNull { it.role == "assistant" }?.content.orEmpty())
-                this.error = if (System.nanoTime() >= deadline) "Conversation time limit exceeded." else error.clientMessageOr("Conversation failed.").take(512)
+                if (stopped) InterruptedTurn.keep(this, partial)
+                InterruptedTurn.draftFallback(this, stopped)
+                this.error = if (System.nanoTime() >= deadline) "Conversation time limit exceeded." else error.clientMessageOr(error.unexpectedMessage()).take(512)
                 event("stopped", mapOf("reason" to this.error))
             }
             // An Error is terminalized too, so no zombie run keeps a slot; only a broken VM must still kill the worker (as in ToolBroker).

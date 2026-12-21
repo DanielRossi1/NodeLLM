@@ -7,7 +7,8 @@ fun main() {
     middleBrokenRefusedSiblingsRun()
     cutInsideStringRefusesTheTurn()
     noSilentDrop()
-    println("Hermes unclosed-call checks passed: unclosed first of two, truncated last refused, middle broken with siblings running, no silent drop")
+    missingLastBracketBeforeClosingTag()
+    println("Hermes unclosed-call checks passed: unclosed first of two, truncated last refused, middle broken with siblings running, no silent drop, one dropped closing bracket before an explicit closing tag repaired")
 }
 
 private fun open(name: String, arguments: String) = "<tool_call>\n{\"name\": \"$name\", \"arguments\": $arguments}"
@@ -70,4 +71,21 @@ private fun noSilentDrop() {
     check(parsed >= 3) { "samples should mostly parse: $parsed" }
     val five = (1..5).joinToString("\n") { valid }
     check((runCatching { HermesJsonToolParser.parse(five) }.exceptionOrNull() as? ToolProtocolError)?.message == "Too many calls in one turn") { "five calls" }
+}
+
+/** Regression (timer_set): the model dropped the last `}` of a nested mcp.call but closed the tag; that call runs, a real truncation still does not. */
+private fun missingLastBracketBeforeClosingTag() {
+    val raw = "<tool_call>\n{\"name\": \"mcp.call\", \"arguments\": {\"server\": \"builtin\", \"tool\": \"timer_set\", \"arguments\": {\"seconds\": 120, \"label\": \"NodeLLM test\"}}\n</tool_call>"
+    val lines = mutableListOf<String>()
+    ToolCallDiagnostics.sink = { lines += it }
+    val turn = try { HermesJsonToolParser.parse(raw) } finally { ToolCallDiagnostics.sink = {} }
+    check(turn.calls.single().name == "mcp.call" && turn.calls.single().arguments["tool"] == "timer_set"
+        && turn.calls.single().arguments["arguments"] == "{\"seconds\":120,\"label\":\"NodeLLM test\"}") { turn.toString() }
+    val wellFormed = HermesJsonToolParser.parse(raw.replace("\"}}\n</tool_call>", "\"}}}\n</tool_call>"))
+    check(wellFormed.calls == turn.calls) { "a complete call parses the same: $wellFormed" }
+    check(lines == listOf("Tool call healed: protocol=hermes-json-v1 appended=}")) { "heal line: $lines" }
+    val three = "<tool_call>\n{\"name\": \"a.b\", \"arguments\": {\"q\": {\"r\": {\"s\": \"1\"\n</tool_call>"
+    check(runCatching { HermesJsonToolParser.parse(three) }.exceptionOrNull() is ToolProtocolError) { "three missing must stay refused" }
+    val inString = "<tool_call>\n{\"name\": \"a.b\", \"arguments\": {\"q\": \"1\n</tool_call>"
+    check(runCatching { HermesJsonToolParser.parse(inString) }.exceptionOrNull() is ToolProtocolError) { "cut inside a string must stay refused" }
 }

@@ -20,7 +20,8 @@ fun main() {
         // Regression: the job was enqueued before its work record was stored, so the worker could pick it up first, find no
         // record and mark it FAILED with no error. Each job must reach the backend and report its error.
         val users = (1..30).map { Identity("user-$it", "client-$it", Role.USER, Scopes.user) }
-        ImageEngine(backend, Attachments(AttachmentStore(folder.resolve("race"))), PriorityScheduler(QueuePolicy(), QueueLimits(maximumQueued = 3000, maximumOutstandingPerUser = 3000, retainedJobs = 3100))).use { engine ->
+        JobEngine(PriorityScheduler(QueuePolicy(), QueueLimits(maximumQueued = 3000, maximumOutstandingPerUser = 3000, retainedJobs = 3100)), null).use { shared ->
+            val engine = ImageEngine(backend, Attachments(AttachmentStore(folder.resolve("race"))), shared)
             val ids = (1..3000).map { users[it % users.size].let { owner -> owner to engine.submit(owner, request).id } }
             val deadline = System.nanoTime() + 120_000_000_000L
             for ((owner, id) in ids) {
@@ -36,7 +37,8 @@ fun main() {
             }
         }
         // Regression: per-job work records were never pruned, so memory grew with every generation after the scheduler dropped the job.
-        ImageEngine(backend, Attachments(AttachmentStore(folder.resolve("retain"))), PriorityScheduler(QueuePolicy(), QueueLimits(retainedJobs = 41))).use { engine ->
+        JobEngine(PriorityScheduler(QueuePolicy(), QueueLimits(retainedJobs = 41)), null).use { shared ->
+            val engine = ImageEngine(backend, Attachments(AttachmentStore(folder.resolve("retain"))), shared)
             val owner = users.first()
             repeat(60) { i ->
                 val job = engine.submit(owner, request)

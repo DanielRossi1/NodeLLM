@@ -14,7 +14,7 @@ fun main() {
     val tool = ModelTool("project.read_file", "Read a file.", "path", "File path.")
     val request = GenerationRequest(listOf(ChatMessage("user", "x")), null, GenerationParameters(4096))
     val chat = ConversationRun(identity, request, listOf(tool), 8, 5000)
-    check(chat.stepTokens(8192) == 4096) { "chat keeps the whole reply, whatever the context" }
+    check(chat.stepTokens(8192) == 4096 - 256 && chat.stepTokens(null) == chat.stepTokens(8192)) { "chat keeps the whole reply less its answer reserve, whatever the context" }
     val work = ConversationRun(identity, request, listOf(tool), 24, 5000, project = "p", outputBudget = 65_536)
     check(work.stepTokens(8192) == 2048 && work.stepTokens(null) == 4096 && work.stepTokens(32768) == 4096)
     check(ConversationParameters.prepare(work, work.stepTokens(8192)).let { it.maximumTokens == 2048 && it.reasoningReserve == 1024 })
@@ -62,7 +62,7 @@ fun main() {
         override val models = listOf(ModelCapabilities("fixture", true, tools = true, toolProtocol = ToolProtocols.MINICPM_XML, contextSize = 8192))
         override fun generate(model: String, messages: List<ChatMessage>, parameters: GenerationParameters,
                               cancelled: () -> Boolean, onText: (String) -> Unit): GenerationOutcome {
-            seen += parameters; turns++; onText("Part one"); return GenerationOutcome(FinishReason.LENGTH, 20, 4096)
+            seen += parameters; turns++; onText("Part one"); return GenerationOutcome(FinishReason.LENGTH, 20, parameters.maximumTokens)
         }
         override fun close() = Unit
     }, keys::active)
@@ -72,7 +72,9 @@ fun main() {
             GenerationParameters(4096, 0.0)), emptyList())["id"] as String
         awaitConversationCheck { (chatConversations.result(first, id) as Map<*, *>)["state"] in ConversationRun.terminalStates }
         val done = chatConversations.result(first, id) as Map<*, *>
-        check(turns == 1 && seen.single().maximumTokens == 4096 && done["output"] == "Part one") { "chat single reply changed: $turns turns" }
+        check(turns == 1) { "chat single reply changed: $turns turns" }
+        check(seen.single().maximumTokens == 4096 - 256) { "chat reply budget changed: ${seen.single().maximumTokens}" }
+        check(done["output"] == "Part one") { "chat reply output changed: ${done["output"]}" }
     } finally { chatConversations.close(); chatJobs.close() }
     println("Work step reserve checks passed: step reply is min(reply, max(1024, context/4)), chat unchanged, a cut Work answer continues")
 }

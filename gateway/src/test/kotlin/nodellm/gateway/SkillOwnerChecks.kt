@@ -23,7 +23,8 @@ fun main() {
         check(store.visible(master).map { it.name } == listOf("shared-notes")) { "the master context holds shared skills, not client skills" }
         check(refused { store.save(entry("shared-notes", "alice"), packaged) }) { "a client cannot overwrite a shared skill" }
         check(refused { store.save(entry("code", "alice"), packaged) }) { "a client cannot use a packaged name" }
-        check(refused { store.save(entry("alice-plan", "bob"), packaged) }) { "a client cannot take another client's name" }
+        check(!store.save(entry("alice-plan", "bob"), packaged)) { "names are private per user: bob may reuse alice's name" }
+        check(store.remove("alice-plan", "bob")) { "and removes only his own" }
         check(store.save(entry("alice-plan", "alice", "Updated."), packaged)) { "an owner replaces its own skill" }
         check(!store.save(entry("alice-plan", null), packaged) && store.visible(alice).single { it.name == "alice-plan" }.owner == null) {
             "a shared skill with the same name shadows nothing: alice's copy is hidden from her" }

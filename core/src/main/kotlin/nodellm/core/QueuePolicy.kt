@@ -7,6 +7,12 @@ enum class PriorityLevel(val weight: Int) {
     companion object {
         fun of(weight: Int): PriorityLevel = entries.firstOrNull { it.weight == weight }
             ?: throw IllegalArgumentException("Unknown priority level")
+        /** A job's priority weight is endpoint level + client level: below two NORMALs is LOW, above is HIGH. */
+        fun combined(weight: Int): PriorityLevel = when {
+            weight < 2 * NORMAL.weight -> LOW
+            weight > 2 * NORMAL.weight -> HIGH
+            else -> NORMAL
+        }
         fun named(name: String): PriorityLevel = entries.firstOrNull { it.name == name }
             ?: throw IllegalArgumentException("Unknown priority level")
         /** Earlier releases stored raw 0..100 key values; 0 was the old "Standard" profile. */
@@ -40,7 +46,23 @@ object Endpoints {
     const val CHAT_COMPLETIONS = "chat.completions"
     /** Tokenizer and prompt-count calls: they need the engine, so they wait in the same queue as generation. */
     const val TOKENS = "tokens"
-    val known = listOf(CHAT, CHAT_COMPLETIONS, TOKENS)
+    /** Image generation jobs: native work on the same worker and scheduler as chat. */
+    const val IMAGES = "images"
+    /** Speech-to-text jobs (`/v1/audio/transcriptions` and the voice turn's first stage). */
+    const val AUDIO_TRANSCRIPTIONS = "audio.transcriptions"
+    /** Text-to-speech jobs (node-rendered voice): they run in their own [Lane.AUDIO], beside a generation. */
+    const val AUDIO_SPEECH = "audio.speech"
+    val known = listOf(CHAT, CHAT_COMPLETIONS, TOKENS, IMAGES, AUDIO_TRANSCRIPTIONS, AUDIO_SPEECH)
+}
+
+/**
+ * Execution lane of a queued job. Every job is in the one global queue (same priorities, limits and master rule), but a lane has its own
+ * slot: [AUDIO] (text-to-speech) may run while an [INFERENCE] job (generation, speech-to-text, images, tokenizer calls) holds its slot, so a
+ * spoken answer can start while the model still writes it. Inside a lane the order is the scheduler's (master first, then priority and aging).
+ */
+enum class Lane {
+    INFERENCE, AUDIO;
+    companion object { fun of(endpoint: String): Lane = if (endpoint == Endpoints.AUDIO_SPEECH) AUDIO else INFERENCE }
 }
 
 /** Endpoint levels are configured here; key levels are owned by the key registry. */

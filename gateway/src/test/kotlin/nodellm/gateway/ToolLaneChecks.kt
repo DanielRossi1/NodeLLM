@@ -21,7 +21,7 @@ private class SilentMcpServer : AutoCloseable {
 
 private fun silentRegistry(url: String): McpServers {
     val directory = Files.createTempDirectory("tool-lane").toFile()
-    return McpServers(directory, McpMemoryVault(), client = { target, secret -> McpClient(target, secret, 5_000) }).also { servers ->
+    return McpServers(directory, McpMemoryVault(), client = { target, secret, _ -> McpClient(target, secret, 5_000, HttpMcpTransport(network = nodellm.android.JavaMcpNetwork)) }).also { servers ->
         val server = servers.add("weather", url, null, allowUnencrypted = true)
         servers.update(server.id, enabled = true, disabledTools = null, token = null)
     }

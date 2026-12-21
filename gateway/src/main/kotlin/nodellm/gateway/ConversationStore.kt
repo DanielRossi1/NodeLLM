@@ -71,9 +71,11 @@ class ConversationStore internal constructor(private val root: RecordNamespaces?
         val dir = openCreating(user)
         val manifest = dir?.let { ConversationManifest(it, files) }
         val index = manifest?.let { it.recover(it.load()) }
-        val ids = index?.ids ?: memory.keys.filter { it.first == user }.map { it.second }
+        var ids = index?.ids ?: memory.keys.filter { it.first == user }.map { it.second }
+        // A full journal is checked first: a missing or damaged snapshot is quarantined so it cannot block every new run.
+        if (manifest != null && ids.size >= RETAINED_LIMIT) { list(user); ids = manifest.load().ids }
         require(id !in ids) { "Conversation already retained" }
-        val oldest = if (ids.size < 100) null else list(user).lastOrNull {
+        val oldest = if (ids.size < RETAINED_LIMIT) null else list(user).lastOrNull {
             it.get("id").asString !in activeIds && it.get("state").asString in ConversationRun.terminalStates
         }?.get("id")?.asString ?: throw QueueFull("Conversation journal limit reached")
         if (dir == null) {
@@ -121,11 +123,30 @@ class ConversationStore internal constructor(private val root: RecordNamespaces?
         }
         return value
     }
+    /** The owner's retained runs, newest first. A run whose journal is missing or damaged is skipped and quarantined, so one bad file never hides the others. */
     @Synchronized fun list(user: String): List<JsonObject> {
         val dir = records(user)
-        val ids = if (dir == null) memory.keys.filter { it.first == user }.map { it.second }
-            else if (!present(user)) emptyList() else ConversationManifest(dir, files).load().ids
-        return ids.mapNotNull { snapshot(user, it, dir)?.apply { remove("transcript"); remove("events"); remove("reasoning"); remove("typedUrls"); remove("facts") } }
+        val manifest = dir?.takeIf { present(user) }?.let { ConversationManifest(it, files) }
+        val ids = if (dir == null) memory.keys.filter { it.first == user }.map { it.second } else manifest?.load()?.ids ?: emptyList()
+        val damaged = mutableListOf<String>()
+        val runs = ids.mapNotNull { id -> try { snapshot(user, id, dir) } catch (failure: Exception) { damaged += id; null } }
+        if (manifest != null && damaged.isNotEmpty()) quarantine(user, dir, manifest, damaged)
+        return runs.map { it.apply { remove("transcript"); remove("events"); remove("reasoning"); remove("typedUrls"); remove("facts") } }
             .sortedByDescending { it.get("createdAt").asLong }
+    }
+    /** Keeps a copy of each unreadable journal as `<id>.json.damaged`, then drops it from the index through the crash-safe purge. */
+    private fun quarantine(user: String, dir: RecordStore, manifest: ConversationManifest, ids: List<String>) {
+        for (id in ids) {
+            cache.remove(user to id)
+            val name = "$id.json"
+            val kept = runCatching { dir.length(name)?.takeIf { it <= EVIDENCE_LIMIT }?.let { dir.read(name) }?.also { files.write(dir, "$name.damaged", it) } }.getOrNull() != null
+            System.err.println("NodeLLM conversation journal ${id.take(8)} is " + (if (dir.exists(name)) "damaged" else "missing") +
+                "; skipped" + if (kept) " and kept as $name.damaged" else "")
+        }
+        runCatching { manifest.purge(ids.toSet()) }.onFailure { System.err.println("NodeLLM could not drop damaged conversation journals: ${it.message}") }
+    }
+    private companion object {
+        const val RETAINED_LIMIT = 100
+        const val EVIDENCE_LIMIT = 8L * 1024 * 1024
     }
 }

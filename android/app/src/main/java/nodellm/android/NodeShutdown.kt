@@ -3,6 +3,8 @@ package nodellm.android
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import nodellm.gateway.ShutdownOrder
+import nodellm.gateway.ShutdownPhase
 
 /**
  * "Stop node": the only way to stop serving, since closing the app keeps the node running in the background.
@@ -26,20 +28,33 @@ internal object NodeShutdown {
 
     private fun stop(service: Service, node: NodeRuntime) {
         try {
-            runCatching { node.exitListener?.invoke() }                      // close the visible app first
-            runCatching { node.control.modelRepository.pauseDownload() }      // resumable later from Models
-            runCatching { node.conversations.close() }
-            runCatching { node.toolBroker.close() }
-            runCatching { node.browserSessions.close() }
-            runCatching { node.engine.close() }                               // releases the model and its memory
-            runCatching { node.keys.flush() }                                 // usage counters still in the coalescing window
-            runCatching { node.server?.stop(); node.server = null }
+            // The order is ShutdownPhase's: the server stops accepting work first, running work ends before the model is unloaded,
+            // audio goes after the model, usage counters are written last. A failing phase is logged and the rest still run.
+            ShutdownOrder.run({ phase -> perform(phase, node) }, { phase, error -> android.util.Log.w("NodeLLM", "Stop node: $phase failed", error) })
             node.status = "Node stopped"
             service.stopForeground(Service.STOP_FOREGROUND_REMOVE)
             service.stopSelf()
             Thread.sleep(500)                                                 // let the UI finish closing
             android.os.Process.killProcess(android.os.Process.myPid())        // a real exit: no process left holding RAM
         } catch (error: Throwable) { failed(node, "failed before exit", error) }
+    }
+
+    private fun perform(phase: ShutdownPhase, node: NodeRuntime) {
+        when (phase) {
+            ShutdownPhase.CLOSE_APP -> node.exitListener?.invoke()            // the visible app, first
+            ShutdownPhase.STOP_SERVER -> { val server = node.server; node.server = null; server?.stop() }
+            ShutdownPhase.PAUSE_DOWNLOAD -> node.control.modelRepository.pauseDownload()   // resumable later from Models
+            ShutdownPhase.CANCEL_WORK -> closeAll({ node.conversations.close() }, { node.toolBroker.close() }, { node.browserSessions.close() })
+            ShutdownPhase.UNLOAD_MODEL -> node.engine.close()                 // releases the model and its memory
+            ShutdownPhase.RELEASE_AUDIO -> closeAll({ node.speechEngine.close() }, { node.ttsEngine.close() })   // after the model: their queued jobs ended with it
+            ShutdownPhase.FLUSH_USAGE -> node.keys.flush()                    // usage counters still in the coalescing window
+        }
+    }
+
+    /** Attempts every close even when an earlier one fails, then rethrows the first failure so the phase is reported. */
+    private fun closeAll(vararg closes: () -> Unit) {
+        val failures = closes.mapNotNull { close -> runCatching(close).exceptionOrNull() }
+        failures.firstOrNull()?.let { throw it }
     }
 
     /** Anything before the exit failed: give the claim back so Stop can be pressed again, and say so. */

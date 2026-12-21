@@ -39,8 +39,19 @@ fun main() {
     check(calcAndStatus.contains("device_status()") && !calcAndStatus.contains("utc_time") && !calcAndStatus.contains("word_count")) { "disabled tools are not named: $calcAndStatus" }
     check(!harness(mcp, listOf(four[0])).contains("utc_time") && !harness(mcp, listOf(four[0])).contains("word_count")) { "the rubric names only enabled tools" }
     val withServices = block(harness(mcp, four + listOf(BuiltinToolHint("calendar_events", listOf("days")))))
-    check(withServices == exactBlock.replace("device_status()", "device_status(), calendar_events(days)")) { "an ON service is named with its arguments: $withServices" }
+    check(withServices == exactBlock.replace("device_status()", "device_status(), calendar_events(days)").replace("(device_status).", "(device_status), reading calendar events (calendar_events).")) { "an ON service is named with its arguments: $withServices" }
+    val optional = block(harness(mcp, listOf(BuiltinToolHint("alarm_set", listOf("hour", "minute", "label?", "days?")))))
+    check(optional?.startsWith("Built-in tools (call with mcp.call, server \"builtin\"): alarm_set(hour, minute, label?, days?).") == true &&
+        optional.endsWith("Example: mcp.call {\"server\":\"builtin\",\"tool\":\"alarm_set\",\"arguments\":{\"hour\":\"...\",\"minute\":\"...\"}}.")) { "optional arguments stay out of the example: $optional" }
+    val clock = block(harness(mcp, listOf(BuiltinToolHint("timer_set", listOf("seconds", "label")), BuiltinToolHint("alarm_set", listOf("hour", "minute")))))
+    check(clock?.contains("Use tools, not memory: countdown timers for a duration (timer_set), alarms at a clock time such as 7:30 (alarm_set).") == true) { "clock tools get a use case: $clock" }
     check(block(harness(mcp, four))?.let { b -> listOf("calendar", "contacts", "location", "network").none { it in b } } == true) { "OFF services are never named" }
+
+    // Regression: an alarm to cancel ("Annulla la sveglia") must name alarm_dismiss as the tool, or the model refuses in prose.
+    val dismiss = block(harness(mcp, listOf(BuiltinToolHint("alarm_set", listOf("hour", "minute")), BuiltinToolHint("alarm_dismiss", listOf("hour?", "minute?", "label?")))))
+    check(dismiss?.contains("cancelling, deleting or turning off an alarm (alarm_dismiss)") == true) { "alarm_dismiss gets a use case: $dismiss" }
+    val reading = block(harness(mcp, listOf(BuiltinToolHint("calendar_events", listOf("days")), BuiltinToolHint("sensors_read", listOf("sensor?")))))
+    check(reading?.contains("reading calendar events (calendar_events)") == true && reading.contains("sensor readings (sensors_read)")) { "read tools get a use case: $reading" }
 
     // Compute rule: the one rubric line names math.calc only when this turn offers it; the built-in calc does not change the line.
     val compute = "Compute: when math.calc is offered, call it for arithmetic."
@@ -69,6 +80,8 @@ fun main() {
 
     // The engine cap: at most the local server's tools, and no duplicate name.
     check(runCatching { GenerationParameters(builtinTools = List(BuiltinToolHint.MAXIMUM + 1) { BuiltinToolHint("t$it", emptyList()) }) }.isFailure) { "more built-in tools than the server has are refused" }
+    // Regression: the node ships 16 built-in tools; with more than the old cap of 8 switched on every run failed with "Conversation failed.".
+    check(runCatching { GenerationParameters(builtinTools = List(16) { BuiltinToolHint("t$it", emptyList()) }) }.isSuccess) { "all 16 built-in tools fit a request" }
     check(runCatching { GenerationParameters(builtinTools = listOf(four[0], four[0])) }.isFailure) { "duplicate built-in names are refused" }
     println("Built-in prompt block checks passed: block only with mcp.call and enabled tools, example from the first enabled tool, cases only for enabled tools, size cap, one compute rule, prefix kind and snapshot carry the sets")
 }

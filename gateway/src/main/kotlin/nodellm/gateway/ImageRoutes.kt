@@ -8,7 +8,9 @@ import nodellm.core.QueueFull
  * Image generation routes: the chat template's submit/poll/read flow and the standard
  * images-endpoint shape (`/v1/images/generations`). Reads are owner-scoped through the store; submits need the inference scope like attachments.
  */
-class ImageRoutes(private val engine: ImageEngine?, private val attachments: Attachments?) {
+class ImageRoutes(private val engine: ImageEngine?, private val attachments: Attachments?,
+                  /** Blocking `/v1/images/generations` calls one key may hold at once (each holds an HTTP worker for the whole generation). */
+                  private val calls: ConcurrencyGate = ConcurrencyGate(CALLS_PER_KEY)) {
     private val imagePath = Regex("/api/images/([0-9a-f-]{36})")
 
     fun handle(identity: Identity, method: String, path: String, type: String?, body: ByteArray): Reply? {
@@ -29,6 +31,8 @@ class ImageRoutes(private val engine: ImageEngine?, private val attachments: Att
             Reply.error(429, "QUEUE_FULL", "The image queue is full. Try again later.")
         } catch (error: IllegalArgumentException) {
             Reply.error(400, "INVALID_IMAGE_REQUEST", error.message ?: "Invalid image request.")
+        } catch (_: IdentityRevoked) {
+            identityRevoked()
         } catch (error: IllegalStateException) {
             if (error.message?.contains("No image model") == true) Reply.error(503, "MODEL_NOT_LOADED", "No image model is loaded.")
             else Reply.error(503, "ENGINE_UNAVAILABLE", "Image generation is unavailable.")
@@ -63,9 +67,17 @@ class ImageRoutes(private val engine: ImageEngine?, private val attachments: Att
         if (type?.substringBefore(';') != "application/json") return Reply.error(415, "JSON_REQUIRED", "application/json is required.")
         val data = JsonInput.objectFrom(body)
         val request = standardImagesRequest(data)
-        val job = engine.submit(identity, request)
+        val held = identity.role != nodellm.core.Role.MASTER
+        if (held && !calls.tryAcquire(identity.clientId)) return ConcurrencyGate.refusal("IMAGE_CONCURRENCY_LIMIT",
+            "This key already has $CALLS_PER_KEY image request running. Wait for it to finish, or use /api/images/generate and poll.")
+        try { return awaitImage(identity, engine, attachments, engine.submit(identity, request)) } finally { if (held) calls.release(identity.clientId) }
+    }
+
+    /** Waits for the job this route submitted; when the client disconnects the job is cancelled instead of running on unread. */
+    private fun awaitImage(identity: Identity, engine: ImageEngine, attachments: Attachments, job: nodellm.core.Job): Reply {
         val deadline = System.currentTimeMillis() + WAIT_MILLIS
         while (System.currentTimeMillis() < deadline) {
+            if (!ClientPresence.connected()) { engine.cancelOwn(identity, job.id); return clientGone() }
             val result = engine.submittedResult(identity, job.id) ?: break
             when (result["state"]) {
                 "COMPLETED" -> {
@@ -108,5 +120,6 @@ class ImageRoutes(private val engine: ImageEngine?, private val attachments: Att
 
     companion object {
         private const val WAIT_MILLIS = 600_000L
+        const val CALLS_PER_KEY = 1
     }
 }

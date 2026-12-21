@@ -9,10 +9,14 @@ import java.net.Socket
 
 /** The fingerprint belongs to this server's startup TLS context; observing it never creates an identity. */
 class AndroidServer private constructor(private val node: NodeRuntime, private val gateway: Gateway,
-                                       port: Int, val certificateFingerprint: String?) : NanoHTTPD("0.0.0.0", port) {
+                                       port: Int, certificateFingerprint: String?) : NanoHTTPD("0.0.0.0", port) {
     // Keep existing constructors for previously compiled instrumentation clients.
     constructor(node: NodeRuntime, gateway: Gateway = node.gateway, port: Int = node.serverPort) : this(node, gateway, port, null)
     constructor(node: NodeRuntime, certificateFingerprint: String) : this(node, node.gateway, node.serverPort, certificateFingerprint)
+    /** The SHA-256 fingerprint of the certificate new connections are served; follows a renewal while the server runs. */
+    @Volatile var certificateFingerprint: String? = certificateFingerprint
+    /** Called, quickly, when a request finds a local address the node did not know a moment ago. */
+    @Volatile var onLocalAddressesChanged: ((List<String>) -> Unit)? = null
     init { setAsyncRunner(ConnectionPool()) }
     /** Each request is isolated: any exception or error except a VM failure becomes a generic 500 and the worker survives. */
     override fun serve(session: IHTTPSession): Response {
@@ -33,21 +37,20 @@ class AndroidServer private constructor(private val node: NodeRuntime, private v
 
     /** Socket handler of this server: NanoHTTPD runs it on a pool thread, and it reports itself to [ActiveConnection]. */
     inner class SocketHandler(guard: DeadlineInput, socket: Socket) : NanoHTTPD.ClientHandler(guard, socket),
-        TrackedConnection by ConnectionState(guard.deadline, socket.inetAddress) {
+        TrackedConnection by ConnectionState(guard.deadline, socket.inetAddress, { !guard.peerClosed(socket) }) {
         override fun run() {
             ActiveConnection.enter(this)
             try { super.run() } finally { ActiveConnection.leave() }
         }
     }
 
-    /** Interface enumeration is slow on Android and the set changes rarely: reuse it for a few seconds. */
-    private val nodeAddresses = TtlValue(5_000) { node.addresses() + "127.0.0.1" + "localhost" }
+    /** Interface enumeration is slow on Android and the set changes rarely: reuse it for a few seconds (see [AllowedHosts]). */
+    private val allowedHosts = AllowedHosts({ listeningPort }, { node.addresses() }, onAddressesChanged = { onLocalAddressesChanged?.invoke(it) })
     private val staticAssets = AssetCache()
 
     private fun answer(session: IHTTPSession): Response {
         val host = session.headers["host"]
-        val allowed = nodeAddresses.get().map { "$it:$listeningPort" }
-        if (host !in allowed) return early(session, Reply.error(403, "HOST_REJECTED", "Host is not allowed."))
+        if (!allowedHosts.allows(host)) return early(session, Reply.error(403, "HOST_REJECTED", "Host is not allowed."))
         val origin = session.headers["origin"]
         if (origin != null && origin != "https://$host")
             return early(session, Reply.error(403, "ORIGIN_REJECTED", "Origin is not allowed."))
@@ -55,13 +58,14 @@ class AndroidServer private constructor(private val node: NodeRuntime, private v
         val path = if (session.uri.startsWith("/api/projects/")) session.uri + (session.queryParameterString?.let { "?$it" } ?: "") else session.uri
         if (path.startsWith("/api/") || path.startsWith("/v1/") || path == "/mcp") {
             val credential = Gateway.credential(session.headers["authorization"], session.headers["x-api-key"])
-            gateway.rejection(credential)?.let { return early(session, it) }
+            gateway.preflight(session.method.name, path, credential)?.let { return early(session, it) }
             val limit = RequestBodyLimits.maximumBytes(session.method.name, path, session.headers["content-type"])
             if ((session.headers["content-length"]?.toLongOrNull() ?: 0L) > limit) return early(session, RequestBodyLimits.tooLarge(limit))
             val body = try { body(session, limit) } catch (_: Exception) {
                 return reply(Reply.error(400, "INVALID_BODY", "Invalid request body or size.")).apply { closeConnection(true) }
             }
-            return reply(gateway.dispatch(session.method.name, path, credential, session.headers["content-type"], body))
+            return reply(gateway.dispatch(session.method.name, path, credential, session.headers["content-type"], body, preflighted = true,
+                connected = { ActiveConnection.clientConnected() }))
         }
         if (session.method != Method.GET) return early(session, missing)
         val file = WebAssets.files[path] ?: return early(session, missing)
@@ -114,11 +118,22 @@ class AndroidServer private constructor(private val node: NodeRuntime, private v
         } catch (_: IOException) {}
     }
     private fun reply(value: Reply): Response {
-        val status = Response.Status.lookup(value.status) ?: Response.Status.INTERNAL_ERROR
+        val status = StatusLine(value.status)
         val response = value.stream?.let { newChunkedResponse(status, "text/event-stream; charset=utf-8", it) }
+            ?: value.bytes?.let { newFixedLengthResponse(status, value.headers["Content-Type"] ?: "application/octet-stream", java.io.ByteArrayInputStream(it), it.size.toLong()) }
             ?: newFixedLengthResponse(status, "application/json", value.body)
         WebAssets.securityHeaders.forEach { (key, header) -> response.addHeader(key, header) }
-        value.headers.forEach { (key, header) -> response.addHeader(key, header) }
+        value.headers.filterKeys { value.bytes == null || !it.equals("Content-Type", true) }.forEach { (key, header) -> response.addHeader(key, header) }
         return response
     }
+}
+
+/**
+ * The exact status code the gateway chose, with its standard reason phrase. NanoHTTPD's own table lacks codes such as 502 and
+ * 507, and `Status.lookup` would turn them into a generic 500 on the phone; a code outside 100..599 is a server fault.
+ */
+private class StatusLine(code: Int) : NanoHTTPD.Response.IStatus {
+    private val code = if (code in 100..599) code else 500
+    override fun getRequestStatus(): Int = code
+    override fun getDescription(): String = "$code ${HttpReasons.phrase(code)}"
 }

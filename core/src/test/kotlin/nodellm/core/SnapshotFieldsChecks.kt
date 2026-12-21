@@ -12,5 +12,7 @@ fun main() {
     check(sanitized["ram"] == 5L && sanitized["battery"] == null) { "NaN becomes null" }
     val nested = sanitized["nested"] as Map<*, *>
     check(nested["temp"] == null && nested["cpu"] == listOf(1.5, null)) { "non-finite numbers are cleared at every depth" }
+    check(SnapshotFields.celsiusFromTenths(null) == null) { "a missing battery temperature is null, not -1" }
+    check(SnapshotFields.celsiusFromTenths(312) == 31.2 && SnapshotFields.celsiusFromTenths(-50) == -5.0) { "tenths convert to Celsius" }
     println("SnapshotFieldsChecks passed: one failing reader degrades alone, non-finite numbers never reach JSON")
 }

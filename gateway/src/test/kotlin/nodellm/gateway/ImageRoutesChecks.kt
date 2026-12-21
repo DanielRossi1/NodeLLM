@@ -20,14 +20,15 @@ fun main() {
         }
         override fun cancel() {}
     }
-    val images = ImageEngine(backend, Attachments(AttachmentStore(folder)))
+    val shared = JobEngine(PriorityScheduler(QueuePolicy()), null) // images and chat share this one queue
+    val images = ImageEngine(backend, Attachments(AttachmentStore(folder)), shared)
     try {
         val master = Identity("master", "native", Role.MASTER, Scopes.user)
         val keys = KeyRegistry()
         val a = keys.issue(master, Channel.NATIVE, "client-a", Scopes.user)
         val b = keys.issue(master, Channel.NATIVE, "client-b", Scopes.user)
         val noScope = keys.issue(master, Channel.NATIVE, "reader", setOf("jobs:read"))
-        JobEngine(PriorityScheduler(QueuePolicy()), null).use { engine ->
+        shared.let { engine ->
             val gateway = Gateway(keys, engine, images = images, limiter = RequestRateLimiter.unlimited())
             val caps = JsonParser.parseString(gateway.dispatch("GET", "/api/capabilities", "Bearer ${a.secret}", null).body).asJsonObject
             check(caps.getAsJsonObject("imageModel")?.get("family")?.asString == "sd1") { "capabilities expose the loaded image model: $caps" }
@@ -69,7 +70,7 @@ fun main() {
             check(gateway.dispatch("POST", "/api/images/generate", "Bearer ${a.secret}", "application/json", """{"prompt":"x","seed":-5}""".toByteArray()).status == 400) { "negative seed refused (chat template)" }
         }
     } finally {
-        images.close()
+        shared.close()
         folder.deleteRecursively()
     }
     println("Image route checks passed: scopes, validation, job polling, owner isolation, standard images shape")

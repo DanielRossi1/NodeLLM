@@ -5,6 +5,12 @@ package nodellm.core
  * generation, never runs beside the prefix warm-up, queued requests or the master, and never with too little free RAM.
  */
 object TuningGate {
+    /** Why the master's re-tune is refused now, null when it may start. Thread sweeps time the CPU: on a GPU load they would store GPU timings under the CPU key. */
+    fun retuneRefusal(modelLoaded: Boolean, device: InferenceDevice): String? = when {
+        !modelLoaded -> "Load the model before tuning its threads."
+        device != InferenceDevice.CPU -> "Thread tuning measures the CPU; this model runs on the GPU. Switch the inference device to CPU and reload the model to tune its threads."
+        else -> null
+    }
     const val LOW_MEMORY = "low-memory"
     const val MODEL_CHANGED = "model-changed"
     const val NO_ROOM_FOR_CONTEXT = "no-room-for-context"

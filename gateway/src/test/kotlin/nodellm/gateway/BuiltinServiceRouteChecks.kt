@@ -25,14 +25,14 @@ private fun bodyOf(json: String) = json.toByteArray()
 fun main() {
     val permissions = FakePermissions()
     val services = FakeServices(permissions = permissions)
-    val servers = McpServers(null, McpMemoryVault(), { 0L }, services.tools { 0L }) { _, _ -> error("no external server") }
+    val servers = McpServers(null, McpMemoryVault(), { 0L }, services.tools { 0L }) { _, _, _ -> error("no external server") }
     val control = PermissionControl(servers)
     val routes = McpAdminRoutes(servers) { control.requestServicePermission(it) }
 
-    // Listing: the built-in server carries its four switches, each with its permission state; external servers carry none.
+    // Listing: the built-in server carries its ten switches, each with its permission state; external servers carry none.
     val listing = routes.handle("GET", "/api/admin/mcp", byteArrayOf())!!
     val built = com.google.gson.JsonParser.parseString(listing.body).asJsonObject.getAsJsonArray("servers").first().asJsonObject
-    check(built.get("id").asString == BuiltinTools.SERVER_ID && built.getAsJsonArray("services").size() == 4) { "the built-in server lists four services" }
+    check(built.get("id").asString == BuiltinTools.SERVER_ID && built.getAsJsonArray("services").size() == 10) { "the built-in server lists ten services" }
     check(built.getAsJsonArray("services").all { !it.asJsonObject.get("enabled").asBoolean && !it.asJsonObject.get("permissionGranted").asBoolean }) { "defaults: off and not granted" }
 
     // ON without the permission: 202, the phone is asked, and the switch is still OFF.

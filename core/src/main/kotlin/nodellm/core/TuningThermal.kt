@@ -82,13 +82,17 @@ object TuningThermal {
 class ThermalWaitBudget(private val capMillis: Long = TuningThermal.WAIT_CAP_MILLIS) {
     private var waitedMillis = 0L
     private var lastAtMillis: Long? = null
-    private var lastWaiting = false
+    private var lastHeld = false
 
-    fun observe(nowMillis: Long, waiting: Boolean): Boolean {
+    /**
+     * [waiting] is this budget's own wait. [held] is any hold on the sweep at this poll (default: the same wait): time counts when
+     * the previous poll was held, so a blocker that flips between two waits (thermal and memory) cannot keep either budget from running out.
+     */
+    fun observe(nowMillis: Long, waiting: Boolean, held: Boolean = waiting): Boolean {
         val previous = lastAtMillis
-        if (waiting && lastWaiting && previous != null) waitedMillis += nowMillis - previous
+        if (waiting && lastHeld && previous != null) waitedMillis += nowMillis - previous
         lastAtMillis = nowMillis
-        lastWaiting = waiting
+        lastHeld = held
         return waiting && waitedMillis > capMillis
     }
 }

@@ -13,6 +13,13 @@ fun main() {
     fun row(text: String)=JsonObject().apply { addProperty("type","user");addProperty("text",text) }
     val legacy=JsonObject().apply { addProperty("title","Old");add("messages",JsonArray().apply { add(row("Original")) }) }
     val old=workspace.saveChat(user,null,legacy);val id=old.get("id").asString
+    // Regression: an auto-title with newlines or control characters is stored on one line (create, both protocols), never rejected.
+    val messy=workspace.saveChat(user,null,JsonObject().apply { addProperty("title","Fix this\n\n  code:\tnow\u0000 please");add("messages",JsonArray().apply { add(row("Original")) }) })
+    check(messy.get("title").asString=="Fix this code: now please") { messy.get("title").asString }
+    check(workspace.chat(user,messy.get("id").asString)!!.get("title").asString=="Fix this code: now please")
+    check(workspace.createPaged(user,"Line one\r\nline two\u2028end").get("title").asString=="Line one line two end")
+    check(ChatTitles.sanitize("\n\t ")==ChatTitles.FALLBACK && ChatTitles.sanitize("x".repeat(119)+"😀").length==119)
+    check(runCatching { workspace.renameFamily(user,messy.get("id").asString,0,ChatTitles.sanitize("a\nb")) }.isSuccess)
     val renamed=workspace.renameFamily(user,id,0,"  Caffè <img> 🚀  ")
     check(renamed.get("title").asString=="Caffè <img> 🚀" && renamed.get("titleVersion").asLong==1L)
     check(renamed.get("updatedAt")==old.get("updatedAt") && renamed.get("messages")==old.get("messages"))

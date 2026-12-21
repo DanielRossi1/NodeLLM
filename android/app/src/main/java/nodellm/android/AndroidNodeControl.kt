@@ -48,6 +48,7 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
             "maximumModelBytes" to field("maximumModelBytes") { node.maximumModelBytes() },
             "parallelRequests" to field("parallelRequests") { ParallelRequestsSetting.read(node.preferences) },
             "parallelLanes" to field("parallelLanes") { node.backend.parallel.clients }, "parallelReason" to field("parallelReason") { node.backend.parallel.reason },
+            "speechModel" to field("speechModel") { node.modelStorage.speechStatus() },
             "inferenceDevice" to field("inferenceDevice") { GpuDeviceView.snapshot(node, node.gpu.running || node.modelTask.state == "LOADING") },
             "diffusionDevice" to field("diffusionDevice") { NodePreferences.diffusionDevice(node.preferences) },
             "readErrors" to failures)
@@ -60,6 +61,11 @@ class AndroidNodeControl(private val node: NodeRuntime) : NodeControl {
     }
 
     /** Saved for every load; a loaded model is reloaded so the lanes (and their KV) change now. */
+    override fun setSpeechResidency(mode: String) {
+        node.operations.requireIdle()
+        ResidencyModeSetting.save(node.preferences, nodellm.gateway.SpeechResidencyMode.parse(mode) ?: throw IllegalArgumentException("Unknown mode"))
+    }
+
     override fun setParallelRequests(value: Int) {
         node.operations.requireIdle()
         ParallelRequestsSetting.save(node.preferences, value)

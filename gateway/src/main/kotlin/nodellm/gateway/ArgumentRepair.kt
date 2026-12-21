@@ -15,6 +15,7 @@ internal object ArgumentRepair {
         val renamed = healed?.arguments ?: call.arguments
         healed?.let { ToolCallDiagnostics.healed(call.name, it.from, it.to) }
         val coerced = renamed.mapValues { (key, value) -> schema.typeOf(key).coerce(value) ?: value }
-        return if (coerced == call.arguments) call else call.copy(arguments = coerced)
+        val repaired = if (call.name == UserQuestion.NAME) UserQuestion.withThreeChoices(coerced) else coerced
+        return if (repaired == call.arguments) call else call.copy(arguments = repaired)
     }
 }

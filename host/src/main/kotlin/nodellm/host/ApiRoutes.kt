@@ -11,9 +11,9 @@ class ApiRoutes(private val gateway: Gateway) {
         val path = exchange.requestURI.path
         val credential = Gateway.credential(exchange.requestHeaders.getFirst("Authorization"), exchange.requestHeaders.getFirst("x-api-key"))
         // Authentication comes before the body is read, as on the phone: an unauthenticated request never costs a read.
-        val reply = gateway.rejection(credential) ?: readBody(exchange, method, path, exchange.requestHeaders.getFirst("Content-Type")).let { (limit, body) ->
+        val reply = gateway.preflight(method, path, credential) ?: readBody(exchange, method, path, exchange.requestHeaders.getFirst("Content-Type")).let { (limit, body) ->
             if (body == null) RequestBodyLimits.tooLarge(limit)
-            else gateway.dispatch(method, path, credential, exchange.requestHeaders.getFirst("Content-Type"), body)
+            else gateway.dispatch(method, path, credential, exchange.requestHeaders.getFirst("Content-Type"), body, preflighted = true)
         }
         send(exchange, reply)
     }
@@ -27,7 +27,9 @@ class ApiRoutes(private val gateway: Gateway) {
 
     private fun send(exchange: HttpExchange, reply: Reply) {
         val stream = reply.stream
-        if (stream == null) Responses.send(exchange, reply.status, reply.body.toByteArray(Charsets.UTF_8), extra = reply.headers)
+        val bytes = reply.bytes
+        if (bytes != null) Responses.send(exchange, reply.status, bytes, reply.headers["Content-Type"] ?: "application/octet-stream", reply.headers - "Content-Type")
+        else if (stream == null) Responses.send(exchange, reply.status, reply.body.toByteArray(Charsets.UTF_8), extra = reply.headers)
         else stream.use {
             Responses.headers(exchange, "text/event-stream; charset=utf-8", reply.headers)
             exchange.sendResponseHeaders(reply.status, 0)

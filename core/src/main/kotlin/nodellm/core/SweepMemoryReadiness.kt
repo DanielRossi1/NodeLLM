@@ -2,7 +2,7 @@ package nodellm.core
 
 /**
  * Real-time admission of the thread sweep by free RAM, replacing a fixed MemAvailable threshold. The sweep needs
- * [requiredBytes] = [HARD_FLOOR_BYTES] + the bench's own need, and it is ready only when the trailing window of MemAvailable
+ * [requiredBytes] = a safety margin scaled to the device's MemTotal ([marginBytes]) + the bench's own need, and it is ready only when the trailing window of MemAvailable
  * samples shows that headroom held: at least [MIN_SAMPLES] samples spanning at least [MIN_SPAN_MILLIS], every sample at or
  * above the requirement (so the newest one is too), and no fall faster than [MAX_FALL_BYTES_PER_10_SECONDS]. A single sample
  * is never enough, a dip stays in the window until it ages out, and an unknown reading ([observe] with a negative value)
@@ -44,8 +44,8 @@ class SweepMemoryReadiness {
     fun clear() = window.clear()
 
     /** Records one poll taken at [nowMillis] and returns whether the sweep may start now, and why not when it may not. */
-    fun observe(nowMillis: Long, availableBytes: Long, benchNeedBytes: Long): Verdict {
-        val required = requiredBytes(benchNeedBytes)
+    fun observe(nowMillis: Long, availableBytes: Long, benchNeedBytes: Long, totalBytes: Long = -1L): Verdict {
+        val required = requiredBytes(benchNeedBytes, totalBytes)
         if (availableBytes < 0) {
             window.clear()
             return Verdict(ready = false, availableBytes = availableBytes, requiredBytes = required, hold = Hold.UNKNOWN_READING)
@@ -77,20 +77,32 @@ class SweepMemoryReadiness {
     }
 
     companion object {
-        /** Floor of free RAM the sweep keeps above its own bench need; it stays well above the 400 MiB post-bench margin. */
-        const val HARD_FLOOR_BYTES = 1_536L shl 20
+        /** Smallest margin of free RAM kept above the bench need; equal to the post-bench margin ([TuningGate.MIN_AVAILABLE_BYTES]). */
+        const val MIN_MARGIN_BYTES = 400L shl 20
+        /** The margin grows with the device: this share of MemTotal, in percent, when it exceeds [MIN_MARGIN_BYTES]. */
+        const val MARGIN_PERCENT_OF_TOTAL = 5L
         /**
-         * Bench need used by the host. No reliable per-bench figure reaches the tuner (the compute buffer of the loaded plan is not
-         * exposed to it), so this is the conservative 512 MiB the old fixed gate was sized for. Replace it only with a measured value.
+         * Bench need used by the host. The sweep benchmarks the model that is ALREADY loaded, so its weights and KV cache are resident
+         * and only the bench's own working memory is extra. No per-bench figure reaches the tuner (the compute buffer of the loaded
+         * plan is not exposed to it), so this is a conservative default for that working memory; the post-bench check
+         * ([TuningGate.hasMargin]) and [MemoryPressure] still abort a sweep that really squeezes the phone. Replace it only with a
+         * measured value.
          */
-        const val BENCH_NEED_BYTES = 512L shl 20
+        const val BENCH_NEED_BYTES = 256L shl 20
+        /** Wait spent below the requirement after which the sweep ends as kept ([MEMORY_STOP_REASON]); re-tune stays manual. */
+        const val WAIT_CAP_MILLIS = 10L * 60_000L
+        /** Stop reason recorded when the free-memory wait outlasts [WAIT_CAP_MILLIS]. */
+        const val MEMORY_STOP_REASON = "memory:below-required"
         const val MIN_SAMPLES = 4
         const val MIN_SPAN_MILLIS = 10_000L
         /** Samples older than this are dropped, so a dip ages out and a recovered reading can start the sweep. */
         const val WINDOW_MILLIS = 30_000L
         const val MAX_FALL_BYTES_PER_10_SECONDS = 64L shl 20
 
-        /** Free RAM a bench of [benchNeedBytes] requires; a negative need counts as zero. */
-        fun requiredBytes(benchNeedBytes: Long): Long = HARD_FLOOR_BYTES + maxOf(0L, benchNeedBytes)
+        /** Margin kept above the bench: [MARGIN_PERCENT_OF_TOTAL] of [totalBytes], at least [MIN_MARGIN_BYTES]; an unknown total gives the minimum. */
+        fun marginBytes(totalBytes: Long): Long = maxOf(MIN_MARGIN_BYTES, maxOf(0L, totalBytes) / 100 * MARGIN_PERCENT_OF_TOTAL)
+
+        /** Free RAM a bench of [benchNeedBytes] requires on a device with [totalBytes] of RAM; a negative need counts as zero. */
+        fun requiredBytes(benchNeedBytes: Long, totalBytes: Long = -1L): Long = marginBytes(totalBytes) + maxOf(0L, benchNeedBytes)
     }
 }

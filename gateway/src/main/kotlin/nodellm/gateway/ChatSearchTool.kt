@@ -22,8 +22,10 @@ class ChatSearchTool(private val workspace: UserWorkspace) : NodeTool {
     override val bound = setOf("chat")
 
     override fun validate(arguments: Map<String, String>) {
-        require(arguments.keys == setOf("query", "chat") && arguments.getValue("query").isNotBlank() && arguments.getValue("query").length <= 200)
-        java.util.UUID.fromString(arguments.getValue("chat"))
+        ArgumentRules.keys(arguments, setOf("query", "chat"))
+        ArgumentRules.length("query", arguments.getValue("query"), 1..200, "Search for a few key words.")
+        ArgumentRules.require(arguments.getValue("query").isNotBlank()) { "query is blank. Give the words to search for." }
+        ArgumentRules.require(runCatching { java.util.UUID.fromString(arguments.getValue("chat")) }.isSuccess) { "chat must be the conversation UUID." }
     }
 
     override fun execute(identity: Identity, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution {

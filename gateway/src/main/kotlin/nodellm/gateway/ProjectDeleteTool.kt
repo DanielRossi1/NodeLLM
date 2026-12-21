@@ -17,7 +17,8 @@ class ProjectDeleteTool(private val workspace: UserWorkspace) : NodeTool {
 
     override fun validate(arguments: Map<String, String>) {
         val model = ProjectBase.modelArguments(arguments)
-        require(model.keys == setOf("path", "project") && model.getValue("path").length in 1..160)
+        ArgumentRules.keys(model, setOf("path", "project"))
+        ArgumentRules.length("path", model.getValue("path"), 1..160, "Use a path exactly as listed in the project files.")
     }
 
     override fun execute(identity: Identity, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution {

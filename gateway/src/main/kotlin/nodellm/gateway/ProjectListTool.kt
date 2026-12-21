@@ -17,8 +17,8 @@ class ProjectListTool(private val workspace: UserWorkspace) : NodeTool {
     override val bound = setOf("project")
 
     override fun validate(arguments: Map<String, String>) {
-        require("project" in arguments && (arguments.keys - "project").all { it in setOf("prefix", "offset") })
-        require((arguments["prefix"]?.length ?: 0) <= 160)
+        ArgumentRules.keys(arguments, setOf("project"), setOf("prefix", "offset"))
+        ArgumentRules.length("prefix", arguments["prefix"].orEmpty(), 0..160, "Use a shorter folder prefix.")
         ToolText.offset(arguments)
     }
 

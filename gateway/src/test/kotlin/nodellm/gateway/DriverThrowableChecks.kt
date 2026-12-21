@@ -46,5 +46,23 @@ fun main() {
             check(run.transcript.any { it.role == "tool" && it.content.contains("tool queue is full") }) { "the model was not told why the call did not run" }
         } finally { release.countDown(); broker.close() }
     }
+    // Regression: a call skipped for a full lane was remembered as made, so the model's identical retry was refused as "Repeated call" and the tools closed.
+    ConversationFixture().use { fixture ->
+        val release = CountDownLatch(1)
+        val broker = ToolBroker(ToolPolicy(mapOf(CodeRunTool.NAME to Decision.ALLOW)), object : ToolExecutor {
+            override fun definitions() = listOf(ToolDefinition(CodeRunTool.NAME, CodeRunTool.NAME, true, "Fixture"))
+            override fun execute(tool: String, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution { release.await(); return ToolExecution("1") }
+        }, fixture.keys::active)
+        try {
+            repeat(4) { broker.submit(fixture.first, CodeRunTool.NAME, mapOf("language" to "javascript", "code" to "print(${it + 2})"), "auto_allowed", emptySet(), null) }
+            var step = 0
+            fixture.answer = { _, _ -> if (step++ < 2) CODE_RUN_CALL else "Fatto." }
+            val run = scheduledRun(fixture, listOf(ChatMessage("user", "Esegui.")), project = null)
+            ConversationDriver(fixture.jobs, broker, { change -> change(run) }, { true }).run(run)
+            check(run.state == "COMPLETED") { "${run.state} ${run.error}" }
+            check(run.transcript.count { it.role == "tool" && it.content.contains("tool queue is full") } == 2) { "the identical retry is skipped again for the full lane, not judged a repeat" }
+            check(run.transcript.none { it.role == "tool" && it.content.contains("Not executed again") } && !run.toolsClosed && run.duplicateCalls.isEmpty()) { "a skipped call is not remembered as made" }
+        } finally { release.countDown(); broker.close() }
+    }
     println("Driver throwable checks passed: Errors terminalize the run, call keys cannot collide, a full tool lane is a skip")
 }

@@ -46,7 +46,7 @@ internal class ProjectTransfers(private val now: () -> Long = System::currentTim
     }
 
     @Synchronized fun openImport(owner: String, title: String, total: Int, digest: String): JsonObject {
-        if (total > ProjectLimits.MAX_ARCHIVE_BYTES) throw ProjectLimit("Archives are limited to 4 MiB")
+        if (total > ProjectLimits.MAX_ARCHIVE_BYTES) throw ProjectLimit("Archives are limited to 9 MiB")
         require(total > 0) { "The archive is empty" }
         require(digest.matches(Regex("[a-f0-9]{64}"))) { "The archive checksum must be a SHA-256 hex digest" }
         val id = admit(owner)

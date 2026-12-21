@@ -72,7 +72,8 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), coalesceMillis: Long =
         val id = UUID.randomUUID().toString()
         val bytes = ByteArray(32).also { random.nextBytes(it) }
         val secret = "$id.${Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)}"
-        val key = RegisteredKey(Identity(userId, id, Role.USER, scopes.toSet()), digest(secret), settings.copy(label = name.trim()))
+        val key = RegisteredKey(Identity(userId, id, Role.USER, scopes.toSet()), digest(secret),
+            settings.copy(label = name.trim(), maximumTokensCeiling = settings.maximumTokens, dailyTokenCeiling = settings.dailyTokenLimit))
         save(keys + (id to key))
         keys[id] = key; version++
         return IssuedKey(id, secret)
@@ -122,14 +123,30 @@ class KeyRegistry(records: List<KeyRecord> = emptyList(), coalesceMillis: Long =
     }
     @Synchronized fun updateOwnLimits(identity: Identity, maximumTokens: Int, dailyTokenLimit: Long) {
         check(identity.role == Role.USER) { "Token limits apply to client keys." }; check(active(identity)) { "Identity expired or revoked" }
-        keys.getValue(identity.clientId).settings.copy(maximumTokens = maximumTokens, dailyTokenLimit = dailyTokenLimit).validate()
+        val current = keys.getValue(identity.clientId).settings
+        current.copy(maximumTokens = maximumTokens, dailyTokenLimit = dailyTokenLimit).validate()
+        val ceilingTokens = current.maximumTokensCeiling ?: current.maximumTokens
+        val ceilingDaily = current.dailyTokenCeiling ?: current.dailyTokenLimit
+        require(maximumTokens <= ceilingTokens) { "maximumTokens cannot exceed the limit set by the node owner ($ceilingTokens)." }
+        require(dailyTokenLimit <= ceilingDaily) { "dailyTokenLimit cannot exceed the limit set by the node owner ($ceilingDaily)." }
         update(identity.clientId) { it.copy(maximumTokens = maximumTokens, dailyTokenLimit = dailyTokenLimit) }
     }
 
-    /** Changes only the master-editable limits; usage and lifecycle fields are kept. */
+    /**
+     * Changes only the master-editable limits; usage and lifecycle fields are kept. The submitted limits are what the master sets:
+     * a limit that differs from the key's current value becomes both its value and its ceiling, while a limit sent back unchanged
+     * (an edit of expiry or priority re-sends the form) keeps the ceiling, so a value the client lowered for itself stays below it.
+     * Ceilings carried by [settings] are ignored: they are derived here, never taken from the form.
+     */
     @Synchronized fun configure(actor: Identity, channel: Channel, id: String, settings: ClientSettings) {
         admin(actor, channel); settings.validate()
-        update(id) { check(it.revokedAt == 0L) { "A revoked key cannot be edited." }; it.copy(expiresAt = settings.expiresAt, priority = settings.priority, maximumTokens = settings.maximumTokens, dailyTokenLimit = settings.dailyTokenLimit) }
+        update(id) {
+            check(it.revokedAt == 0L) { "A revoked key cannot be edited." }
+            val tokensCeiling = if (settings.maximumTokens == it.maximumTokens) it.maximumTokensCeiling ?: it.maximumTokens else settings.maximumTokens
+            val dailyCeiling = if (settings.dailyTokenLimit == it.dailyTokenLimit) it.dailyTokenCeiling ?: it.dailyTokenLimit else settings.dailyTokenLimit
+            it.copy(expiresAt = settings.expiresAt, priority = settings.priority, maximumTokens = settings.maximumTokens, dailyTokenLimit = settings.dailyTokenLimit,
+                maximumTokensCeiling = tokensCeiling, dailyTokenCeiling = dailyCeiling)
+        }
     }
     @Synchronized fun reserve(identity: Identity, tokens: Int): TokenLease {
         check(active(identity)) { "Identity expired or revoked" }

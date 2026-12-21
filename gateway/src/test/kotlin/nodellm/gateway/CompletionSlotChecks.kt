@@ -32,7 +32,7 @@ private fun admission(json: Boolean) {
 private fun formatter(kind: String) {
     ConversationFixture().use { fixture ->
         val gate = CountDownLatch(1)
-        fixture.answer = { _, _ -> check(gate.await(5, TimeUnit.SECONDS)); "42" }
+        fixture.answer = { _, _ -> check(gate.await(GATE_SECONDS, TimeUnit.SECONDS)); "42" }
         var fail = true
         val delegate = when (kind) { "messages" -> ChatCompletions.Messages; "responses" -> ChatCompletions.Responses; else -> ChatCompletions.Chat }
         val api = object : ChatCompletions.Api by delegate {
@@ -67,7 +67,7 @@ private fun formatter(kind: String) {
 private fun streamOwnership() {
     ConversationFixture().use { fixture ->
         val gate = CountDownLatch(1)
-        fixture.answer = { _, _ -> check(gate.await(5, TimeUnit.SECONDS)); "42" }
+        fixture.answer = { _, _ -> check(gate.await(GATE_SECONDS, TimeUnit.SECONDS)); "42" }
         val router = ChatCompletions(fixture.jobs, maximumConnections = 1)
         val body = """{"model":"fixture","messages":[{"role":"user","content":"hi"}],"stream":true,"max_tokens":64}""".toByteArray()
         try {
@@ -90,7 +90,7 @@ private fun streamOwnership() {
 private fun masterReservation() {
     ConversationFixture().use { fixture ->
         val gate = CountDownLatch(1)
-        fixture.answer = { _, _ -> check(gate.await(5, TimeUnit.SECONDS)); "42" }
+        fixture.answer = { _, _ -> check(gate.await(GATE_SECONDS, TimeUnit.SECONDS)); "42" }
         val router = ChatCompletions(fixture.jobs, maximumConnections = 1)
         val body = """{"model":"fixture","messages":[{"role":"user","content":"hi"}],"stream":true,"max_tokens":64}""".toByteArray()
         try {

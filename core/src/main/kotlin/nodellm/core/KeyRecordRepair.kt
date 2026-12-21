@@ -20,6 +20,8 @@ internal object KeyRecordRepair {
         revokedAt = base.revokedAt.coerceAtLeast(0), lastUsedAt = base.lastUsedAt.coerceAtLeast(0),
         priority = PriorityLevel.legacyClient(base.priority).weight,
         maximumTokens = base.maximumTokens.coerceIn(1, 2048), dailyTokenLimit = base.dailyTokenLimit.coerceIn(1, 100_000_000),
+        maximumTokensCeiling = (base.maximumTokensCeiling ?: base.maximumTokens).coerceIn(1, 2048),
+        dailyTokenCeiling = (base.dailyTokenCeiling ?: base.dailyTokenLimit).coerceIn(1, 100_000_000),
         usageDay = base.usageDay.coerceAtLeast(0), usedTokens = base.usedTokens.coerceAtLeast(0),
         promptTokens = base.promptTokens.coerceAtLeast(0), completionTokens = base.completionTokens.coerceAtLeast(0),
         requestCount = base.requestCount.coerceAtLeast(0))

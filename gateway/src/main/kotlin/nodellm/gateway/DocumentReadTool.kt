@@ -10,8 +10,9 @@ object DocumentReadTool {
     val schema=ModelTool(NAME,"Read the next part of an uploaded document's extracted text. Use only an attachment ID supplied in the conversation. No OCR, images or binary files.",
         "id","Exact attachment UUID supplied with the document.",listOf("offset" to "Character offset as a decimal string, starting at 0. Use nextOffset from the result for another part."), types = mapOf("offset" to nodellm.core.ArgumentType.Integer(0, 9_999_999)))
     fun validate(arguments: Map<String,String>) {
-        require(arguments.keys==setOf("id","offset"));java.util.UUID.fromString(arguments.getValue("id"))
-        require(arguments.getValue("offset").matches(OFFSET))
+        ArgumentRules.keys(arguments, setOf("id","offset"))
+        ArgumentRules.require(runCatching { java.util.UUID.fromString(arguments.getValue("id")) }.isSuccess) { "id must be the exact attachment UUID supplied with the document." }
+        ArgumentRules.require(arguments.getValue("offset").matches(OFFSET)) { "offset must be a decimal character offset, starting at 0." }
     }
     fun read(store: AttachmentStore,user: String,arguments: Map<String,String>): ToolExecution {
         validate(arguments)

@@ -24,6 +24,10 @@ internal object ConversationGuards {
     /** True when an identical call must not run again in this run: chat only, because Work files change between steps. */
     fun refuses(run: ConversationRun, key: String): Boolean = run.project == null && !run.duplicateCalls.add(key)
 
+    /** Forgets a call that [refuses] admitted but that did not run (full queue, invalid arguments, skipped): the model's identical retry is a
+     *  first attempt, not a "Repeated call" that would close the tools. */
+    fun release(run: ConversationRun, key: String) { run.duplicateCalls.remove(key) }
+
     /** Consecutive identical failures of one call; any other executed call in between resets the count. Returns the new count. */
     fun failureStreak(run: ConversationRun, key: String, failed: Boolean): Int {
         // A file change since the last failure starts a new streak: the same call may now succeed on the changed project.

@@ -15,7 +15,7 @@ object WebViewSmoke {
         var channel: NativeChannel? = null
         var previousChrome: WebChromeClient? = null
         instrumentation.runOnMainSync {
-            web = if (activity == null) LocalWebSurface.create(node.context, loaded = { channel?.attach() }).also { channel = NativeChannel(node, it) }
+            web = if (activity == null) LocalWebSurface.create(node.context, loaded = { _ -> channel?.attach() }).also { channel = NativeChannel(node, it) }
                 else (activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup).getChildAt(0) as WebView
             previousChrome = web.webChromeClient
             check(previousChrome != null) { "Production WebView suppresses confirmation dialogs" }

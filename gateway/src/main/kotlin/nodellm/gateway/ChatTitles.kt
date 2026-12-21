@@ -27,6 +27,16 @@ internal class ChatTitles(private val read: (String,String)->JsonObject?,private
         write(user,"$id.title",updated)
         return decorate(user,chat)
     }
+    companion object {
+        const val FALLBACK = "New chat"
+        /** A stored title on one line: every run of whitespace or control characters (newlines, tabs, line separators) becomes one space, the result
+         *  is trimmed and cut to 120 characters without splitting a surrogate pair. It always passes the rename rule; an empty title is [FALLBACK]. */
+        fun sanitize(raw: String): String {
+            val line = raw.map { if (Character.isISOControl(it) || Character.isWhitespace(it) || Character.isSpaceChar(it) || it == '\u2028' || it == '\u2029') ' ' else it }
+                .joinToString("").replace(Regex(" {2,}"), " ").trim().take(120).let { if (it.lastOrNull()?.isHighSurrogate() == true) it.dropLast(1) else it }.trim()
+            return line.ifEmpty { FALLBACK }
+        }
+    }
     fun prune(user: String,deleted: JsonObject?,remaining: List<JsonObject>) {
         if(deleted==null)return;val id=family(deleted)
         if(remaining.none { family(it)==id })remove(user,"$id.title")

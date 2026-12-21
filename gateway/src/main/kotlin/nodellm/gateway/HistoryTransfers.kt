@@ -16,10 +16,12 @@ internal class HistoryTransfers(private val export: (String,String?,Boolean)->St
     private val entries=mutableMapOf<String,Entry>()
     @Synchronized fun begin(user: String,mode: String,total: Int=0,digest: String="",family: String?=null,versionOnly: Boolean=false,master: Boolean=false): JsonObject {
         entries.entries.removeAll { now()-it.value.created>600000 }
-        if(!master&&entries.values.count { !it.master }>=2||entries.values.any { it.owner==user })throw HistoryBusy()
+        // A committed import only keeps its result for an idempotent retry of the commit: it holds no buffer, so it blocks nobody.
+        val active=entries.values.filter { it.result==null }
+        if(!master&&active.count { !it.master }>=2||active.any { it.owner==user })throw HistoryBusy()
         require(mode in setOf("export","import"))
         val content=if(mode=="export")export(user,family,versionOnly) else ""
-        val count=if(mode=="export")content.toByteArray().size else total
+        val count=if(mode=="export")utf8Length(content) else total
         if(count>HistoryFormat.MAX_BYTES)throw HistoryLimit("Backups are limited to 16 MiB.")
         require(count>0);val hash=if(mode=="export")sha(content) else digest.also { require(it.matches(Regex("[a-f0-9]{64}"))) }
         val id=UUID.randomUUID().toString();entries[id]=Entry(user,mode,count,hash,StringBuilder(content),now(),master=master)
@@ -49,10 +51,28 @@ internal class HistoryTransfers(private val export: (String,String?,Boolean)->St
     @Synchronized fun commit(user: String,id: String): JsonObject {
         val entry=entry(user,id);require(entry.mode=="import")
         entry.result?.let { return it.deepCopy() }
-        val text=entry.text.toString();require(text.toByteArray().size==entry.total&&sha(text)==entry.digest) { "Backup checksum or size mismatch" }
+        val text=entry.text.toString();require(utf8Length(text)==entry.total&&sha(text)==entry.digest) { "Backup checksum or size mismatch" }
         return restore(user,text).also { entry.result=it.deepCopy();entry.text.setLength(0) }
     }
     @Synchronized fun text(user: String,id: String): String = entry(user,id).also { require(it.mode=="export") }.text.toString()
     @Synchronized fun delete(user: String,id: String) { entry(user,id);entries.remove(id) }
-    private fun sha(text: String)=MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it.toInt()and 255) }
+    /** Streams the text through the digest in small pieces (never splitting a surrogate pair): no second copy of a 16 MiB backup. */
+    private fun sha(text: String): String {
+        val digest=MessageDigest.getInstance("SHA-256");var at=0
+        while(at<text.length) {
+            var end=minOf(text.length,at+8192)
+            if(end<text.length&&text[end-1].isHighSurrogate())end--
+            digest.update(text.substring(at,end).toByteArray());at=end
+        }
+        return digest.digest().joinToString("") { "%02x".format(it.toInt()and 255) }
+    }
+    private fun utf8Length(text: String): Int {
+        var bytes=0L;var i=0
+        while(i<text.length) {
+            val c=text[i]
+            bytes+=when { c.code<0x80->1; c.code<0x800->2; c.isHighSurrogate()&&i+1<text.length&&text[i+1].isLowSurrogate()->{ i++;4 }; c.isSurrogate()->1; else->3 } // a lone surrogate encodes as '?'
+            i++
+        }
+        return bytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
 }

@@ -16,7 +16,9 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
                          /** The built-in tools switched on now; read once per run at submit, and named in the prompt only when mcp.call is offered. */
                          private val builtinHints: () -> List<BuiltinToolHint> = { emptyList() },
                          /** The enabled external MCP server names, read once per run at submit beside the built-in switches. */
-                         private val externalHints: () -> List<String> = { emptyList() }) : AutoCloseable {
+                         private val externalHints: () -> List<String> = { emptyList() },
+                         /** Keeps the pictures tools produce in the caller's own store; null keeps none. */
+                         private val attachments: Attachments? = null) : AutoCloseable {
     internal val lock = Any(); private val writes = Any()
     internal val runs = linkedMapOf<String, ConversationRun>()
     private val workers = Executors.newFixedThreadPool(4) { task -> Thread(task, "nodellm-conversation").apply { isDaemon = true } }
@@ -61,7 +63,7 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
         runs[run.id] = run
         scheduled += run.id
         workers.execute {
-            try { ConversationDriver(jobs, tools, { change -> update(run, change) }, { active(run) }, { run.project?.let { projectFiles(run.identity, it) } }).run(run) }
+            try { ConversationDriver(jobs, tools, { change -> update(run, change) }, { active(run) }, attachments, { run.project?.let { projectFiles(run.identity, it) } }).run(run) }
             finally { synchronized(lock) { scheduled.remove(run.id) } }
         }
         run.view()
@@ -69,6 +71,18 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
     fun result(identity: Identity, id: String): Any? = synchronized(lock) {
         if (!eligible(identity)) return null
         runs[id]?.takeIf { it.identity.userId == identity.userId }?.shown() ?: store.read(identity.userId, id)
+    }
+    /**
+     * The visible prose of the model turn a live run is generating, for speaking it while it is written (after its reasoning block, cut before any tool-call markup,
+     * with a reasoning block that the template pre-opened and has not closed yet counting as no text, see [InterruptedTurn.visible]). [LiveText.turn] names that turn
+     * (its job); between two turns it is empty and so is the text. Text is withheld ("") once the run corrects or re-prompts the model ([ConversationRun.correcting]):
+     * what such a turn writes is a draft that the final answer may replace. Null when the run is not live.
+     */
+    fun visibleSoFar(identity: Identity, id: String): LiveText? {
+        val (job, prefilled, correcting) = synchronized(lock) { runs[id]?.takeIf { it.identity.userId == identity.userId && eligible(identity) }?.let { Triple(it.activeJob, it.reasoningPrefilled, it.correcting()) } } ?: return null
+        if (job == null) return LiveText("", "")
+        val text = if (correcting) "" else InterruptedTurn.streamed(jobs, identity, job)?.let { InterruptedTurn.visible(it, prefilled) }.orEmpty()
+        return LiveText(job, text)
     }
     /** Reads the journal without the engine lock; live runs are copied under the lock only for the listed ids. */
     fun list(identity: Identity): List<Any> {
@@ -94,7 +108,11 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
     }
     /** Cancels outside the engine lock: the terminal write happens first, then the job and tool are stopped. */
     private fun cancelRun(run: ConversationRun, reason: String? = null) {
-        update(run) { state = "CANCELLED"; reason?.let { error = it }; event("cancelled") }
+        // The streamed text of the turn in progress is read before the stop: it becomes the answer so far (see [InterruptedTurn]).
+        val streaming = synchronized(lock) { run.activeJob }
+        val partial = streaming?.let { InterruptedTurn.streamed(jobs, run.identity, it) }
+        // The turn may have completed since the read: its text is then already in the transcript and must not be kept again.
+        update(run) { state = "CANCELLED"; reason?.let { error = it }; InterruptedTurn.keepStreamed(this, streaming, partial); event("cancelled") }
         val (job, tool) = synchronized(lock) { run.activeJob to run.activeTool }
         job?.let { jobs.cancel(run.identity, it) }; tool?.let { tools.cancel(run.identity, it) }
     }
@@ -154,3 +172,6 @@ class ConversationEngine(private val jobs: JobEngine, private val tools: ToolBro
         check(workers.awaitTermination(5, TimeUnit.SECONDS)) { "The orchestrator did not stop" }
     }
 }
+
+/** The visible prose written so far by the model turn [turn] of a live run (see [ConversationEngine.visibleSoFar]). */
+data class LiveText(val turn: String, val visible: String)

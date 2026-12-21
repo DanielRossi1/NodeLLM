@@ -55,9 +55,23 @@ private fun keepCutsOnlyTheLoop() {
     check(ConversationRepetition.keep("$LOOP<function name=\"other\">") == "$LOOP<function name=\"other\">") { "distinct calls are kept" }
 }
 
+/** A prose loop (no call markup) keeps its first occurrence only; the run still completes with that text. */
+private fun proseLoopIsTrimmed() {
+    val sentence = "The capital of France is Paris."
+    check(ConversationRepetition.keep("Intro line. $sentence ".plus("$sentence ".repeat(6))) == "Intro line. $sentence") { "single-sentence loop" }
+    check(ConversationRepetition.keep("Answer one.\nAnswer two.\nAnswer one.\nAnswer two.\nAnswer one.\nAnswer ") == "Answer one.\nAnswer two.") { "multi-line loop" }
+    check(ConversationRepetition.keep("First, a point. Then a different point. Finally a third point.") == "First, a point. Then a different point. Finally a third point.") { "prose without a repeat is whole" }
+    check(ConversationRepetition.keep("ok. ok. fine") == "ok. ok. fine") { "a short echo is not a loop" }
+    ConversationFixture().use { fixture ->
+        fixture.answer = { _, _ -> fixture.finishReason = FinishReason.REPETITION; "Paris is the capital. ".repeat(40) }
+        val terminal = fixture.terminal(fixture.submit(tools = emptyList()))
+        check(terminal["state"].asString == "COMPLETED" && terminal["output"].asString == "Paris is the capital.") { "prose loop reduced to one copy: ${terminal["output"]}" }
+    }
+}
+
 fun main() {
     val failures = listOf("kept call" to ::repeatedCallKeepsEarlierCall, "visible text" to ::repeatedMarkupKeepsVisibleText,
-        "blank" to ::blankRepetitionGivesHonestAnswer, "twice" to ::secondRepetitionInARowFails, "keep" to ::keepCutsOnlyTheLoop)
+        "blank" to ::blankRepetitionGivesHonestAnswer, "twice" to ::secondRepetitionInARowFails, "keep" to ::keepCutsOnlyTheLoop, "prose" to ::proseLoopIsTrimmed)
         .mapNotNull { (name, test) -> runCatching(test).exceptionOrNull()?.let { "$name: ${it.message}" } }
     check(failures.isEmpty()) { failures.joinToString("\n") }
     println("ConversationRepetitionChecks passed")

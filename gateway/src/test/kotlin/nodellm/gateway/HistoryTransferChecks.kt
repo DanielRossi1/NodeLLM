@@ -49,7 +49,7 @@ fun main() {
     request("DELETE","/api/history/transfers/$importId")
     val restored=UserWorkspace(root);val copies=result.getAsJsonArray("chatIds").map { restored.chat(user,it.asString)!! }
     val work=copies.filter { it.has("projectId") };check(work.size==2&&work.map { it.get("projectId").asString }.distinct().size==1)
-    check(copies.single { !it.has("projectId") }.get("title").asString=="Normal\n🚀")
+    check(copies.single { !it.has("projectId") }.get("title").asString=="Normal 🚀") // saved on one line (newlines become a space); the emoji survives the round trip
     check(work.all { it.get("archived").asBoolean&&it.get("title").asString=="Renamed work" })
     val child=work.first { it.has("parentId") };check(child.get("parentId").asString in work.map { it.get("id").asString })
     check(child.get("id")!=branch.get("id")&&child.get("projectId").asString!=projectId)

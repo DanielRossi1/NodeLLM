@@ -16,13 +16,30 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
               private val nodeInfo: () -> Map<String, Any> = { emptyMap() },
               private val limiter: RequestRateLimiter = RequestRateLimiter(),
               private val polls: RequestRateLimiter = RequestRateLimiter(RequestLimits.POLL_PER_KEY_PER_MINUTE),
-              private val attachmentTransfers: RequestRateLimiter = RequestRateLimiter(RequestLimits.ATTACHMENT_PER_KEY_PER_MINUTE, RequestLimits.ATTACHMENT_BURST), private val images: ImageEngine? = null) {
+              private val attachmentTransfers: RequestRateLimiter = RequestRateLimiter(RequestLimits.ATTACHMENT_PER_KEY_PER_MINUTE, RequestLimits.ATTACHMENT_BURST), private val images: ImageEngine? = null,
+              private val speech: SpeechService? = null, private val activeSpeech: ActiveSpeechModel? = null,
+              /** Text-to-speech jobs (docs/tts-plan.md); null when the runtime has no voice engine. */
+              private val tts: TtsService? = null,
+              /** The phone's own language tag (the master's speech default when the profile says Automatic); null when unknown. */
+              private val phoneLanguage: () -> String? = { null }) {
     private val personal = WorkspaceRoutes(workspace, skillContext, { engine.models.firstOrNull()?.defaultGeneration }, conversations?.let(::ConversationRunCleanup) ?: RunOwnerCleanup.NONE) { identity -> if (identity.role == Role.MASTER) masterOutputLimit() else keys.requestMaximum(identity) ?: 512 }
     private val admissions = AdmissionRoutes()
     private val completions = ChatCompletions(engine, completionTimeoutMillis, personalize = { identity, request -> personal.personalize(identity, request, skills?.selection(identity, null, true)) })
     private val tokens = TokenRoutes(engine, { identity, request -> personal.personalize(identity, request, skills?.selection(identity, null, true)) })
     private val promptRoutes = PromptRoutes(prompts); private val toolRoutes = ToolRoutes(tools); private val knowledgeRoutes = KnowledgeRoutes(knowledge)
+    private val audioCalls = ConcurrencyGate(TranscriptionRoutes.AUDIO_CALLS_PER_KEY)
     private val attachmentRoutes = AttachmentRoutes(attachments); private val conversationRoutes by lazy { ConversationRoutes(conversations, personal, knowledge, ::expand, skills, attachments?.images) }; private val imageRoutes = ImageRoutes(images, images?.attachments)
+    private fun speechPreference(identity: Identity): String? =
+        SpeechLanguage.preferred(workspace.profile(identity.userId), if (identity.role == Role.MASTER) phoneLanguage() else null)
+    private val speechSessions = SpeechLanguageSessions()
+    private val transcriptionRoutes = TranscriptionRoutes(speech, ::speechPreference,
+        { activeSpeech?.current()?.multilingual ?: true }, speechSessions, audioCalls)
+    private val speechSynthesisRoutes = SpeechSynthesisRoutes(tts, ::speechPreference, audioCalls)
+    private val voiceRoutes by lazy { VoiceRoutes(speech, conversations, ::startConversationRun, ::speechPreference, { activeSpeech?.current()?.multilingual ?: true }, { tts?.speakHint() ?: emptyMap() }, speechSessions) }
+    /** The voice turn of `POST /api/voice/turn` for the app's own hands-free loop (no HTTP): see [VoiceRoutes.startInProcess]. */
+    fun startVoiceTurn(identity: Identity, audio: DecodedAudio, language: String?, requestJson: String?, session: String? = null): VoiceStart = voiceRoutes.startInProcess(identity, audio, language, requestJson, session)
+    fun voiceTurnFinished(turn: VoiceTurn) = voiceRoutes.finished(turn)
+
     companion object {
         private val OBSERVED_PATH = Regex("/api/(?:jobs|conversations/runs)/([0-9a-f-]{36})")
         /** `Authorization: Bearer …`, or the `x-api-key` header sent by Messages API SDKs; Authorization wins. */
@@ -39,13 +56,25 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
             else -> Reply.error(401, "UNAUTHORIZED", "Missing, invalid or revoked key.")
         }
     }
-    fun dispatch(method: String, path: String, authorization: String?,
-                 contentType: String?, body: ByteArray = byteArrayOf(), allowStreaming: Boolean = true): Reply {
+    /**
+     * Authentication plus the key's request budget, answered before the body is read: a rejected or rate-limited request never costs a read
+     * of up to the route's body limit. A request that passes must then be dispatched with `preflighted = true` so it is not counted twice.
+     */
+    fun preflight(method: String, path: String, authorization: String?): Reply? {
         rejection(authorization)?.let { return it }
         val secret = authorization?.removePrefix("Bearer ") ?: return Reply.error(401, "UNAUTHORIZED", "Missing, invalid or revoked key.")
         val identity = keys.authenticate(secret) ?: return Reply.error(401, "UNAUTHORIZED", "Missing, invalid or revoked key.")
         if (identity.role != Role.MASTER) budget(method, path).take(secret)?.let { return Reply.rateLimited(it) }
-        return route(identity, method, path, contentType, body, allowStreaming, false)
+        return null
+    }
+    fun dispatch(method: String, path: String, authorization: String?,
+                 contentType: String?, body: ByteArray = byteArrayOf(), allowStreaming: Boolean = true, preflighted: Boolean = false,
+                 /** Whether the HTTP client is still connected; routes that block a worker on a job stop it when this turns false (see [ClientPresence]). */
+                 connected: () -> Boolean = { true }): Reply {
+        if (!preflighted) preflight(method, path, authorization)?.let { return it }
+        val secret = authorization?.removePrefix("Bearer ") ?: return Reply.error(401, "UNAUTHORIZED", "Missing, invalid or revoked key.")
+        val identity = keys.authenticate(secret) ?: return Reply.error(401, "UNAUTHORIZED", "Missing, invalid or revoked key.")
+        return ClientPresence.with(connected) { route(identity, method, path, contentType, body, allowStreaming, false) }
     }
     private fun budget(method: String, path: String) = when (RequestLimits.budgetOf(method, path)) {
         RequestBudget.GENERATION -> limiter; RequestBudget.STATUS_POLL -> polls; RequestBudget.ATTACHMENT_TRANSFER -> attachmentTransfers }
@@ -59,7 +88,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
     }
     private fun route(identity: Identity, method: String, path: String, contentType: String?,
                       received: ByteArray, allowStreaming: Boolean, native: Boolean): Reply {
-        if (!AttachmentRoutes.isChunk(method, path) && runCatching { JsonDepth.enforce(received) }.isFailure)
+        if (!AttachmentRoutes.isChunk(method, path) && !AudioPaths.isUpload(method, path) && runCatching { JsonDepth.enforce(received) }.isFailure)
             return Reply.error(400, "JSON_TOO_DEEP", "JSON nesting exceeds ${JsonDepth.MAXIMUM} levels.")
         admissions.handle(identity, method, path, contentType, received) { clean ->
             route(identity, method, path, contentType, clean, allowStreaming, native)
@@ -77,6 +106,9 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         toolRoutes.handle(identity, native, method, path, contentType, body)?.let { return it }
         tokens.handle(identity, method, path, contentType, body)?.let { return it }
         attachmentRoutes.handle(identity, method, path, contentType, body)?.let { return it }; imageRoutes.handle(identity, method, path, contentType, body)?.let { return it }
+        transcriptionRoutes.handle(identity, method, path, contentType, body)?.let { return it }
+        speechSynthesisRoutes.handle(identity, method, path, body)?.let { return it }
+        voiceRoutes.handle(identity, method, path, contentType, body, allowStreaming)?.let { return it }
         knowledgeRoutes.handle(identity, method, path, body)?.let { return it }
         conversationRoutes.handle(identity, method, path, contentType, body)?.let { return it }
         return when {
@@ -88,7 +120,8 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
             path == "/api/capabilities" && method == "GET" -> Reply.json(200,
                 mapOf("runtimeReady" to engine.models.isNotEmpty(), "models" to engine.models,
                     "imageInput" to (attachments?.imageInputReason() == null && attachments != null), "videoInput" to false,
-                    "imageInputReason" to if (native) attachments?.imageInputReason() else null,"documentInput" to (attachments!=null), "imageModel" to images?.loaded?.let { mapOf("id" to it.id, "name" to it.name, "family" to it.family) },
+                    "imageInputReason" to if (native) attachments?.imageInputReason() else null,"documentInput" to (attachments!=null), "imageModel" to images?.loaded?.let { mapOf("id" to it.id, "name" to it.name, "family" to it.family) }, "speechToText" to (speech?.status(native) ?: mapOf("available" to false, "reason" to "Speech-to-text is unavailable on this runtime.")),
+                    "textToSpeech" to (tts?.status(native) ?: mapOf("available" to false, "code" to TtsEngineHolder.CODE_ENGINE_UNAVAILABLE, "reason" to "Text-to-speech is unavailable on this runtime.")),
                     "tools" to (tools?.definitions(identity)?.filter { it["available"] == true }?.map { it["id"] } ?: emptyList<String>())))
             path == "/api/status" -> if (native && method == "GET") Reply.json(200, nodeInfo())
                 else Reply.error(403, "NATIVE_MASTER_REQUIRED", "Server status is restricted to the app on the phone.")
@@ -107,9 +140,13 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         }
     }
 
+    /** A voice turn starts its model run through the same route as a typed message. */
+    private fun startConversationRun(identity: Identity, body: ByteArray): Reply =
+        conversationRoutes.handle(identity, "POST", "/api/conversations/runs", "application/json", body) ?: Reply.error(503, "CONVERSATIONS_UNAVAILABLE", "The orchestrator is unavailable on this runtime.")
+
     private fun job(method: String, path: String, identity: Identity): Reply {
         val id = path.removePrefix("/api/jobs/")
-        if (method == "DELETE") return if (engine.cancel(identity, id) || images?.cancel(identity, id) == true) Reply.json(200, mapOf("cancelled" to true)) else missing()
+        if (method == "DELETE") return if (engine.cancel(identity, id)) Reply.json(200, mapOf("cancelled" to true)) else missing()
         if (method != "GET") return missing()
         return engine.result(identity, id)?.let { Reply.json(200, it) } ?: images?.result(identity, id)?.let { Reply.json(200, it) } ?: missing()
     }
@@ -145,6 +182,7 @@ class Gateway(private val keys: KeyRegistry, val engine: JobEngine,
         catch (error: UsageLimit) { return Reply.error(429, "TOKEN_BUDGET_EXCEEDED", error.message ?: "Token budget exhausted.") }
         catch (error: ContextBudgetExceeded) { Reply.error(400, "CONTEXT_LIMIT", error.message ?: "The request exceeds the context limit.") }
         catch (_: IllegalArgumentException) { Reply.error(400, "MODEL_UNAVAILABLE", ChatCompletions.MODEL_UNAVAILABLE) }
+        catch (_: IdentityRevoked) { identityRevoked() }
         catch (error: Exception) { EngineFailureLog.unexpected("submission", error); Reply.error(503, "ENGINE_UNAVAILABLE", "Engine or personal preferences unavailable.") }
     }
 }

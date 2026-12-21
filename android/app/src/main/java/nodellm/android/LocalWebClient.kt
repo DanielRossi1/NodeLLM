@@ -6,7 +6,7 @@ import android.webkit.*
 import nodellm.gateway.WebAssets
 import nodellm.core.ExternalLinks
 
-class LocalWebClient(private val context: Context, private val loaded: () -> Unit = {},
+class LocalWebClient(private val context: Context, private val loaded: (WebView) -> Unit = {},
                      /** Answers a dead renderer: true when the owner replaced the WebView, so the app keeps running. */
                      private val rendererGone: (WebView, RenderProcessGoneDetail) -> Boolean = { _, _ -> false }) : WebViewClient() {
     override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean = rendererGone(view, detail)
@@ -20,7 +20,7 @@ class LocalWebClient(private val context: Context, private val loaded: () -> Uni
         return true
     }
     override fun onPageFinished(view: WebView, url: String) {
-        if (local(android.net.Uri.parse(url))) loaded()
+        if (local(android.net.Uri.parse(url))) loaded(view)
     }
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, errorResponse: WebResourceResponse) {
         if (local(request.url) && errorResponse.statusCode >= 400)

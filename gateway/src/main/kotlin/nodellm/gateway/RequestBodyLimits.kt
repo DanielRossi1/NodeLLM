@@ -8,6 +8,7 @@ object RequestBodyLimits {
     fun maximumBytes(method: String, path: String, contentType: String?): Int = when {
         AttachmentRoutes.isChunk(method, path) ->
             if (AttachmentRoutes.isRawContent(contentType)) AttachmentRoutes.RAW_CHUNK_BYTES else AttachmentRoutes.CHUNK_BODY_BYTES
+        AudioPaths.isUpload(method, path) -> AudioLimits.BODY_BYTES
         TokenLimits.isTokenPath(path) -> TokenLimits.BODY_BYTES
         ProjectRoutes.isFileWrite(method, path) -> ProjectLimits.MAX_FILE_RECORD_BYTES
         else -> DEFAULT_BYTES

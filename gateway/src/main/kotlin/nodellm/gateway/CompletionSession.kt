@@ -24,7 +24,7 @@ class CompletionSession(private val engine: JobEngine, private val identity: Ide
         val generated = filter.accept(update.text) + if (update.terminal && !filter.stopped) filter.finish() else ""
         // Framing accompanies actual visible text only; empty completion/failure must not create content.
         val text = if (generated.isNotEmpty() && prefix.isNotEmpty()) (prefix + generated).also { prefix = "" } else generated
-        if (filter.stopped && !wasStopped) engine.cancel(identity, id)
+        if (filter.stopped && !wasStopped) engine.cancelOwn(identity, id)
         if (!update.terminal) return update.copy(text = text)
         if (filter.stopped) return update.copy(state = JobState.COMPLETED, text = text, error = null,
             outcome = (update.outcome ?: settledOutcome())?.copy(reason = FinishReason.STOP) ?: GenerationOutcome(FinishReason.STOP))
@@ -55,6 +55,6 @@ class CompletionSession(private val engine: JobEngine, private val identity: Ide
     }
     /** Cancels the job if it still runs (client gone, error), then frees the slot; later calls do nothing. */
     override fun close() {
-        if (closed.compareAndSet(false, true)) try { engine.cancel(identity, id) } finally { release() }
+        if (closed.compareAndSet(false, true)) try { engine.cancelOwn(identity, id) } finally { release() }
     }
 }

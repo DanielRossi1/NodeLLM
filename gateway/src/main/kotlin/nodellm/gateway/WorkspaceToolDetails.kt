@@ -13,7 +13,7 @@ internal object WorkspaceToolDetails {
     const val MAX_TEXT_BYTES = 32_768
     private val required = setOf("name", "arguments", "state", "approval", "startedAt")
     private val optional = setOf("endedAt", "output", "sources", "truncated", "failed", "stdout", "stderr", "change",
-        "language", "source", "exception", "exitStatus", "timedOut", "bound", "approvalExpiresAt", "thumbnail")
+        "language", "source", "exception", "exitStatus", "timedOut", "bound", "approvalExpiresAt", "thumbnail", "imageIds")
     private val states = setOf("WAITING_INPUT", "WAITING_APPROVAL", "QUEUED", "RUNNING", "COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED")
     private val approvals = setOf("PENDING", "AUTHORIZED", "UNRESOLVED")
     private val changeRequired = setOf("path", "version", "beforeSha", "afterSha", "diff", "diffTruncated")
@@ -51,6 +51,12 @@ internal object WorkspaceToolDetails {
         if (value.has("approvalExpiresAt")) FieldRules.number(value, "approvalExpiresAt", 1, MAX_EPOCH, "toolDetails")
         // Browser card: a small JPEG preview made for the user; it is never sent to the model.
         if (value.has("thumbnail")) FieldRules.check(FieldRules.bounded(value, "thumbnail", 24_000, "toolDetails").startsWith("data:image/jpeg;base64,"), "toolDetails.thumbnail", "must be a JPEG data URL")
+        // Pictures a tool produced: attachment IDs in the owner's store, shown as thumbnails by the existing attachment preview.
+        if (value.has("imageIds")) {
+            val ids = value.get("imageIds")
+            FieldRules.check(ids.isJsonArray && ids.asJsonArray.size() in 1..ToolImage.MAXIMUM_PER_RESULT && ids.asJsonArray.all { id ->
+                id.isJsonPrimitive && id.asJsonPrimitive.isString && runCatching { java.util.UUID.fromString(id.asString) }.isSuccess }, "toolDetails.imageIds", "must be 1 to ${ToolImage.MAXIMUM_PER_RESULT} attachment IDs")
+        }
         if (value.has("bound")) validateBound(FieldRules.obj(value, "bound", "toolDetails"))
         if (value.has("change")) validateChange(FieldRules.obj(value, "change", "toolDetails"))
         if (value.has("sources")) validateSources(value)

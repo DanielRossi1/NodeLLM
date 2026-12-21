@@ -12,7 +12,9 @@ class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (I
         if (!path.startsWith("/api/history/") && path != "/api/projects" && !path.startsWith("/api/projects/") && path != "/api/profile" && path != "/api/chats" && !path.startsWith("/api/chats/")) return null
         if (identity.role == Role.USER && "inference:submit" !in identity.scopes) return Reply.error(403, "SCOPE_REQUIRED", "The key cannot use workspace data.")
         return try {
-            if (body.size > 65_536) return Reply.error(413, "BODY_TOO_LARGE", "The conversation exceeds 64 KiB: create a new chat.")
+            val limit = RequestBodyLimits.maximumBytes(method, path, type)
+            if (body.size > limit) return if (ProjectRoutes.isFileWrite(method, path)) RequestBodyLimits.tooLarge(limit)
+                else Reply.error(413, "BODY_TOO_LARGE", "The conversation exceeds ${limit / 1024} KiB: create a new chat.")
             if (method in setOf("PATCH", "POST", "PUT") && type?.substringBefore(';') != "application/json")
                 return Reply.error(415, "JSON_REQUIRED", "JSON is required.")
             val user = identity.userId
@@ -79,7 +81,7 @@ class WorkspaceRoutes(private val storage: UserWorkspace, private val skills: (I
         catch (error: WorkspaceFieldInvalid) { Reply.error(400, "INVALID_WORKSPACE", error.message!!) }
         catch (error: InvalidField) { Reply.error(400, "INVALID_WORKSPACE", error.message!!) }
         catch (_: IllegalArgumentException) { Reply.error(400, "INVALID_WORKSPACE", if(path.startsWith("/api/history/")) "Invalid history backup or transfer. Use a NodeLLM version 1 JSON backup with valid records and checksum." else "Invalid personal data or conversation.") }
-        catch (_: Exception) { Reply.error(503, "WORKSPACE_UNAVAILABLE", if(path.startsWith("/api/projects")) "Could not access project storage. Check free space." else "Could not save. Check free storage and the 100-chat limit.") }
+        catch (_: Exception) { Reply.error(503, "WORKSPACE_UNAVAILABLE", if(path.startsWith("/api/projects")) "Could not access project storage. Check free space." else "Could not save. Check free storage.") }
     }
     fun historyEnabled(identity: Identity) = storage.profile(identity.userId).get("historyEnabled").asBoolean
     fun ownsProject(identity: Identity, id: String) = storage.ownsProject(identity.userId, id)

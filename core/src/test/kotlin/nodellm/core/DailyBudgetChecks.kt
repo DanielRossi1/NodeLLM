@@ -34,9 +34,31 @@ fun main() {
     val counted = keys.reserve(anna, 30); counted.finish(GenerationOutcome(FinishReason.CANCELLED, 0, 0))
     check(settings().requestCount == before.requestCount + 1) { "an admitted request that is cancelled still counts" }
     // A client key sets its own limits within the validated bounds; the master has no record to set.
-    keys.updateOwnLimits(anna, 10, 1000L)
-    check(settings().maximumTokens == 10 && settings().dailyTokenLimit == 1000L) { "own limits apply: ${settings()}" }
-    check(keys.ownLimits(anna) == Triple(10, 1000L, 45L)) { "own limits readable with today's usage: ${keys.ownLimits(anna)}" }
+    keys.updateOwnLimits(anna, 10, 100L)
+    check(settings().maximumTokens == 10 && settings().dailyTokenLimit == 100L) { "own limits apply: ${settings()}" }
+    // The master's limits are a ceiling: a client may lower and raise back, never above them.
+    check(runCatching { keys.updateOwnLimits(anna, 201, 100L) }.exceptionOrNull() is IllegalArgumentException) { "maximumTokens above the master's ceiling refused" }
+    check(runCatching { keys.updateOwnLimits(anna, 10, 151L) }.exceptionOrNull() is IllegalArgumentException) { "dailyTokenLimit above the master's ceiling refused" }
+    keys.updateOwnLimits(anna, 200, 150L)
+    check(settings().maximumTokens == 200 && settings().dailyTokenLimit == 150L) { "raising back to the ceiling is allowed" }
+    keys.updateOwnLimits(anna, 10, 100L)
+    keys.configure(master, Channel.NATIVE, anna.clientId, settings().copy(maximumTokens = 300, dailyTokenLimit = 500L))
+    keys.updateOwnLimits(anna, 300, 500L)
+    keys.configure(master, Channel.NATIVE, anna.clientId, settings().copy(maximumTokens = 10, dailyTokenLimit = 100L))
+    check(keys.ownLimits(anna) == Triple(10, 100L, 45L)) { "own limits readable with today's usage: ${keys.ownLimits(anna)}" }
+    check(runCatching { keys.updateOwnLimits(anna, 11, 100L) }.isFailure) { "the master lowering the limits lowers the ceiling" }
+    check(keys.ownLimits(anna) == Triple(10, 100L, 45L)) { "own limits readable with today's usage: ${keys.ownLimits(anna)}" }
+    // Re-sending unchanged limits (an expiry or priority edit) must not turn a client's self-lowered limit into its ceiling.
+    keys.configure(master, Channel.NATIVE, anna.clientId, ClientSettings(maximumTokens = 300, dailyTokenLimit = 500L))
+    keys.updateOwnLimits(anna, 50, 200L)
+    keys.configure(master, Channel.NATIVE, anna.clientId, settings().copy(expiresAt = 0, priority = settings().priority, maximumTokens = 50, dailyTokenLimit = 200L))
+    keys.updateOwnLimits(anna, 300, 500L)
+    check(settings().maximumTokens == 300 && settings().dailyTokenLimit == 500L) { "unrelated master edit kept the ceiling: ${settings()}" }
+    keys.updateOwnLimits(anna, 50, 200L)
+    keys.configure(master, Channel.NATIVE, anna.clientId, ClientSettings(maximumTokens = 80, dailyTokenLimit = 200L))
+    check(runCatching { keys.updateOwnLimits(anna, 81, 200L) }.isFailure) { "a changed limit is the new ceiling" }
+    keys.updateOwnLimits(anna, 80, 500L)  // the unchanged daily limit kept its ceiling
+    keys.updateOwnLimits(anna, 80, 200L)
     check(runCatching { keys.updateOwnLimits(anna, 0, 1000L) }.isFailure) { "invalid own limits refused" }
     check(runCatching { keys.updateOwnLimits(master, 10, 1000L) }.isFailure) { "master has no client limits to set" }
     println("Daily budget checks passed: midnight settlement, same-day settlement, refused requests are not counted")

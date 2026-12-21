@@ -7,14 +7,29 @@ import com.google.gson.JsonObject
  * invalid arguments throw IllegalArgumentException, which becomes a failed call. Handlers are pure apart from the
  * injected sources they were built with. [description] is at most 200 characters, written for small models.
  * [service] is set for a bridge to an Android service: the tool is hidden and refused until the owner switches it on.
+ * A tool that returns pictures is created with [withImages]; the node stores them for the caller (see [ToolOutput]).
  */
-class BuiltinTool(val name: String, val description: String, inputSchema: String, val service: BuiltinService? = null,
-                  val handler: (JsonObject) -> String) {
+class BuiltinTool private constructor(private val produce: (JsonObject) -> ToolOutput, val name: String, val description: String, inputSchema: String,
+                                      val service: BuiltinService?) {
+    constructor(name: String, description: String, inputSchema: String, service: BuiltinService? = null, handler: (JsonObject) -> String) :
+        this({ arguments -> ToolOutput(handler(arguments)) }, name, description, inputSchema, service)
+
     val schema: JsonObject = ModelJson.parse(inputSchema).asJsonObject
+    /** The text the model reads; for a tool that returns pictures, its text only. */
+    val handler: (JsonObject) -> String = { arguments -> produce(arguments).text }
 
     init {
         require(name.matches(Regex("[a-z_]{1,32}"))) { "A built-in tool name is lowercase letters and underscores" }
         require(description.length in 1..200) { "A built-in tool description is 1 to 200 characters" }
+    }
+
+    /** Runs the tool and returns its text with the pictures it produced. */
+    fun output(arguments: JsonObject): ToolOutput = produce(arguments)
+
+    companion object {
+        /** A tool whose handler returns [ToolOutput]: text for the model and pictures for the caller. Same naming and argument rules as the plain constructor. */
+        fun withImages(name: String, description: String, inputSchema: String, service: BuiltinService? = null, handler: (JsonObject) -> ToolOutput): BuiltinTool =
+            BuiltinTool(handler, name, description, inputSchema, service)
     }
 }
 
@@ -24,7 +39,8 @@ class BuiltinTool(val name: String, val description: String, inputSchema: String
  * external servers. The master can disable it and its tools; it cannot be removed, and its tools grant no permissions.
  * Android service bridges are read-only tools with an owner switch per service ([BuiltinService]).
  */
-class BuiltinTools(private val registry: List<BuiltinTool>, val permissions: ServicePermissions = ServicePermissions.NONE) {
+class BuiltinTools(private val registry: List<BuiltinTool>, val permissions: ServicePermissions = ServicePermissions.NONE,
+                   internal val switches: ServiceSwitchView = ServiceSwitchView()) {
     init { require(registry.map { it.name }.distinct().size == registry.size) { "Built-in tool names must be unique" } }
 
     fun all(): List<BuiltinTool> = registry
@@ -40,7 +56,7 @@ class BuiltinTools(private val registry: List<BuiltinTool>, val permissions: Ser
 
         fun standard(clock: () -> Long = System::currentTimeMillis, device: DeviceStatusSource = DeviceStatusSource.NONE,
                      sources: ServiceSources = ServiceSources.NONE): BuiltinTools =
-            BuiltinTools(BuiltinToolSet.all(clock, device, sources), sources.permissions)
+            ServiceSwitchView().let { switches -> BuiltinTools(BuiltinToolSet.all(clock, device, sources, switches = switches), sources.permissions, switches) }
     }
 }
 
@@ -51,12 +67,15 @@ class BuiltinTools(private val registry: List<BuiltinTool>, val permissions: Ser
 internal class BuiltinConnection(private val tools: BuiltinTools, private val switchedOn: Set<BuiltinService> = emptySet()) : McpConnection {
     override fun tools(): List<McpClient.Tool> = tools.all().filter(::offered).map { McpClient.Tool(it.name, it.description, it.schema) }
 
-    override fun call(name: String, arguments: JsonObject): Pair<String, Boolean> {
-        val tool = tools.find(name) ?: return "Unknown built-in tool: $name" to true
-        tool.service?.takeIf { it !in switchedOn }?.let { return it.offText to true }
-        return try { tool.handler(arguments) to false }
-        catch (error: IllegalArgumentException) { (error.message ?: "Invalid arguments.") to true }
-        catch (error: ServicePermissionDenied) { (error.message ?: "Android permission not granted.") to true }
+    override fun call(name: String, arguments: JsonObject): Pair<String, Boolean> = callWithImages(name, arguments).let { it.text to it.failed }
+
+    override fun callWithImages(name: String, arguments: JsonObject): McpToolResult {
+        val tool = tools.find(name) ?: return McpToolResult("Unknown built-in tool: $name", true)
+        tool.service?.takeIf { it !in switchedOn }?.let { return McpToolResult(it.offText, true) }
+        return try { tool.output(arguments).let { McpToolResult(it.text, false, it.images.take(ToolImage.MAXIMUM_PER_RESULT)) } }
+        catch (error: IllegalArgumentException) { McpToolResult(error.message ?: "Invalid arguments.", true) }
+        catch (error: ServicePermissionDenied) { McpToolResult(error.message ?: "Android permission not granted.", true) }
+        catch (error: ServiceUnavailable) { McpToolResult(error.message ?: "Not available on this device.", true) }
     }
 
     private fun offered(tool: BuiltinTool): Boolean = tool.service == null || tool.service in switchedOn

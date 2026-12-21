@@ -11,10 +11,15 @@ internal object BuiltinToolSet {
     private val WHITESPACE = Regex("\\s+")
     private const val BYTES_PER_GB = 1_000_000_000.0
 
-    fun all(clock: () -> Long, device: DeviceStatusSource, sources: ServiceSources, zone: ZoneId = ZoneId.systemDefault()): List<BuiltinTool> =
+    fun all(clock: () -> Long, device: DeviceStatusSource, sources: ServiceSources, zone: ZoneId = ZoneId.systemDefault(),
+            switches: ServiceSwitchView = ServiceSwitchView()): List<BuiltinTool> =
         listOf(calc(), utcTime(clock), wordCount(), deviceStatus(device),
             CalendarBridge.tool(sources.calendar, clock, zone), ContactsBridge.tool(sources.contacts),
-            LocationBridge.tool(sources.location), NetworkBridge.tool(sources.network))
+            LocationBridge.tool(sources.location), NetworkBridge.tool(sources.network),
+            MicrophoneBridge.transcribeTool(sources.transcription), MicrophoneBridge.levelTool(sources.microphone),
+            SensorsBridge.tool(sources.sensors), CameraBridge.tool(sources.camera, clock)) +
+            CalendarWriteBridge.tool(sources.calendarWrite, zone) + AlarmBridge.tools(sources.alarms) +
+            SmsBridge.tool(sources.sms, sources.contacts, switches)
 
     fun calc() = BuiltinTool("calc",
         "Exact arithmetic: add, subtract, multiply, divide, remainder, power, sqrt, abs, min, max, round. Use for any calculation. Not for text, dates or unit conversion.",
@@ -71,6 +76,23 @@ internal object BuiltinToolSet {
         require(number >= range.first && number <= range.last) { "$field must be from ${range.first} to ${range.last}" }
         return number.toInt()
     }
+
+    /** A required whole number within [range]: absent is refused, the rest as [integer]. */
+    internal fun requiredInteger(arguments: JsonObject, field: String, range: IntRange): Int {
+        require(arguments.has(field)) { "$field is required" }
+        return integer(arguments, field, range.first, range)
+    }
+
+    /** An optional true or false; absent is [default]. Text such as "true" is refused. */
+    internal fun boolean(arguments: JsonObject, field: String, default: Boolean): Boolean {
+        val value = arguments.get(field) ?: return default
+        require(value.isJsonPrimitive && value.asJsonPrimitive.isBoolean) { "$field must be true or false" }
+        return value.asBoolean
+    }
+
+    /** An optional text argument, bounded; blank text counts as absent. */
+    internal fun optionalString(arguments: JsonObject, field: String, maximum: Int): String? =
+        arguments.get(field)?.let { string(arguments, field, maximum) }?.trim()?.takeIf { it.isNotEmpty() }
 
     /** A required text argument, bounded: a model cannot pass a value that is not text or exceeds the limit. */
     internal fun string(arguments: JsonObject, field: String, maximum: Int): String {

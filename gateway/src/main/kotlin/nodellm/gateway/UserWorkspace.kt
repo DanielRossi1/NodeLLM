@@ -5,7 +5,7 @@ import java.io.File
 import java.util.UUID
 
 /** Platform-private, per-user storage; no caller-supplied filesystem names. */
-class UserWorkspace(private val root: File? = null,attachments: AttachmentStore? = null) {
+class UserWorkspace(private val root: File? = null,attachments: AttachmentStore? = null,internal val limits: HistoryLimits = HistoryLimits()) {
     private val memory = java.util.concurrent.ConcurrentHashMap<Pair<String,String>,JsonObject>()
     private val records = WorkspaceRecordStore(root, memory)
     private val lastTimestamps = java.util.concurrent.ConcurrentHashMap<String,Long>()
@@ -63,7 +63,13 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
     private fun storedIds(user: String) = names(user).map { it.removeSuffix(".meta") }.filter { runCatching { UUID.fromString(it) }.isSuccess }.distinct()
     fun list(user: String): List<JsonObject> = listing(user).complete()
     internal fun listing(user: String): WorkspaceListing = WorkspaceListing.scan(owned(user) { storedIds(user) }) { id -> chat(user,id)?.apply { remove("messages") } }
+    /** Stored records, versions included; see [chatCount] for the figure the chat limit applies to. */
     fun count(user: String): Int = owned(user) { storedIds(user).size }
+    fun chatCount(user: String): Int = owned(user) { limits.chats(listing(user)) }
+    internal fun requireRoomForChat(user: String) = owned(user) { limits.requireNewChat(count(user)) { listing(user) } }
+    /** A new version only checks the hard record bound; it never deletes anything and has no per-chat cap. */
+    internal fun requireRoomForVersion(user: String) = owned(user) { limits.requireNewVersion(count(user)) }
+    internal fun requireRoomForImport(user: String,incoming: Int) = owned(user) { limits.requireImport(count(user),incoming) { listing(user) } }
     /** Deletes the whole storage folder and in-memory records of one user; an unknown user is a no-op. */
     fun purge(user: String) = owned(user) { directory(user)?.takeIf { it.exists() }?.let { check(it.deleteRecursively()) }; memory.keys.removeAll { it.first == user }; lastTimestamps.remove(user) }
     fun chat(user: String,id: String): JsonObject? = owned(user) {
@@ -80,8 +86,8 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
         messages.forEachIndexed { index, it -> FieldRules.within("messages[$index]") { WorkspaceMessage.validate(it.asJsonObject) };links.validate(user,it.asJsonObject) }
         val key = id ?: UUID.randomUUID().toString()
         if (id != null) { require(chat(user,id) != null) { "Chat unavailable" }; require(paged.header(user,id) == null) { "Use the incremental protocol for this chat" } }
-        else check(count(user) < 100) { "Delete a chat before creating another (limit 100)" }
-        val result = data.deepCopy().apply { addProperty("id", key); addProperty("updatedAt",timestamp(user)); addProperty("archived", false) }.also { ChatKind.stampSaved(it, id?.let { old -> read(user,old) }, ChatKind.requestedFrom(data), messages.asSequence().map { row -> row.asJsonObject }) }
+        else requireRoomForChat(user)
+        val result = data.deepCopy().apply { addProperty("title", ChatTitles.sanitize(title.asString)); addProperty("id", key); addProperty("updatedAt",timestamp(user)); addProperty("archived", false) }.also { ChatKind.stampSaved(it, id?.let { old -> read(user,old) }, ChatKind.requestedFrom(data), messages.asSequence().map { row -> row.asJsonObject }) }
         val previous=id?.let { chat(user,it)?.get("projectId")?.asString };if(id!=null&&projectId!=null)require(projectId==previous)
         (previous?:projectId)?.let { result.addProperty("projectId",it) };write(user, key, result)
         return@owned ChatKind.withoutMarkers(result)
@@ -103,7 +109,7 @@ class UserWorkspace(private val root: File? = null,attachments: AttachmentStore?
     internal fun readableChat(user: String,id: String): JsonObject? = owned(user) { ChatDeletion.readable { chat(user,id) } }
     fun createPaged(user: String,title: String,contextEdited: Boolean=false,projectId: String?=null,kind: String?=null): JsonObject = owned(user) {
         if(projectId!=null)require(projects.known(user,projectId))
-        require(profile(user).get("historyEnabled").asBoolean); check(count(user) < 100); return@owned paged.create(user,title,branch=JsonObject().apply { if(contextEdited)addProperty("contextEdited",true);if(projectId!=null)addProperty("projectId",projectId);if(kind!=null){ChatKind.stamp(this,ChatKind.requested(kind),explicit=true)} })
+        require(profile(user).get("historyEnabled").asBoolean); requireRoomForChat(user); return@owned paged.create(user,ChatTitles.sanitize(title),branch=JsonObject().apply { if(contextEdited)addProperty("contextEdited",true);if(projectId!=null)addProperty("projectId",projectId);if(kind!=null){ChatKind.stamp(this,ChatKind.requested(kind),explicit=true)} })
     }
     fun kindChosen(user: String,id: String): Boolean = owned(user) { (paged.header(user,id) ?: read(user,id))?.let(ChatKind::explicit) == true }
     fun migrate(user: String,id: String): JsonObject = owned(user) {

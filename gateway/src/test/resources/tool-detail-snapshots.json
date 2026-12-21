@@ -432,6 +432,56 @@
     }
   },
   {
+    "label": "camera.snap with two stored pictures",
+    "record": {
+      "type": "tool",
+      "text": "camera.snap: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0015",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "camera.snap",
+        "arguments": {
+          "note": "front"
+        },
+        "output": "Picture taken.",
+        "imageIds": [
+          "7a1d4c52-3b9e-4f60-8c21-5d0e9a6b1f33",
+          "2e8b6f10-9c4a-4d57-a3b2-1f7c0d5e8a94"
+        ],
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
+    "label": "camera.snap ignores picture IDs that are not attachment IDs",
+    "record": {
+      "type": "tool",
+      "text": "camera.snap: COMPLETED",
+      "complete": true,
+      "runId": "6f1c2e2a-0d8b-4c57-9a52-2f0a7c1d9e10",
+      "toolRunId": "0b1f7a3e-5c2d-4e8f-9a61-3d2c4b5a0016",
+      "createdAt": 1700000000100,
+      "toolDetails": {
+        "name": "camera.snap",
+        "arguments": {
+          "note": "front"
+        },
+        "output": "Picture taken.",
+        "sources": [],
+        "state": "COMPLETED",
+        "approval": "AUTHORIZED",
+        "startedAt": 1700000000100,
+        "endedAt": 1700000000900
+      }
+    }
+  },
+  {
     "label": "tool still waiting for approval",
     "record": {
       "type": "tool",

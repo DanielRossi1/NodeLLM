@@ -9,8 +9,8 @@ private val UNSAFE_NAME = Regex("[^\\p{L}\\p{N} _-]+")
  */
 object ExportFiles {
     data class Export(val share: Boolean, val name: String, val mime: String, val bytes: ByteArray)
-    /** Allowed types and their extension; nothing executable for the receiving app beyond an HTML page. */
-    val TYPES = mapOf("image/png" to "png", "image/svg+xml" to "svg", "text/html" to "html", "text/csv" to "csv", "text/plain" to "txt")
+    /** Allowed types and their extension: static pictures, the source text of a drawing, and an HTML page. Nothing executable. */
+    val TYPES = mapOf("image/png" to "png", "image/svg+xml" to "svg", "text/html" to "html", "text/csv" to "csv", "text/plain" to "txt", "application/json" to "json")
     const val MAXIMUM_BYTES = 8 shl 20
 
     fun parse(message: JsonObject): Export {

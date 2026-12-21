@@ -42,5 +42,5 @@ internal object CalendarBridge {
         return "Calendar events in the next $days days (${lines.size}, at most $MAX_EVENTS):\n" + lines.joinToString("\n")
     }
 
-    private fun at(millis: Long, zone: ZoneId): String = ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis), zone).format(FORMAT)
+    internal fun at(millis: Long, zone: ZoneId): String = ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis), zone).format(FORMAT)
 }

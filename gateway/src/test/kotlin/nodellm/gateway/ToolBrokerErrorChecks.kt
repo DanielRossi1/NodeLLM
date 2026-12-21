@@ -13,6 +13,19 @@ private fun throwingTool(error: Throwable): NodeTool = object : NodeTool {
     override fun execute(identity: Identity, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution = throw error
 }
 
+/**
+ * The run turns FAILED inside the worker, while the worker clears its scheduled mark in finally a moment later.
+ * Waits up to 5 s for that bookkeeping to finish; returns false only if the run stays outstanding.
+ */
+private fun awaitIdle(broker: ToolBroker): Boolean {
+    val deadline = System.nanoTime() + 5_000_000_000L
+    while (broker.busy()) {
+        if (System.nanoTime() >= deadline) return false
+        Thread.sleep(20)
+    }
+    return true
+}
+
 private fun silentExecutor() = object : ToolExecutor {
     override fun definitions() = emptyList<ToolDefinition>()
     override fun execute(tool: String, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution = error("Unused")
@@ -46,7 +59,7 @@ fun main() {
             }
             check(state == "FAILED") { "A worker ${error::class.simpleName} must end the run as FAILED, got $state" }
             check(!(broker.result(caller, id)?.toString() ?: "").contains("secret-path")) { "The error message must not leak the exception text" }
-            check(!broker.busy()) { "No run may stay outstanding after ${error::class.simpleName}" }
+            check(awaitIdle(broker)) { "No run may stay outstanding after ${error::class.simpleName}" }
         }
     }
 

@@ -13,8 +13,9 @@ internal class ChatBranches(private val workspace: UserWorkspace, private val ar
     }
     fun fork(user: String,id: String,expected: Long,index: Int,mode: String,text: String?): JsonObject {
         require(workspace.profile(user).get("historyEnabled").asBoolean)
-        check(workspace.count(user) < 100) { "The 100-chat/version limit was reached: delete a chat before continuing" }
         val original=archive.header(user,id) ?: throw IllegalArgumentException("Migrate the chat before creating a version")
+        val family=original.get("familyId")?.asString ?: id
+        workspace.requireRoomForVersion(user)
         if(original.get("version").asLong!=expected) throw ChatVersionConflict()
         val count=original.getAsJsonArray("refs").size();require(index in 0 until count)
         val rows=mutableListOf<JsonObject>();var start=0

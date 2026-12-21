@@ -4,7 +4,10 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.util.UUID
 
-internal class ProjectLimit(message: String) : RuntimeException(message)
+/** A quota (file size, file count, project size) was reached. The text is written for the caller, and the model reads it instead of "Tool failed.". */
+internal class ProjectLimit(message: String) : RuntimeException(message), ClientSafeFailure {
+    override val clientMessage: String get() = message!!
+}
 
 /** Owner-private virtual coding projects. User paths never become filesystem paths. */
 internal class ProjectCatalog(private val read: (String,String)->JsonObject?, private val write: (String,String,JsonObject)->Unit,

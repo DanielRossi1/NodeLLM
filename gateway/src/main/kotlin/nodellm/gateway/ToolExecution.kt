@@ -6,7 +6,9 @@ package nodellm.gateway
  */
 data class ToolExecution(val output: String, val failed: Boolean = false,
                          val sources: List<Map<String, String>> = emptyList(), val metadata: Map<String, Any> = emptyMap(),
-                         val modelOutput: String? = null) {
+                         val modelOutput: String? = null,
+                         /** Pictures the tool produced. Never serialized: the conversation step stores them for the caller and publishes their IDs. */
+                         @Transient val images: List<ToolImage> = emptyList()) {
     /** The text placed in the model-facing tool message: the compact form when there is one, always within the result limit. */
     fun forModel(): String = ToolText.headAndTail(modelOutput ?: output)
     /** The model-facing text within [limit] characters, cut or re-paged for [tool] (see [ToolTruncation]). */

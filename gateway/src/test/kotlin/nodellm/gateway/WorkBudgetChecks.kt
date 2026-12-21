@@ -13,7 +13,8 @@ fun main() {
     val tool = ModelTool("project.read_file", "Read a file.", "path", "File path.")
     val request = GenerationRequest(listOf(ChatMessage("user", "x")), null, GenerationParameters(4096))
     val chat = ConversationRun(identity, request, listOf(tool), 8, 5000)
-    check(chat.runTokens == 4096 && !chat.reservesToolCall() && chat.stepTokens(null) == 4096)
+    // A chat run keeps one budget and holds a tenth of it (at most 256 tokens) back for a reasoning resume.
+    check(chat.runTokens == 4096 && !chat.reservesToolCall() && chat.answerReserve == 256 && chat.stepTokens(null) == 4096 - 256)
     check(ConversationParameters.prepare(chat, chat.stepTokens(null)).let { it.reasoningReserve == 0 && it.tools.size == 1 }) { "chat step keeps its reasoning and tools" }
 
     val work = ConversationRun(identity, request, listOf(tool), 24, 5000, project = "p", outputBudget = 65_536)

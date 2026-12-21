@@ -63,7 +63,9 @@ data class GenerationParameters(
     /** Enabled built-in tools named by the stable prompt when mcp.call is offered; set per step from the switches, never by a client. */
     val builtinTools: List<BuiltinToolHint> = emptyList(),
     /** Enabled external MCP server names, master order; named in the system message only while mcp.tools and mcp.call are offered (see [ExternalServerNotice]). */
-    val externalServers: List<String> = emptyList()
+    val externalServers: List<String> = emptyList(),
+    /** Internal self-test only: the prompt carries no system message, and no per-turn tail, so a probe decodes its own few tokens and not the node's instructions. */
+    val bareSystem: Boolean = false
 ) {
     val sampling get() = SamplingSettings(maximumTokens,temperature,topP,topK,minP,repeatPenalty,repeatLastN,seed,
         presencePenalty,frequencyPenalty,dryMultiplier,dryBase,dryAllowedLength,dryPenaltyLastN,sequenceBreakers)
@@ -97,6 +99,12 @@ data class ChatMessage(val role: String, val content: String, val toolCallId: St
         require(if (role == "tool") !toolCallId.isNullOrBlank() && !name.isNullOrBlank() else toolCallId == null && name == null)
     }
 }
+
+/**
+ * Thrown by a backend whose generation was stopped by the node owner's model load or unload (not by the request's own cancel):
+ * the engine reports it to the client as a retryable preemption, like a master job taking the slot.
+ */
+class GenerationPreempted(message: String = "The model is being changed by the node owner.") : IllegalStateException(message)
 
 interface InferenceBackend : AutoCloseable {
     val models: List<ModelCapabilities>

@@ -15,6 +15,15 @@ fun main() {
     check(long.truncated && long.stdout.toByteArray().size <= limits.outputBytes && long.stdout.all { it == 'è' }) { "multi-byte cut stays valid" }
     val timeout = SandboxResult.timeout().toExecution(python)
     check(timeout.failed && timeout.output.contains("7-second limit") && timeout.metadata["timedOut"] == true) { timeout.toString() }
+    // Regression (21 December, phone): a Python run stopped by its own deadline reported timedOut=false in the metadata.
+    for ((language, text) in listOf("python" to "Python time limit exceeded", "lua" to "Lua time limit exceeded", "javascript" to "JavaScript time limit exceeded",
+        "sql" to "Error at line 1: execution time limit exceeded (2000 ms)\n  WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x FROM c) SELECT count(*) FROM c;")) {
+        val found = SandboxLanguages.find(language)!!
+        val stopped = SandboxResult.parse("ERROR\nprinted\u001E$text\n", found.limits)
+        check(stopped.timedOut && stopped.exitStatus == 1 && stopped.toExecution(found).metadata["timedOut"] == true) { "$language: $stopped" }
+        check(!SandboxResult.parse("OK\n$text\n", found.limits).timedOut) { "$language: an OK run is never a timeout" }
+    }
+    check(!SandboxResult.parse("ERROR\nValueError: no time limit exceeded here\n", limits).timedOut) { "only the runtime's own line counts" }
     val both = SandboxResult.parse("OK\nprinted\u001Ewarn", limits).toExecution(python)
     check(both.output == "Status: ok (exit 0)\nstdout:\nprinted\nstderr:\nwarn" && both.metadata["stdout"] == "printed" && both.metadata["stderr"] == "warn" && !both.failed) { both.output }
     val plain = SandboxResult.parse("OK\n4503\n", limits).toExecution(python)

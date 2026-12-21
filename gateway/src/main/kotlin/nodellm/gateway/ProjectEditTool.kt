@@ -19,8 +19,10 @@ class ProjectEditTool(private val workspace: UserWorkspace) : NodeTool {
 
     override fun validate(arguments: Map<String, String>) {
         val model = ProjectBase.modelArguments(arguments)
-        require(model.keys == setOf("path", "old_text", "new_text", "project") && model.getValue("path").length in 1..160)
-        require(model.getValue("old_text").length in 1..8000 && model.getValue("new_text").toByteArray().size <= 32768)
+        ArgumentRules.keys(model, setOf("path", "old_text", "new_text", "project"))
+        ArgumentRules.length("path", model.getValue("path"), 1..160, "Use a path exactly as listed in the project files.")
+        ArgumentRules.length("old_text", model.getValue("old_text"), 1..8000, "Copy a shorter unique passage to replace.")
+        ArgumentRules.bytes("new_text", model.getValue("new_text"), 32768, "Replace the passage in several smaller edits.")
     }
 
     override fun execute(identity: Identity, arguments: Map<String, String>, cancelled: () -> Boolean): ToolExecution {

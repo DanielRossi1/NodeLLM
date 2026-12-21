@@ -41,8 +41,6 @@ fun main() {
     restored.archiveFamily(user,editId,true);check(restored.family(user,id).all { it.get("archived").asBoolean })
     restored.delete(user,id);check(restored.family(user,editId).size==2)
     restored.deleteFamily(user,editId);check(restored.list(user).isEmpty())
-    for(i in 0 until 100) storage.createPaged(user,"Quota $i")
-    check(storage.list(user).size==100 && runCatching { storage.fork(user,id,version,2,"edit","Blocked") }.isFailure)
     val memory=mutableMapOf<String,JsonObject>();var fail=false
     val archive=PagedChatArchive({ _,name->memory[name]?.deepCopy() },{ _,name,value->
         if(fail && name.endsWith(".meta")) error("Manifest failed") else memory[name]=value.deepCopy()

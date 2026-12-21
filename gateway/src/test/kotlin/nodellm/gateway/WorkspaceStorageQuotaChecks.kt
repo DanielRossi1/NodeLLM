@@ -47,7 +47,7 @@ fun main() {
     verify(runCatching { catalog.listing("owner") }.exceptionOrNull() === io)
 
     val root = File(WorkspaceStorageFixture.root, "chat-cap").apply { check(!exists()); check(mkdirs()) }
-    val store = UserWorkspace(root); val user = "owner"
+    val store = UserWorkspace(root, limits = HistoryLimits(maxChats = 100, maxRecords = 100)); val user = "owner"
     val identity = Identity(user, "fixture", Role.USER, Scopes.user); val routes = WorkspaceRoutes(store)
     fun folder(base: File) = base.resolve(sha(user.toByteArray()))
     fun hashes(base: File) = folder(base).listFiles()!!.associate { it.name to sha(it.readBytes()) }

@@ -72,8 +72,29 @@ fun main() {
         manifest.writeText("{\"version\":7}")
         check(runCatching { store.list(f.owner) }.isFailure && runCatching { f.admit(store) }.isFailure)
         check(manifest.readText() == "{\"version\":7}")
-        manifest.writeBytes(original); check(f.directory.resolve("$id.json").delete())
-        check(runCatching { store.list(f.owner) }.isFailure && runCatching { f.admit(store) }.isFailure)
+        manifest.writeBytes(original)
+        // A missing or damaged journal never blocks the others: it is skipped and quarantined, and a new run is still admitted at the limit.
+        // Only the journal being read for a continuation fails closed.
+        val damaged = f.ids[5]
+        f.directory.resolve("$damaged.json").writeText("{not json")
+        check(f.directory.resolve("$id.json").delete())
+        val reopened = ConversationStore(f.root) // A fresh process: nothing cached from before the damage.
+        check(runCatching { reopened.read(f.owner, damaged) }.isFailure) // Fail closed for the journal read for a continuation.
+        check(runCatching { reopened.read(f.owner, id) }.isFailure)
+        val listed = reopened.list(f.owner).map { it.get("id").asString }.toSet()
+        check(damaged !in listed && id !in listed && listed.size == 98)
+        check(f.directory.resolve("$damaged.json.damaged").readText() == "{not json" && !f.directory.resolve("$damaged.json").exists())
+        check(reopened.read(f.owner, damaged) == null && reopened.read(f.owner, f.ids[6]) != null)
+        check(ConversationStore(f.root).list(f.owner).size == 98)
+        // At the limit with an unreadable journal inside: the admission succeeds instead of failing for good.
+        val full = RetentionFixture()
+        full.use { g ->
+            g.directory.resolve("${g.ids[10]}.json").writeText("not json at all")
+            g.directory.resolve("${g.ids[11]}.json").delete()
+            val fresh = g.admit(ConversationStore(g.root))
+            check(fresh in g.ids(ConversationStore(g.root)) && g.directory.resolve("${g.ids[10]}.json.damaged").exists())
+            check(g.ids(ConversationStore(g.root)).size == 99)
+        }
         check(store.list(UUID.randomUUID().toString()).isEmpty())
     }
     val memory = ConversationStore(); val owner = UUID.randomUUID().toString()

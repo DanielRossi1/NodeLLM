@@ -24,8 +24,9 @@ internal class ControlWork(private val task: (InferenceBackend) -> Any?) {
         }
 }
 
-/** Next queued entry the worker runs: a control task, or a generation whose state is in [JobWork]. */
+/** Next queued entry the worker runs: a control task, a native job (speech, images), or a generation whose state is in [JobWork]. */
 internal sealed interface Picked {
     class Control(val job: Job, val control: ControlWork) : Picked
+    class Native(val job: Job, val work: NativeWork) : Picked
     class Generation(val job: Job, val data: JobWork) : Picked
 }

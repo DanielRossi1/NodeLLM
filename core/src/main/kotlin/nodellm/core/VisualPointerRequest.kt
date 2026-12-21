@@ -18,7 +18,7 @@ object VisualPointerRequest {
     )
 
     fun needed(messages: List<ChatMessage>, offeredTools: Set<String>): Boolean =
-        offeredTools.any { it in TOOLS } || messages.lastOrNull { it.role == "user" }?.let { mentions(it.content) } == true
+        offeredTools.any { it in TOOLS } || messages.getOrNull(ToolImageCarrier.latestRequestIndex(messages))?.let { mentions(it.content) } == true
 
     private fun mentions(text: String): Boolean = text.lowercase().split(NON_LETTERS).any { it in WORDS }
 }

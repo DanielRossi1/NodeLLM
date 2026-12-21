@@ -25,7 +25,7 @@ private fun mcp() {
         override fun read(slot: String): String? = error("No secrets used")
         override fun save(slot: String, secret: String) = error("No secrets used")
     }
-    val call = McpCallTool(McpServers(null, vault, client = { _, _ -> error("No connection allowed") }))
+    val call = McpCallTool(McpServers(null, vault, client = { _, _, _ -> error("No connection allowed") }))
     val executions = AtomicInteger()
     val node = tool(McpCallTool.NAME, call::validate) { executions.incrementAndGet(); error("No remote call allowed") }
     ToolBroker(ToolPolicy(mapOf(McpCallTool.NAME to Decision.ASK)), executor, { true }, nodeTools = listOf(node)).use { broker ->
