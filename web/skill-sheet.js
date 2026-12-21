@@ -11,7 +11,7 @@ export const markup = () => `<dialog id="skill-sheet" class="skill-sheet" aria-l
 <header class="skill-sheet-head"><div><h2 id="skill-sheet-title" tabindex="-1">Skills</h2><p id="skill-sheet-count" class="small muted" role="status"></p></div>
 <button type="button" class="icon-button skill-sheet-close" id="skill-sheet-close" aria-label="Close skills">×</button></header>
 <div class="skill-sheet-bulk" role="group" aria-label="Turn all skills on or off"><button type="button" id="skill-sheet-all">All</button><button type="button" id="skill-sheet-none">None</button></div>
-<ul id="skill-sheet-list" class="skill-sheet-list"></ul><p id="skill-sheet-empty" class="small muted" hidden>This node has no skills yet. Skills appear here when they are added or created.</p>
+<p id="skill-sheet-error" class="error small" role="alert" hidden></p><ul id="skill-sheet-list" class="skill-sheet-list"></ul><p id="skill-sheet-empty" class="small muted" hidden>This node has no skills yet. Skills appear here when they are added or created.</p>
 <footer class="skill-sheet-foot"><button type="button" class="link-button" id="skill-sheet-manage">Manage skills</button></footer>
 </div></dialog>`;
 
@@ -35,6 +35,7 @@ let renderedKey = null;
 function render() {
   const list = dialog.querySelector('#skill-sheet-list'), entries = picker.entries(), on = entries.filter(skill => skill.on).length;
   dialog.querySelector('#skill-sheet-count').textContent = picker.summary();
+  const failure = dialog.querySelector('#skill-sheet-error'); failure.textContent = picker.problem(); failure.hidden = !failure.textContent;
   dialog.querySelector('#skill-sheet-all').disabled = entries.length === 0 || on === entries.length;
   dialog.querySelector('#skill-sheet-none').disabled = on === 0;
   // A toggle only flips switches: rebuilding the rows would destroy the focused switch (keyboard and screen-reader users).

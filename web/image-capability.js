@@ -15,10 +15,13 @@ export function subscribe(listener) { listeners.add(listener); return () => list
 /** Image attachments never travel to a model that cannot take them: history turns keep their text, the images stay on the node. */
 onUserReset(() => set({ imageInput: false }));
 export const sendable = files => enabled ? files : files.filter(file => file.kind !== 'image');
-/** The app asks Android whether a camera app handles the capture intent; a LAN browser offers the camera only on touch devices. */
-export async function cameraAvailable() {
-  if (!enabled) return false;
+/** Hardware path only, independent of the loaded model: the app asks Android whether a camera app handles the capture intent; a LAN browser offers it only on touch devices. */
+export async function captureAvailable() {
   if (!native.available()) return !!globalThis.matchMedia?.('(pointer: coarse)').matches;
   if (camera === null) { try { camera = await native.cameraAvailable(); } catch { return false; } }
   return camera;
+}
+/** A photo can be sent only when the loaded model accepts images and the device can capture one. */
+export async function cameraAvailable() {
+  return enabled && captureAvailable();
 }

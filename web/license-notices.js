@@ -1,5 +1,10 @@
 export const notices = [
   ['llama.cpp', [['License', '/licenses/llama.cpp.txt']]],
+  ['whisper.cpp', [['License', '/licenses/whisper.cpp.txt']]],
+  ['Silero VAD (whisper.cpp voice activity model)', [['License', '/licenses/silero-vad.txt']]],
+  ['sherpa-onnx (voice engine for text-to-speech)', [['License', '/licenses/sherpa-onnx.txt']]],
+  ['ONNX Runtime (voice engine)', [['License', '/licenses/onnxruntime.txt'], ['Third-party notices', '/licenses/onnxruntime-notices.txt']]],
+  ['Supertonic 3 voice model (BigScience OpenRAIL-M, downloaded on request)', [['License and use restrictions', '/licenses/supertonic-3.txt']]],
   ['QuickJS', [['License', '/licenses/quickjs.txt']]],
   ['MicroPython', [['License', '/licenses/micropython.txt']]],
   ['Khronos OpenCL headers', [['License', '/licenses/opencl-headers.txt']]],

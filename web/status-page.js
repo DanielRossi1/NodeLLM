@@ -3,6 +3,7 @@ import { pollTimer } from './poll-backoff.js';
 import * as hardware from './status-hardware.js';
 import { confirmAction } from './confirm-dialog.js';
 import { isWebAddress } from './message-link.js';
+import { priorityText } from './queue-priority.js';
 const text = (id,value) => { const element = document.querySelector(`#${id}`); if (element) element.textContent = value; };
 const element = (tag,value) => { const node = document.createElement(tag); if (value != null) node.textContent = String(value); return node; };
 const row = (name,value) => { const node = element('div'); node.className = 'detail-row'; node.append(element('span',name),element('strong',value)); return node; };
@@ -34,17 +35,24 @@ export function bind() {
   }
   function queue(jobs) {
     const list = document.querySelector('#queue-list');
-    const ids = new Set(jobs.map(job => job.id)); for (const [id,node] of entries) if (!ids.has(id)) { node.remove(); entries.delete(id); }
-    for (const job of jobs) {
-      let card = entries.get(job.id);
-      if (!card) { card = element('details'); card.className = 'queue-entry'; card.append(element('summary'),element('div')); entries.set(job.id,card); }
-      card.firstChild.textContent = `${job.master ? 'Phone' : job.userId} · ${states[job.state] || job.state}`;
-      const detail = card.lastChild; detail.replaceChildren();
-      for (const [name,value] of [['Request',job.id],['Client',job.clientId],['Endpoint',job.endpoint],['Priority',job.master ? 'Master' : job.priority],['Model',job.model || 'Current'],['Messages',job.messageCount],['Requested tokens',job.maximumTokens],['Prompt tokens',job.promptTokens],['Output tokens',job.completionTokens],['Time',`${Math.round(job.elapsedMs/1000)} s`]]) detail.append(row(name,value ?? '—'));
-      if (job.error) detail.append(element('p',job.error));
-      if (['QUEUED','RUNNING'].includes(job.state)) { const cancel = element('button','Cancel'); cancel.className = 'secondary'; cancel.onclick = async () => { try { await client(`/api/admin/queue/${job.id}`,{method:'DELETE'}); refresh(); } catch (failure) { error(failure.message); } }; detail.append(cancel); }
-      list.append(card);
-    }
+    const ids = new Set(jobs.map(job => job.id)); for (const [id,entry] of entries) if (!ids.has(id)) { entry.card.remove(); entries.delete(id); }
+    jobs.forEach((job,position) => {
+      // A card whose job is unchanged keeps its elements (an open card, a focused or half-pressed Cancel button); only the elapsed time is updated in place.
+      const { elapsedMs, ...fields } = job, stamp = JSON.stringify(fields), seconds = `${Math.round(elapsedMs/1000)} s`;
+      let entry = entries.get(job.id);
+      if (entry && entry.stamp === stamp) entry.time.textContent = seconds;
+      else {
+        if (!entry) { const card = element('details'); card.className = 'queue-entry'; card.append(element('summary'),element('div')); entry = { card }; entries.set(job.id,entry); }
+        const { card } = entry;
+        card.firstChild.textContent = `${job.master ? 'Phone' : job.userId} · ${states[job.state] || job.state}`;
+        const detail = card.lastChild; detail.replaceChildren();
+        for (const [name,value] of [['Request',job.id],['Client',job.clientId],['Endpoint',job.endpoint],['Priority',priorityText(job)],['Model',job.model || 'Current'],['Messages',job.messageCount],['Requested tokens',job.maximumTokens],['Prompt tokens',job.promptTokens],['Output tokens',job.completionTokens],[['QUEUED','RUNNING'].includes(job.state) ? 'Elapsed' : 'Duration',seconds]]) detail.append(row(name,value ?? '—'));
+        entry.time = detail.lastChild.lastChild; entry.stamp = stamp;
+        if (job.error) detail.append(element('p',job.error));
+        if (['QUEUED','RUNNING'].includes(job.state)) { const cancel = element('button','Cancel'); cancel.className = 'secondary'; cancel.onclick = async () => { if (cancel.disabled) return; cancel.disabled = true; try { await client(`/api/admin/queue/${job.id}`,{method:'DELETE'}); refresh(); } catch (failure) { if (failure.status === 404) refresh(); else { cancel.disabled = false; error(failure.message); } } }; detail.append(cancel); }
+      }
+      if (list.children[position] !== entry.card) list.insertBefore(entry.card,list.children[position] ?? null);
+    });
     text('queue-status',jobs.length ? '' : 'No requests.');
   }
   async function refresh() {

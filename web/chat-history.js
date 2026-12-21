@@ -19,7 +19,8 @@ export function claim(kind,empty){
 export function reset(){epoch++;current={projectId:projectId(),id:null,title:'',client:null,paged:false,version:0,saved:[],contextEdited:false,contextCommitted:false,kind:null};queue=Promise.resolve();branches=[];}
 reset();
 api.onUserReset(reset); // sign-out or another key: the open chat and its branches are forgotten
-const newChatTitle = text => text.slice(0,100).replace(/[\uD800-\uDBFF]$/,'');
+/** One-line title from the first user message: whitespace and control characters (newlines, tabs) collapse to one space; the server applies the same rule. */
+export const newChatTitle = text => text.replace(/[\s\u0000-\u001f\u007f\u2028\u2029]+/g,' ').trim().slice(0,100).replace(/[\uD800-\uDBFF]$/,'').trim();
 export async function save(messages) {
   if(!messages.length || !api.connected()) return;
   const generation=epoch,state=current;

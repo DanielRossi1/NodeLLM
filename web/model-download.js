@@ -2,6 +2,8 @@ import { bytes, element } from './model-library.js';
 
 const labels = { DOWNLOADING: 'Downloading model', VERIFYING: 'Verifying SHA-256', PAUSING: 'Pausing download',
   PAUSED: 'Download paused', CANCELLING: 'Cancelling download', FAILED: 'Download failed', COMPLETED: 'Download verified' };
+/** States in which the backend refuses a new download: in flight, paused, and also FAILED (the partial file must be resumed or cancelled first). */
+export const blocksNewDownload = state => ['DOWNLOADING', 'VERIFYING', 'PAUSING', 'PAUSED', 'CANCELLING', 'FAILED'].includes(state);
 // libraryModels() lists the node's local models: a verified download that is already listed collapses into its library row.
 export function create(root, send, active = () => true, libraryModels = () => []) {
   const title = element('h3'), file = element('p'), progress = element('progress'), amount = element('p');
@@ -44,11 +46,13 @@ export function create(root, send, active = () => true, libraryModels = () => []
     amount.textContent = known ? `${percent}% · ${bytes(value)} of ${bytes(total)}` : `${bytes(value)} downloaded`;
     status.textContent = record.state === 'VERIFYING' ? 'Download received. Checking SHA-256 before adding it to your library…' :
       record.state === 'COMPLETED' ? ['Verified and added to Local models. Loading is a separate action.', record.notice].filter(Boolean).join(' ') :
+      record.state === 'FAILED' && record.resumable === false ? 'The partial file was discarded. Cancel this download, then choose another file or revision.' :
+      record.state === 'FAILED' ? 'The download stopped. Resume continues from the partial file; Cancel discards it. A new download can start after either.' :
       record.state === 'PAUSED' ? (record.notice || 'Your partial file is kept. Resume when you are ready.') :
       record.notice || ''; // Backend notice: retry cause with attempt count, or a wait for the network.
     error.textContent = record.error || failure;
     controls.pause.hidden = record.state !== 'DOWNLOADING';
-    controls.resume.hidden = !record.variant || !['PAUSED', 'FAILED'].includes(record.state);
+    controls.resume.hidden = !record.variant || record.resumable === false || !['PAUSED', 'FAILED'].includes(record.state);
     controls.cancel.hidden = ['COMPLETED', 'CANCELLING'].includes(record.state);
     controls.dismiss.hidden = record.state !== 'COMPLETED';
     Object.values(controls).forEach(button => { button.disabled = pending; });

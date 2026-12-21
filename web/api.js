@@ -53,19 +53,36 @@ export function sessionClient() {
     }
   };
 }
+/** Raw authenticated request for bodies and streams that the JSON client cannot carry (multipart upload, SSE). Same guard as sessionClient. */
+export function rawClient() {
+  const secret = token, owner = sessionId, current = () => owner === sessionId;
+  return async (path, options = {}) => {
+    if (!current()) throw ended();
+    if (native.available()) throw Object.assign(new Error('Hands-free needs the browser connection of this node.'), { code: 'STREAMING_REQUIRED', status: 400 });
+    const response = await fetch(path, { ...options, cache: 'no-store', headers: { ...(secret ? { Authorization: `Bearer ${secret}` } : {}), ...options.headers } });
+    if (!current()) throw ended();
+    return response;
+  };
+}
 /** A reply body that is not JSON (a bridge or proxy error page) becomes a message, never a SyntaxError. */
 function parseBody(text, status) {
   try { return JSON.parse(text); } catch { return { message: text.trim().slice(0, 200) || `HTTP error ${status}` }; }
 }
+/** Browser deadline per path. Hub calls wait on Hugging Face (connect 10 s + read 20 s per round trip) and the estimate on a GGUF header (30 s); the GPU self-test only answers 202 and keeps the default. */
+export function deadlineFor(path) {
+  if (path.startsWith('/api/history/')) return 120000;
+  if (path === '/api/admin/models/estimate' || path === '/api/admin/models/variants') return 45000;
+  if (path === '/api/admin/models/search') return 35000;
+  return 10000;
+}
 export async function request(path, options = {}, secret = token) {
   const controller = new AbortController();
-  const historyTransfer=path.startsWith('/api/history/');
   // RAM estimates read a GGUF header (up to 30 s on the node) and must report that timeout before the browser gives up.
-  const deadline=historyTransfer?120000:path==='/api/admin/models/estimate'?45000:10000;
+  const deadline=deadlineFor(path);
   const timeout = setTimeout(() => controller.abort(), deadline);
   try {
     if (native.available()) {
-      const reply = await native.request(options.method || 'GET', path, options.body || '', historyTransfer||path === '/api/admin/models/estimate' ? 120000 : 15000);
+      const reply = await native.request(options.method || 'GET', path, options.body || '', Math.max(deadline + 5000, 15000));
       const data = parseBody(reply.body, reply.status);
       if (reply.status >= 400) throw new RequestError(data.message || `HTTP error ${reply.status}`,reply.status,data.code,null,data);
       return data;

@@ -11,6 +11,7 @@ const REASONS = {
   'topology-unreadable': 'the CPU core layout could not be read',
   budget: 'the time budget ended before every candidate was measured',
   error: 'an unexpected error stopped the test (the log has the details)',
+  'memory:below-required': 'free memory stayed below what the test needs for 10 minutes (low memory)',
   'low-memory': 'free memory fell below the safety margin during the test',
   'memory-pressure': 'free memory fell sharply during the test',
   'no-room-for-context': 'a model context could not be allocated for the test',
@@ -57,7 +58,7 @@ export function describe(tuning, automatic) {
   if (automatic === false) return 'Threads: manual (the CPU threads value in this preset)';
   if (!tuning) return 'Threads: not tuned yet. The test runs when the phone is idle, after the model is ready.';
   if (tuning.waiting?.reason === 'memory-wait') {
-    return `Waiting for free memory: ${Math.floor(tuning.waiting.availableBytes / MIB)} MiB available, needs ${Math.floor(tuning.waiting.requiredBytes / MIB)} MiB`;
+    return `Threads: auto-tune is waiting for free memory (${Math.floor(tuning.waiting.availableBytes / MIB)} MiB free, needs ${Math.floor(tuning.waiting.requiredBytes / MIB)} MiB). Chat and downloads are not affected.`;
   }
   if (tuning.waiting?.reason === 'thermal-wait') {
     const band = tuning.waiting.band ? ` (thermal band ${tuning.waiting.band})` : '';
@@ -85,9 +86,13 @@ export function evidenceLine(tuning) {
   return phases.filter(Boolean).join('; ');
 }
 
-/** Renders the status line and, for the master, the Re-tune action; [retune] is the caller's POST. */
-export function render(root, tuning, automatic, retune) {
-  const stamp = JSON.stringify([tuning, automatic]);
+/** Why Re-tune is unavailable while the GPU runs the model: CPU thread counts do not affect GPU inference. */
+export const GPU_RETUNE_REASON = 'Thread tuning measures CPU inference. The model is loaded on the GPU, so CPU threads do not change its speed. Switch the inference device to CPU in Administration to tune threads.';
+
+/** Renders the status line and, for the master, the Re-tune action; [retune] is the caller's POST.
+ *  [loadedDevice] is the device the loaded model runs on ("CPU" or "GPU"); the button is disabled with the reason on GPU. */
+export function render(root, tuning, automatic, retune, loadedDevice) {
+  const stamp = JSON.stringify([tuning, automatic, loadedDevice]);
   if (root.dataset.stamp === stamp) return;
   root.dataset.stamp = stamp;
   root.replaceChildren();
@@ -108,7 +113,8 @@ export function render(root, tuning, automatic, retune) {
     button.type = 'button';
     button.className = 'secondary';
     button.textContent = 'Re-tune threads';
-    button.onclick = async () => { button.disabled = true; try { await retune(); } finally { if (button.isConnected) button.disabled = false; } };
+    if (String(loadedDevice).toUpperCase() === 'GPU') { button.disabled = true; button.title = GPU_RETUNE_REASON; button.setAttribute('aria-description', GPU_RETUNE_REASON); }
+    button.onclick = async () => { if (button.disabled) return; button.disabled = true; try { await retune(); } finally { if (button.isConnected) button.disabled = String(loadedDevice).toUpperCase() === 'GPU'; } };
     root.append(button);
   }
 }

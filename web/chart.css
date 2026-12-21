@@ -43,3 +43,5 @@
 .chart-legend li{max-width:100%}.chart-key{flex:0 0 10px}
 .chart-data{max-width:100%;overflow-x:auto}
 .chart-data th,.chart-data td{white-space:normal;overflow-wrap:anywhere;max-width:280px}
+.export-actions select{min-height:var(--touch-min);padding:6px 10px;font-size:var(--text-small);max-width:100%;color:var(--text);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-sm)}
+.export-actions .small.muted{flex:1 1 100%}

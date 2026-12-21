@@ -38,16 +38,25 @@ export function bind(client, field, isActive) {
     const view = field('secret-qr-view'); view.hidden = !view.hidden;
     field('secret-qr').setAttribute('aria-expanded', String(!view.hidden)); field('secret-qr').textContent = view.hidden ? 'Show as QR code' : 'Hide QR code'; drawKey();
   };
-  client('/api/admin/node').then(node => {
-    if (!isActive()) return;
-    const select = field('connect-url'), urls = (node.urls || []).map(value => value.replace(/\/+$/, ''));
-    select.replaceChildren(...urls.map(value => Object.assign(document.createElement('option'), { value, textContent: value })));
-    select.disabled = urls.length < 2;
-    if (!urls.length) field('connect-qr').textContent = 'No network address yet. Connect the phone to Wi-Fi.';
-    field('connect-fingerprint').replaceChildren(...groups(node.fingerprint).map(line => Object.assign(document.createElement('span'), { textContent: line })));
-    if (!node.fingerprint) field('connect-fingerprint').textContent = 'Certificate is not available yet.';
-    drawAddress();
-  }).catch(error => { if (isActive()) field('connect-qr').textContent = error.message; });
+  // The address list follows the phone's network (Wi-Fi changes arrive as nodellm:updated); the chosen address stays selected while it is still offered.
+  let loading = 0;
+  const load = () => {
+    const captured = ++loading;
+    return client('/api/admin/node').then(node => {
+      if (!isActive() || captured !== loading) return;
+      const select = field('connect-url'), kept = select.value, urls = (node.urls || []).map(value => value.replace(/\/+$/, ''));
+      select.replaceChildren(...urls.map(value => Object.assign(document.createElement('option'), { value, textContent: value })));
+      if (urls.includes(kept)) select.value = kept;
+      select.disabled = urls.length < 2;
+      if (!urls.length) field('connect-qr').textContent = 'No network address yet. Connect the phone to Wi-Fi.';
+      field('connect-fingerprint').replaceChildren(...groups(node.fingerprint).map(line => Object.assign(document.createElement('span'), { textContent: line })));
+      if (!node.fingerprint) field('connect-fingerprint').textContent = 'Certificate is not available yet.';
+      drawAddress();
+    }).catch(error => { if (isActive() && captured === loading) field('connect-qr').textContent = error.message; });
+  };
+  const refreshOnUpdate = () => { if (!isActive()) { window.removeEventListener('nodellm:updated', refreshOnUpdate); return; } load(); };
+  window.addEventListener('nodellm:updated', refreshOnUpdate);
+  load();
   return {
     issued(value) { secret = value; field('secret-qr-view').hidden = true; field('secret-qr').setAttribute('aria-expanded', 'false'); field('secret-qr').textContent = 'Show as QR code'; drawKey(); },
     clear() { secret = ''; const view = field('secret-qr-view'); if (view) view.hidden = true; field('secret-qr-code')?.replaceChildren(); },   // also after the view is gone

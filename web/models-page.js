@@ -8,15 +8,18 @@ import * as runtimeMemory from './model-runtime.js';
 import * as libraryUI from './model-library.js';
 import * as fit from './model-fit.js';
 import * as threads from './model-threads.js';
-import { create as downloadView } from './model-download.js';
+import { create as downloadView, blocksNewDownload } from './model-download.js';
 import { hubSession, rememberSearch, rememberVariants } from './model-hub-session.js';
+import { revealResults } from './search-reveal.js';
+import { filterCount } from './model-kind.js';
+import * as ttsUI from './model-tts.js';
 const {element}=libraryUI;
 const inputs = {text:'Text',images:'Images',audio:'Audio',video:'Video'};
 // Source names are the enum names of nodellm.core.ToolProtocolSource, as serialized in /api/capabilities.
 const toolSources = {VERIFIED_TEMPLATE:'verified template hash',TEMPLATE_HEURISTIC:'heuristic from template markers',NODE_GENERIC:'node generic format'};
 const toolSourceLabel = source => toolSources[source] || 'source not reported';
 export function bind() {
-  let active = true, library, searchVersion = 0, refreshRevision = 0, libraryStamp = '', capabilityStamp = '', working = false, kindFilter = 'all';
+  let active = true, library, searchVersion = 0, refreshRevision = 0, libraryStamp = '', capabilityStamp = '', ttsStamp = '', variantCards = [], working = false, kindFilter = 'all';
   const client = api.sessionClient(), master = native.available();
   const field = id => document.querySelector(`#${id}`);
   const status = message => { if (active) field('model-search-status').textContent = message; };
@@ -55,10 +58,27 @@ export function bind() {
     if(master){const measured=element('div');measured.id='runtime-memory';details.append(measured);const tuning=element('div');tuning.id='runtime-threads';list.append(tuning);}
     list.append(details);
   }
+  // A download record that is in flight, paused or failed blocks starting another one from the file list (the backend refuses it).
+  const downloadActive = () => blocksNewDownload(library?.download?.state);
   function localModels() {
     libraryUI.render(field('local-models'),library,{action,send,working,client,active:()=>active,kindFilter});
-    const count = kind => library.models.filter(model => model.descriptor.architecture !== 'clip' && (kind === 'all' || (kind === 'image') === !!model.descriptor.imageFamily)).length;
-    document.querySelectorAll('[data-kind-filter]').forEach(button => { const kind = button.dataset.kindFilter; button.textContent = kind === 'all' ? `All (${count('all')})` : kind === 'text' ? `Text (${count('text')})` : `Image generation (${count('image')})`; });
+    ttsSection(true);
+  }
+  const ttsKey = () => JSON.stringify([ttsUI.structureStamp(library.tts), working, kindFilter]);
+  // The voice section has its own stamp: download progress is patched in place, and a rebuild waits while a control inside has focus (a slider drag, an open select).
+  function ttsSection(force = false) {
+    const count = kind => filterCount(library.models, kind, library.tts?.packages);
+    const voices = field('tts-models'), showVoices = library.tts && (kindFilter === 'all' || kindFilter === 'tts');
+    voices.hidden = !showVoices;
+    if (showVoices) {
+      const key = ttsKey();
+      if (force || key !== ttsStamp) {
+        if (!force && voices.contains(document.activeElement)) return;
+        ttsStamp = key; ttsUI.render(voices, library.tts, {send: (path, body, method, options) => send(path, body, method, options), working});
+      } else ttsUI.updateProgress(voices, library.tts.download);
+    }
+    const labels = {all: 'All', text: 'Text', image: 'Image generation', speech: 'Speech', tts: 'Text to speech'};
+    document.querySelectorAll('[data-kind-filter]').forEach(button => { const kind = button.dataset.kindFilter; button.textContent = `${labels[kind] || kind} (${count(kind)})`; });
   }
   // Results restored from the session are shown without another catalog request and without moving the page.
   function repositories(list) {
@@ -74,8 +94,9 @@ export function bind() {
       if (!cached) rememberVariants(repo, result);
       const list = field('model-variants'), heading = element('h3',repo); heading.tabIndex = -1; list.append(heading);
       const valid=()=>active&&captured===searchVersion,schedule=fit.estimates(valid);
-      for (const file of result.files) variantsUI.append(list,file,repo,result.revision,library,client,() => active && captured === searchVersion,
-        async body => { if (!valid()) return; const accepted = await send('/api/admin/models/download',body,'POST',{rethrow:true}); if (accepted && active) { if (active) libraryUI.notice(field('model-search-status'),'Download started. Progress is shown above the results.'); field('model-download').scrollIntoView({block:'nearest'}); } },schedule,result);
+      variantCards = [];
+      for (const file of result.files) variantCards.push(variantsUI.append(list,file,repo,result.revision,library,client,() => active && captured === searchVersion,
+        async body => { if (!valid()) return; const accepted = await send('/api/admin/models/download',body,'POST',{rethrow:true}); if (accepted && active) { if (active) libraryUI.notice(field('model-search-status'),'Download started. Progress is shown above the results.'); field('model-download').scrollIntoView({block:'nearest'}); } },schedule,result,downloadActive));
       status(result.files.length ? result.limited ? 'The catalog is limited to the first page of the repository.' : '' : 'No GGUF variants available.');
       if (!cached) { heading.focus({preventScroll:true}); list.scrollIntoView({block:'start'}); }
     } catch (error) { if (captured === searchVersion) status(error.message); }
@@ -88,11 +109,12 @@ export function bind() {
     if (remembered.repositories) { repositories(remembered.repositories); status(remembered.repositories.length ? '' : 'No GGUF repositories found.'); }
     if (remembered.variants) variants(remembered.repo, remembered.variants);
     field('model-search').onsubmit = async event => {
-      event.preventDefault(); download.dismissCompleted(); const captured = ++searchVersion, query = field('model-query').value.trim(); status('Searching…'); field('model-variants').replaceChildren();
+      event.preventDefault(); field('model-query').blur(); download.dismissCompleted(); const captured = ++searchVersion, query = field('model-query').value.trim(); status('Searching…'); field('model-variants').replaceChildren();
       try {
         const result = await client('/api/admin/models/search',{method:'POST',body:JSON.stringify({query})}); if (!active || captured !== searchVersion) return;
         rememberSearch(query, result.repositories); repositories(result.repositories);
         status(result.repositories.length ? '' : 'No GGUF repositories found.');
+        revealResults({ input: field('model-query'), results: field('model-search-status') });
       } catch (error) { if (captured === searchVersion) status(error.message); }
     };
   }
@@ -105,9 +127,9 @@ export function bind() {
       const [caps,data,node] = await Promise.all([client('/api/capabilities'),master ? client('/api/admin/models') : Promise.resolve(null),master ? client('/api/admin/node') : Promise.resolve(null)]); if (!active || current !== refreshRevision) return;
       working = data && ['LOADING','IMPORTING'].includes(data.task?.state);
       const capsStamp = JSON.stringify([caps.models,caps.imageModel,working,library?.vision?.[library.active]?.state]); if (capsStamp !== capabilityStamp) { capabilityStamp = capsStamp; capabilities(caps.models[0],caps.imageModel); }
-      if (data) { library = data; const stamp = JSON.stringify([data.models,data.active,working,data.task,data.notLoadable,data.orphans?.bytes,data.vision,data.download?.state]); if (stamp !== libraryStamp) { libraryStamp = stamp; localModels(); } document.querySelectorAll('[data-memory-id]').forEach(row => memory.render(row,data.memory[row.dataset.memoryId])); document.querySelectorAll('[data-library-model]').forEach(row=>fit.apply(row,data.memory[row.dataset.libraryModel],{loaded:row.dataset.libraryModel===data.active,blocked:!!data.notLoadable?.[row.dataset.libraryModel]})); download(data.download); field('model-import').disabled = working; if (working) field('catalog-state').textContent = data.task.message; else if (data.loadNotice) field('catalog-state').textContent = data.loadNotice; }
+      if (data) { library = data; const stamp = JSON.stringify([data.models,data.active,data.speech,working,data.task,data.notLoadable,data.orphans?.bytes,data.vision,data.download?.state]); if (stamp !== libraryStamp) { libraryStamp = stamp; localModels(); } else ttsSection(); document.querySelectorAll('[data-memory-id]').forEach(row => memory.render(row,data.memory[row.dataset.memoryId])); document.querySelectorAll('[data-library-model]').forEach(row=>fit.apply(row,data.memory[row.dataset.libraryModel],{loaded:row.dataset.libraryModel===data.active,blocked:!!data.notLoadable?.[row.dataset.libraryModel]})); download(data.download); variantCards.forEach(card => card.sync()); field('model-import').disabled = working; if (working) field('catalog-state').textContent = data.task.message; else if (data.loadNotice) field('catalog-state').textContent = data.loadNotice; }
       const measured=field('runtime-memory');if(data&&measured)runtimeMemory.render(measured,data);
-      const tuningRow=field('runtime-threads');if(node&&tuningRow)threads.render(tuningRow,node.threadTuning,node.threadsAutomatic,()=>send('/api/admin/model/retune',{}));
+      const tuningRow=field('runtime-threads');if(node&&tuningRow)threads.render(tuningRow,node.threadTuning,node.threadsAutomatic,()=>send('/api/admin/model/retune',{}),node.inferenceDevice?.active);
     } catch (error) { if (active && current === refreshRevision) field('catalog-state').textContent = error.message; }
     if (active && current === refreshRevision) poll.arm(2000);
   }

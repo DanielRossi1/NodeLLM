@@ -7,6 +7,8 @@ const toolLabels = { 'browser.open': 'Browser: open pages', 'browser.read': 'Bro
 const endpointLabels = {
   chat: ['Browser chat', 'Conversations from the client web page.'],
   'chat.completions': ['Chat Completions API', 'External services using /v1/chat/completions.'],
+  images: ['Image generation', 'Image jobs from the chat and from /v1/images/generations.'],
+  'audio.transcriptions': ['Speech-to-text', 'Transcriptions and voice turns (/v1/audio/transcriptions, /api/voice/turn).'],
 };
 export const levelLabels = { LOW: 'Low', NORMAL: 'Normal', HIGH: 'High' };
 const decisionLabels = { DENY: 'Deny', ASK: 'Ask', ALLOW: 'Allow' };

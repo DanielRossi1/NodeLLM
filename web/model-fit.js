@@ -1,4 +1,5 @@
 import {assessment} from './model-memory.js';
+import {speechLine} from './model-speech.js';
 const IMAGE_VERDICTS={LIKELY_FITS:'Likely to fit',INSUFFICIENT:'Not enough',UNKNOWN:'Cannot determine'};
 const gib=value=>`${(value/2**30).toFixed(2)} GiB`;
 /** The image row's line and verdict state, from the payload's own numbers only: no RAM figure unless the payload gives one. */
@@ -14,8 +15,15 @@ function applyImage(root,memory,loaded){
   if(loaded){root.dataset.fit='LOADED';if(label)label.textContent='Already loaded';return;}
   const line=imageLine(memory);root.dataset.fit=line.state;if(label)label.textContent=line.text;
 }
+function applySpeech(root,memory,loaded,pending){
+  const label=root.querySelector('[data-fit-label]');
+  if(loaded){root.dataset.fit='LOADED';if(label)label.textContent='Already loaded';return;}
+  if(pending){root.dataset.fit='PENDING';if(label)label.textContent='Calculating RAM fit…';return;}
+  const line=speechLine(memory);root.dataset.fit=line.state;if(label)label.textContent=line.text;
+}
 export function apply(root,memory,{loaded=false,pending=false,blocked=false,companion=false}={}) {
   if(root.dataset.imageModel)return applyImage(root,memory,loaded);
+  if(root.dataset.speechModel)return applySpeech(root,memory,loaded,pending);
   const verdict=assessment(memory);root.dataset.fit=companion?'COMPANION':blocked?'BLOCKED':loaded?'LOADED':pending?'PENDING':verdict.state;
   const label=root.querySelector('[data-fit-label]');
   if(label)label.textContent=companion?'Vision projector':blocked?'Not a language model':loaded?'Already loaded':pending?'Calculating RAM fit…':verdict.label;

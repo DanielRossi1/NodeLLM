@@ -1,7 +1,7 @@
 import { openDialog } from './dialog-open.js';
 
 // The app-styled replacement for window.confirm: one reusable modal dialog, promise-based.
-let dialog = null, titleEl = null, textEl = null, okEl = null, cancelEl = null, settle = null, ignoringClose = false;
+let dialog = null, titleEl = null, textEl = null, okEl = null, cancelEl = null, settle = null, ignoringClose = false, confirmed = false;
 function ensure() {
   if (dialog) return dialog;
   dialog = document.createElement('dialog');
@@ -12,10 +12,10 @@ function ensure() {
   cancelEl = document.createElement('button'); cancelEl.type = 'button'; cancelEl.className = 'secondary'; cancelEl.textContent = 'Cancel';
   okEl = document.createElement('button'); okEl.type = 'button'; okEl.className = 'danger'; okEl.id = 'app-confirm-ok';
   cancelEl.onclick = () => dialog.close('cancel');
-  okEl.onclick = () => dialog.close('confirm');
+  okEl.onclick = () => { confirmed = true; dialog.close('confirm'); };
   actions.append(cancelEl, okEl);
   dialog.append(titleEl, textEl, actions);
-  dialog.addEventListener?.('close', () => { if (ignoringClose) { ignoringClose = false; return; } const done = settle; settle = null; done?.(dialog.returnValue === 'confirm'); });
+  dialog.addEventListener?.('close', () => { if (ignoringClose) { ignoringClose = false; return; } const done = settle; settle = null; const accepted = confirmed; confirmed = false; done?.(accepted); });
   document.body?.append(dialog);
   return dialog;
 }
@@ -25,6 +25,7 @@ export function confirmAction({ title = 'Are you sure?', text = '', confirmLabel
     const current = ensure();
     if (settle) { const previous = settle; settle = null; previous(false); if (current.open) { ignoringClose = true; current.close('cancel'); } }
     settle = resolve;
+    confirmed = false; current.returnValue = '';
     titleEl.textContent = title;
     textEl.textContent = text; textEl.hidden = !text;
     okEl.textContent = confirmLabel; okEl.className = danger ? 'danger' : 'primary';

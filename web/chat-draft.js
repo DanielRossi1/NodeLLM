@@ -1,11 +1,12 @@
 import { onUserReset } from './api.js';
+import { sync as syncComposerAction } from './composer-action.js';
 // Memory-only composer state. Presets affect one explicit request, never profile or permissions.
 let text='', preset=null, revision=0, input=null, cue=null;
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const names={temperature:'Temperature',topP:'Top P',topK:'Top K',minP:'Min P',repeatPenalty:'Repeat penalty',repeatLastN:'Repeat window',seed:'Seed',maximumTokens:'Maximum output',thinkingEffort:'Thinking effort'};
 const efforts={auto:'Auto',low:'Low',medium:'Medium',high:'High'};
 function paint() {
-  if(input && input.value!==text){input.value=text;input.style.height='auto';input.style.height=`${Math.min(input.scrollHeight,160)}px`;}
+  if(input && input.value!==text){input.value=text;input.style.height='auto';input.style.height=`${Math.min(input.scrollHeight,160)}px`;syncComposerAction();} // a loaded prompt turns the round button from microphone into Send
   if(!cue)return;
   cue.replaceChildren();cue.hidden=!preset;if(!preset)return;
   const details=document.createElement('details'),summary=document.createElement('summary');

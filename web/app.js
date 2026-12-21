@@ -15,7 +15,7 @@ import * as personal from './personal-settings.js';
 import * as skillsLibrary from './skills-library.js';
 import * as nodeState from './node-state.js';
 import { initializeTheme } from './theme.js';
-import { bindThemeChoiceSaving, syncThemeWithAccount } from './theme-sync.js';
+import { syncThemeWithAccount } from './theme-sync.js';
 import { navigationIcon } from './navigation-icons.js';
 import * as back from './back-navigation.js';
 import { isEditableElement, keyboardTracker } from './keyboard-viewport.js';
@@ -25,7 +25,7 @@ const pages = {chat:['Chat'],node:['Status'],models:['Models'],admin:['Administr
 const content = document.querySelector('#content'), dialog = document.querySelector('#login-dialog');
 let current = 'chat', cleanup = () => {}, toastTimer;
 function toast(message) { const element = document.querySelector('#toast'); element.textContent = message; element.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => {element.hidden = true;},5000); }
-const drawer = history.bind(async id => { const loading=await chat.open(id);if(loading===false)return false;render('chat'); },async () => { if(chat.busy())throw new Error('Wait for the response or stop it.');if(!await chat.discardAllowed())return false;await chat.reset(); render('chat'); },toast);
+const drawer = history.bind(async id => { const loading=await chat.open(id);if(loading===false)return false;render('chat'); },async () => { if(chat.navigationLocked())throw new Error('Wait for the response or stop it.');if(!await chat.discardAllowed())return false;await chat.reset(); render('chat'); },toast);
 const drawerProfile = document.querySelector('#drawer-profile'), drawerSkills = document.querySelector('#drawer-skills');
 if (drawerProfile) drawerProfile.onclick = () => { drawer.close(); render('profile'); };
 if (drawerSkills) drawerSkills.onclick = () => { drawer.close(); render('skills'); };
@@ -61,7 +61,7 @@ function render(view) {
   view = aliases[view] || view;
   cleanup(); current = allowed(view) ? view : 'chat';
   document.body.dataset.view = current; document.body.dataset.native = String(native.available());
-  document.querySelector('#page-title').textContent = pages[current][0];document.querySelector('#page-title').hidden=current==='chat';document.querySelector('#chat-mode').hidden=current!=='chat'; document.querySelector('#chat-model').hidden = current !== 'chat';
+  document.querySelector('#page-title').textContent = pages[current][0];document.querySelector('#page-title').hidden=current==='chat';document.querySelector('#chat-mode').hidden=current!=='chat';document.querySelector('#handsfree-toggle').hidden=current!=='chat'; document.querySelector('#chat-model').hidden = current !== 'chat';
   content.innerHTML = views[current](); navigation();
   if (current === 'chat') {const a=chat.bind(() => openDialog(dialog)),b=work.bind();cleanup=()=>{b();a();};}
   else if (current === 'node') cleanup = status.bind();
@@ -84,7 +84,7 @@ document.querySelector('#login-form').onsubmit = async event => {
   catch (error) { if(error.code!=='SIGN_IN_SUPERSEDED')document.querySelector('#login-error').textContent = error.message + (error.status===401?' Check that you pasted the full key copied from the app.':''); }
   finally { button.disabled = false; }
 };
-bindThemeChoiceSaving(); initializeTheme(); render('chat'); back.install(render);
+initializeTheme(); render('chat'); back.install(render);
 draft.install({connected:api.connected,client:api.sessionClient,busy:chat.busy,navigate:()=>render('chat'),report:toast,confirmReplace:message=>confirmAction({title:'Replace the draft?',text:message,confirmLabel:'Replace',danger:false})});
 window.addEventListener('nodellm:updated',() => { nodeState.refresh(); });
 if (native.available()) {

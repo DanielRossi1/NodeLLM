@@ -3,7 +3,7 @@
 import { deliver } from './message-export.js';
 
 export const CHUNK_BYTES = 30720;
-export const MAX_ARCHIVE_BYTES = 4194304;
+export const MAX_ARCHIVE_BYTES = 9437184;
 const MIME = 'application/zip';
 const subtle = () => { if (!globalThis.crypto?.subtle) throw new Error('This browser cannot verify project archives.'); return crypto.subtle; };
 const digest = async bytes => [...new Uint8Array(await subtle().digest('SHA-256', bytes))].map(value => value.toString(16).padStart(2, '0')).join('');
@@ -42,7 +42,7 @@ export async function exportProject(client, project, { save = (blob, name) => de
 
 /** Uploads a .zip as a new project. Resolves with the created project; the upload session is always closed. */
 export async function importProject(client, file, { progress = () => {}, active = () => true } = {}) {
-  if (!file || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_ARCHIVE_BYTES) throw new Error('Project archives must be between 1 byte and 4 MiB.');
+  if (!file || !Number.isSafeInteger(file.size) || file.size <= 0 || file.size > MAX_ARCHIVE_BYTES) throw new Error('Project archives must be between 1 byte and 9 MiB.');
   const bytes = new Uint8Array(await file.arrayBuffer());
   const session = await client('/api/projects/imports', { method: 'POST', body: JSON.stringify({ title: titleFrom(file.name), bytes: bytes.length, sha256: await digest(bytes) }) });
   try {

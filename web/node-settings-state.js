@@ -12,7 +12,7 @@ const busyStates = new Set(['IMPORTING', 'LOADING']);
 const taskText = task => ({ IMPORTING: task.message, LOADING: task.message, FAILED: `Last operation failed: ${task.message}`, READY: task.message })[task.state] || '';
 
 export function bind() {
-  let active = true, state = null, lastTask = '';
+  let active = true, state = null, lastTask = '', revision = 0;
   const client = api.sessionClient();
   const field = id => document.getElementById(id);
   const status = message => { if (active) field('node-status').textContent = message; };
@@ -114,15 +114,17 @@ export function bind() {
   async function refresh() {
     poll.clear();
     if (!active) return;
+    // A reply that was overtaken by a newer refresh (a save, a poll started later) describes older state and must not repaint it.
+    const captured = ++revision;
     try {
       const [node, catalog] = await Promise.all([client('/api/admin/node'), client('/api/tools')]);
-      if (!active) return;
+      if (!active || captured !== revision) return;
       state = node; paint(catalog.tools);
       const task = node.modelTask || {};
       // Import/reload results replace toasts: report each change of the model task once.
       if (`${task.state}:${task.message}` !== lastTask) { if (lastTask && taskText(task)) status(taskText(task)); lastTask = `${task.state}:${task.message}`; }
-    } catch (error) { status(error.message); }
-    if (active) poll.arm(state && busyStates.has(state.modelTask?.state) ? 1000 : 5000);
+    } catch (error) { if (captured === revision) status(error.message); }
+    if (active && captured === revision) poll.arm(state && busyStates.has(state.modelTask?.state) ? 1000 : 5000);
   }
   const updated = () => refresh();
   window.addEventListener('nodellm:updated', updated);

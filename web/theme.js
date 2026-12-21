@@ -39,24 +39,7 @@ export function initializeTheme() {
     const stored = localStorage.getItem(STORAGE_KEY);
     if (known(stored) && stored !== 'system') root.dataset.theme = stored;
   } catch {}
-  const toggle = document.querySelector('#theme');
-  const sync = () => {
-    native.setAppearance(getComputedStyle(root).getPropertyValue('--panel').trim());
-    const dark = isDarkTheme();
-    if (toggle) {
-      const label = dark ? 'Use light theme' : 'Use dark theme';
-      toggle.setAttribute('aria-label', label);
-      toggle.title = label;
-      toggle.setAttribute('aria-pressed', String(dark));
-    }
-  };
-  if (toggle) toggle.onclick = () => {
-    const choice = isDarkTheme() ? 'light' : 'dark';
-    setTheme(choice);
-    // The quick toggle must survive account sync on reload, like the picker choice does.
-    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function')
-      window.dispatchEvent(new CustomEvent('nodellm:theme-choice', { detail: choice }));
-  };
+  const sync = () => native.setAppearance(getComputedStyle(root).getPropertyValue('--panel').trim());
   new MutationObserver(sync).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
   system.addEventListener('change', sync);
   sync();

@@ -12,7 +12,7 @@ export const COALESCE_MS = 50;
  * Running deltas are coalesced to one repaint per [COALESCE_MS]: the text of skipped deltas is kept and shown by the
  * next repaint (a trailing timer), so no token is lost and a fast stream does not re-render the page per token.
  */
-export function pushUpdates(read, update, active = () => true, clock = { now: () => Date.now(), set: setTimeout, clear: clearTimeout }) {
+export function pushUpdates(read, update, active = () => true, clock = { now: () => Date.now(), set: (callback, millis) => setTimeout(callback, millis), clear: id => clearTimeout(id) }) {
   let output = '', chain = Promise.resolve(), lastPaint = null, held = null, timer = null;
   const paint = (state, shown) => {
     lastPaint = clock.now();

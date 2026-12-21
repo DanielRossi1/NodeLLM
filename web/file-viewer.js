@@ -11,10 +11,16 @@ import { sandboxLanguages, runLanguageFor } from './sandbox-languages.js';
 import { confirmAction } from './confirm-dialog.js';
 export { kind } from './file-kind.js';
 // One project file at a time, opened over the conversation: read first, edit on request, like an assistant's file panel.
-let state = null, runtime = null, returnFocus = null, epoch = 0, unregisterBack = () => {};
+let state = null, runtime = null, returnFocus = null, epoch = 0, unregisterBack = () => {}, releaseBackground = () => {};
 export const busy = execution.busy;
 export const dirty = () => !!state?.editing && state.draft !== state.content;
-export function clear() { epoch++; unregisterBack(); unregisterBack = () => {}; runtime?.dispose(); runtime = null; execution.clear(); state = null; document.querySelector('#file-viewer')?.remove(); }
+/** The viewer is modal (aria-modal): everything behind it becomes inert, so keyboard focus and screen readers stay inside. Dialogs are left alone: a confirmation opened over the viewer is in the top layer. Returns the undo. */
+function isolateBackground(except) {
+  const held = [...document.body.children].filter(node => node !== except && node.tagName !== 'DIALOG' && node.tagName !== 'SCRIPT' && !node.inert);
+  held.forEach(node => { node.inert = true; });
+  return () => held.forEach(node => { node.inert = false; });
+}
+export function clear() { releaseBackground(); releaseBackground = () => {}; epoch++; unregisterBack(); unregisterBack = () => {}; runtime?.dispose(); runtime = null; execution.clear(); state = null; document.querySelector('#file-viewer')?.remove(); }
 const confirmDiscard = () => confirmAction({ title: 'Discard unsaved changes?', text: 'Discard unsaved file changes?', confirmLabel: 'Discard' });
 
 /** Opens [path] of [project]; a null path starts a new file at [newPath]. [changed] refreshes lists after save or delete. */
@@ -36,7 +42,7 @@ export async function open(project, path, client, { notify, ask, changed = () =>
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-labelledby', 'file-viewer-name');
   const backdrop = element('div', null, 'file-viewer-backdrop'); backdrop.onclick = () => { void close(); };
   const panel = element('section', null, 'file-viewer-panel');
-  root.append(backdrop, panel); document.body.append(root);
+  root.append(backdrop, panel); document.body.append(root); releaseBackground = isolateBackground(root);
   const close = async () => { if (!active()) return; if (dirty() && !await confirmDiscard()) return; clear(); returnFocus?.focus?.(); };
   root.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); void close(); } });
   // Android Back closes the open file first; a declined discard keeps it open and still counts as handled.

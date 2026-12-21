@@ -23,11 +23,13 @@ export function prepare(messages,parameters,extra={}) {
   }
   return {body:body(),transportRemovedMessages:dropped,transportRemovedTurns:history.slice(0,dropped).filter(message=>message.role==='user').length};
 }
+/** The previous run cannot continue the chat: its journal was evicted (409), or it is not in a state to continue from (400 'Wait for the conversation to finish'). */
+const unusablePrevious=error=>error?.code==='CONTINUATION_EXPIRED' || error?.status===400 && /Wait for the conversation to finish/.test(error.message||'');
 // An evicted run journal answers 409 CONTINUATION_EXPIRED: resend once with the full prepared history under a new request ID.
 export async function submitContinuation(session,answer,prepared,messages,parameters,tools) {
   try { await session.submit(prepared.body); return prepared; }
   catch(error) {
-    if(error?.code!=='CONTINUATION_EXPIRED' || prepared.body.previousRun===undefined) throw error;
+    if(!unusablePrevious(error) || prepared.body.previousRun===undefined) throw error;
     const full=prepare(messages,parameters,{tools});
     session.requestId=crypto.randomUUID(); session.admissionStarted=false; answer.admissionId=session.requestId;
     await session.submit(full.body);

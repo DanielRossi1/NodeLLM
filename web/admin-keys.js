@@ -12,6 +12,10 @@ const number = value => Number(value || 0).toLocaleString('en');
 const node = (tag, text, className) => { const element = document.createElement(tag); element.textContent = text; if (className) element.className = className; return element; };
 const detail = (name, value) => { const row = node('div', '', 'detail-row'); row.append(node('span', name), node('strong', String(value ?? '—'))); return row; };
 const today = () => Math.floor(Date.now() / 86400000);
+/** Accounting days are UTC days (the same as the Profile activity calendar), so labels are rendered in UTC, never in browser time. */
+export const dayLabel = day => new Date(day * 86400000).toLocaleDateString('en', { day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+/** "00:00 UTC (HH:MM local)": when the daily budget resets, shown in the viewer's own clock as well. */
+export const resetText = () => `00:00 UTC (${new Date(today() * 86400000).toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', hour12: false })} local)`;
 
 function summary(item) {
   const config = item.settings;
@@ -34,7 +38,7 @@ function usageChart(daily) {
   chart.setAttribute('aria-label', `Last 14 days: ${number(requests)} requests, ${number(total)} output tokens`);
   for (const entry of series) {
     const bar = node('span', '', 'usage-bar'); bar.style.height = `${Math.max(4, Math.round(entry.completionTokens / peak * 100))}%`;
-    bar.title = `${new Date(entry.day * 86400000).toLocaleDateString('en', { day: '2-digit', month: '2-digit' })}: ${number(entry.completionTokens)} token, ${number(entry.requests)} requests`;
+    bar.title = `${dayLabel(entry.day)} UTC: ${number(entry.completionTokens)} token, ${number(entry.requests)} requests`;
     if (!entry.completionTokens) bar.dataset.empty = 'true';
     chart.append(bar);
   }
@@ -51,7 +55,7 @@ export function card(item, actions, open) {
   header.append(node("h3", item.name || item.userId), badge); row.append(header, node('p', summary(item), 'small muted'));
   if (!archived.has(item.status) || item.status === 'EXPIRED') {
     const used = config.usageDay === today() ? config.usedTokens : 0;
-    row.append(node('p', `Priority ${levelLabels[item.level] || item.level} · ${number(config.maximumTokens)} tokens per request · today ${number(used)} of ${number(config.dailyTokenLimit)}`, 'small'));
+    row.append(node('p', `Priority ${levelLabels[item.level] || item.level} · ${number(config.maximumTokens)} tokens per request · today (UTC day) ${number(used)} of ${number(config.dailyTokenLimit)}, resets at ${resetText()}`, 'small'));
   }
   const more = node('details'); more.open = open.has(item.id); more.ontoggle = () => more.open ? open.add(item.id) : open.delete(item.id);
   more.append(node('summary', 'Details'), usageChart(config.daily));

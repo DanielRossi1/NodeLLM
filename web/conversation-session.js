@@ -2,7 +2,7 @@ import { request as skillRequest } from './skill-selection.js';
 import * as admission from './admission.js';
 import * as native from './native.js';
 import {isTerminal} from './request-state.js';
-import {throttleDelay, pause} from './poll-backoff.js';
+import {throttleDelay, pause, pollPause} from './poll-backoff.js';
 import {projectId} from './work-context.js';
 import {holdPartialTail} from './message-reasoning-split.js';
 import {versions} from './chat-history.js';
@@ -10,6 +10,17 @@ import {controller as questions} from './user-question.js';
 import {onUserReset} from './api.js';
 // Servers older than the bound list omit it: these are the names they bind themselves.
 const LEGACY_BOUND=['project','chat','baseSha'];
+/** Run options shared by a typed message and a hands-free turn: the enabled tools, the parameters and the previous run (no messages). */
+export function runBody(selected, previous, parameters) {
+  return { tools: selected, parameters, ...(previous ? { previousRun: previous } : {}) };
+}
+/** Adds the request-wide options of a conversation run: the skill selection, the project and the saved chat (only with tools). */
+export function runRequest(body) {
+  const project = body.tools?.some(tool => tool.startsWith('project.')) ? projectId() : null;
+  // The saved chat lets the node search its own archive (chat.search); the server checks that it is the caller's.
+  const chat = body.tools?.length ? versions().id : null;
+  return { ...body, skills: skillRequest(), ...(project ? { project } : {}), ...(chat ? { chat } : {}) };
+}
 const MAXIMUM_RETRIES = 8;
 /** Sessions submitted or followed now. A Work switch detaches them: their runs keep going on the node. */
 const live = new Set();
@@ -40,15 +51,14 @@ function liveTextRaw(output){
 }
 
 export class ConversationSession {
-  constructor(client, id = null) { this.client = client; this.id = id; this.cancelRequested = false; this.done = false; this.detached = false; this.following = null; this.approving = new Set(); this.questions=null; this.waitingForUser=false; }
+  constructor(client, id = null) { this.client = client; this.id = id; this.cancelRequested = false; this.done = false; this.detached = false; this.following = null; this.approving = new Set(); this.questions=null; this.waitingForUser=false; this.observers = new Set(); }
+  /** Other readers of the run (hands-free) receive every run state the follower reads; the chat's own rendering is unchanged. */
+  observe(listener) { this.observers.add(listener); return () => this.observers.delete(listener); }
   async submit(body) {
     live.add(this);
-    const project = body.tools?.some(tool=>tool.startsWith('project.')) ? projectId() : null;
-    // The saved chat lets the node search its own archive (chat.search); the server checks that it is the caller's.
-    const chat = body.tools?.length ? versions().id : null;
     let run;
     // A refused admission never starts follow(), so its session (and the client closure it holds) must leave the live set here.
-    try { run = await admission.submit(this,'/api/conversations/runs',{...body,skills:skillRequest(),...(project?{project}:{}),...(chat?{chat}:{})}); }
+    try { run = await admission.submit(this,'/api/conversations/runs',runRequest(body)); }
     catch (error) { live.delete(this); throw error; }
     this.id = run.id;
     if (typeof run.reasoningPrefilled === 'boolean') this.reasoningPrefilled = run.reasoningPrefilled;
@@ -109,11 +119,14 @@ export class ConversationSession {
         if (!active()) break;
         // A pending question only waits for the person: navigation stays open while the node keeps the turn.
         this.waitingForUser=run.state==='WAITING_USER';
+        for (const observer of this.observers) observer(run);
         update(run);
         if(this.waitingForUser)this.questions??=questions(this.client,()=>active()&&!this.done&&!this.cancelRequested);
         this.questions?.update(run);
         if (this.done) return run;
-        await pause(400);
+        // 400 ms while the page is visible; a hidden page polls rarely and catches up when it returns. Observers (hands-free) need
+        // realtime progress (answer, then speech) with the screen off, so a session that has them never backs off.
+        await (this.observers.size ? pause(400) : pollPause());
       }
       return null;
     } finally { this.questions?.dispose(); this.questions=null; this.waitingForUser=false; }

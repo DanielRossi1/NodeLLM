@@ -18,6 +18,8 @@ export function snapshot(call,result) {
     const change=changeMeta(result.metadata);if(change)detail.change=change;
     // Browser cards carry a small preview made for the user only; the model never receives it.
     const preview=result.metadata?.thumbnail;if(typeof preview==='string'&&preview.length<=20000&&preview.startsWith('data:image/jpeg;base64,'))detail.thumbnail=preview;
+    // Pictures the tool produced are stored for this user by the node: the card keeps only their attachment IDs and shows thumbnails.
+    const pictures=result.metadata?.imageIds;if(Array.isArray(pictures)&&pictures.length&&pictures.length<=4&&pictures.every(id=>typeof id==='string'&&/^[0-9a-f-]{36}$/.test(id)))detail.imageIds=pictures;
     detail.sources=(result.sources||[]).slice(0,5).flatMap(source=>{
       if(fit(source.url,2048)!==source.url){truncated=true;return [];}
       return [{title:shorten(source.title,400),url:source.url}];

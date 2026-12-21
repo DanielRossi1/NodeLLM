@@ -12,16 +12,26 @@ export function markup() {
 <p class="muted small">The check unloads the model, runs it briefly on the CPU and on the GPU, compares the answers and measures both speeds, then loads the model again. Speculative decoding, parallel requests and storage streaming run on the CPU only.</p>
 <h3>Image generation device</h3><p class="muted small">Where SD 1.x/SDXL models run. The GPU is used only after a same-seed CPU/GPU check passes on this phone at the next image-model load.</p>
 <div class="segmented" role="group" aria-label="Image generation device"><button type="button" class="secondary" data-diffusion-device="cpu" aria-pressed="true">CPU</button><button type="button" class="secondary" data-diffusion-device="gpu" aria-pressed="false">GPU</button></div>
-<p class="small" id="diffusion-device-active" role="status"></p></section>`;
+<p class="small" id="diffusion-device-active" role="status"></p>
+<h3>Speech models</h3><p class="muted small">Speech-to-text and text-to-speech run beside the chat model. Automatic keeps the speech-to-text model loaded when the RAM plan says it fits beside the chat model with the safety margin; Always never unloads it; On demand unloads it five minutes after the last use.</p>
+<div class="segmented" role="group" aria-label="Keep speech models loaded"><button type="button" class="secondary" data-residency="automatic" aria-pressed="false">Automatic</button><button type="button" class="secondary" data-residency="always" aria-pressed="false">Always</button><button type="button" class="secondary" data-residency="on_demand" aria-pressed="false">On demand</button></div>
+<p class="small" id="residency-active" role="status"></p>
+<p class="muted small">The speech-to-text model itself is chosen in <button class="secondary" type="button" data-view="models">Models</button>.</p></section>`;
 }
 
 export function bind(send) {
   const field = id => document.getElementById(id);
   document.querySelectorAll('[data-device]').forEach(button => button.onclick = () => send('PUT', '/api/admin/inference-device', { device: button.dataset.device }, 'Saved. A loaded model reloads on the selected device.'));
   document.querySelectorAll('[data-diffusion-device]').forEach(button => button.onclick = () => send('PUT', '/api/admin/diffusion-device', { device: button.dataset.diffusionDevice }, 'Saved. A loaded image model reloads on the selected device.'));
+  document.querySelectorAll('[data-residency]').forEach(button => button.onclick = () => send('PUT', '/api/admin/speech-residency', { mode: button.dataset.residency }, 'Saved. The speech model follows the new setting from its next use.'));
   field('device-selftest').onclick = () => send('POST', '/api/admin/inference-device/selftest', {}, 'GPU self-test started. The model is unloaded while it runs.');
   return function paint(state) {
     const device = state.inferenceDevice;
+    const speech = state.speechModel;
+    if (speech) {
+      document.querySelectorAll('[data-residency]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.residency === speech.residencyMode)));
+      field('residency-active').textContent = typeof speech.residencyDecision?.reason === 'string' ? `Now: ${speech.residencyDecision.reason}.` : '';
+    }
     if (!device) return;
     document.querySelectorAll('[data-device]').forEach(button => {
       const gpu = button.dataset.device === 'gpu';

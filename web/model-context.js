@@ -1,6 +1,6 @@
 // The context control next to Load/Reload: one compact line ("Context 16K · All in RAM"); tapping it opens the slider with a two-line preview.
 // Every number comes from /context-choice, which uses the loader's own planner; nothing here is computed from the model file.
-const mib = value => value >= 2 ** 30 ? `${(value / 2 ** 30).toFixed(2)} GiB` : `${Math.round(value / 2 ** 20)} MiB`;
+export const mib = value => value >= 2 ** 30 ? `${(value / 2 ** 30).toFixed(2)} GiB` : `${Math.round(value / 2 ** 20)} MiB`;
 const tokens = value => `${value.toLocaleString('en-US')} tokens`;
 /** 2048 -> 2K, 16384 -> 16K, 131072 -> 128K, 1048576 -> 1M; halves keep one decimal (2.5K). Exact values stay in the readout. */
 export const compact = value => {

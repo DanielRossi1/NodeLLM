@@ -26,7 +26,7 @@ export function bind(client) {
       if (!data.documents.length) list.append(element('p', 'No documents yet. Add a text document or PDF to begin.', 'muted'));
       for (const doc of data.documents) {
         const row = element('div', null, 'settings-row'), description = element('div');
-        description.append(element('h4', doc.name), element('p', `${doc.characters.toLocaleString('en')} characters`, 'small muted'));
+        const detail = element('p', doc.damaged ? 'Damaged: the stored text is missing. Remove it and add the document again.' : `${doc.characters.toLocaleString('en')} characters`, 'small muted');
         const remove = button('Remove', async () => {
           if (busy || !await confirmAction({ title: 'Remove this document?', text: `Remove “${doc.name}” from your document library? Saved chats stay unchanged.`, confirmLabel: 'Remove' })) return;
           await run(async () => { await client(`/api/knowledge/${encodeURIComponent(doc.id)}`, { method: 'DELETE' }); if (active) status(root, 'Document removed.'); await load(); });

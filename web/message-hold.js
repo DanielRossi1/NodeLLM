@@ -2,6 +2,8 @@ const interactive='button,a,summary,input,textarea,select,[contenteditable="true
 /** One primary contact, cancelled by scrolling/movement; never intercept embedded controls. */
 export function bind(list,open) {
   let timer=null,contact=null,suppressUntil=0;
+  // The long press also starts the phone's own text selection (handles and a Copy toolbar over the app menu); an opened menu replaces it.
+  const openMenu=(anchor,x,y)=>{const opened=open(anchor,x,y);if(opened)globalThis.getSelection?.()?.removeAllRanges?.();return opened;};
   const row=target=>target?.closest?.('.message[data-actions="true"]');
   const cancel=()=>{clearTimeout(timer);timer=null;contact?.anchor?.classList?.remove('holding');contact=null;};
   const down=event=>{
@@ -11,18 +13,18 @@ export function bind(list,open) {
     contact={id:event.pointerId,x:event.clientX,y:event.clientY,anchor};anchor.classList?.add('holding');
     timer=setTimeout(()=>{
       const held=contact;cancel();if(!held?.anchor.isConnected)return;
-      if(open(held.anchor,held.x,held.y))suppressUntil=performance.now()+1200;
+      if(openMenu(held.anchor,held.x,held.y))suppressUntil=performance.now()+1200;
     },600);
   };
   const move=event=>{if(contact && (event.pointerId!==contact.id || Math.hypot(event.clientX-contact.x,event.clientY-contact.y)>8))cancel();};
   const context=event=>{
     if(event.target.closest(interactive))return;
-    const anchor=row(event.target);if(anchor && open(anchor,event.clientX,event.clientY)){event.preventDefault();cancel();}
+    const anchor=row(event.target);if(anchor && openMenu(anchor,event.clientX,event.clientY)){event.preventDefault();cancel();}
   };
   const key=event=>{
     if(event.target.closest(interactive))return;
     if(event.key==='ContextMenu' || event.shiftKey && event.key==='F10'){
-      const anchor=row(event.target);if(anchor && open(anchor)){event.preventDefault();cancel();}
+      const anchor=row(event.target);if(anchor && openMenu(anchor)){event.preventDefault();cancel();}
     }
   };
   const click=event=>{if(performance.now()<suppressUntil){event.preventDefault();event.stopImmediatePropagation();}};

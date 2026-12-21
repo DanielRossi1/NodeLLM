@@ -7,7 +7,7 @@ import { card, matches, sorted } from './admin-keys.js';
 import { keyFilters } from './admin-pages.js';
 import { bind as bindConnect } from './connect-device.js';
 import { withDeadline } from './deadline.js';
-import { existingUserOf, forgetBody, nameTaken, purgeAllowed, userForName } from './admin-identity.js';
+import { existingUserOf, forgetBody, invalidControlOf, keyFormControls, nameTaken, purgeAllowed, userForName } from './admin-identity.js';
 
 const confirmations = {
   suspend: item => `Suspend the key for ${item.name || item.userId}? Its queued and running requests will be stopped. You can reactivate it at any time.`,
@@ -18,7 +18,7 @@ const done = { suspend: 'Key suspended.', resume: 'Key reactivated.', revoke: 'K
 
 export function bind(view) {
   if (!native.available() || view !== 'clients') return () => {};
-  let active = true, editing = null, filter = 'ALL', items = [], attachTo = null;
+  let active = true, editing = null, filter = 'ALL', items = [], attachTo = null, stamp = '';
   const open = new Set();
   const client = api.sessionClient();
   const field = id => document.getElementById(id);
@@ -37,7 +37,8 @@ export function bind(view) {
     const profile = profiles[event.target.value]; if (profile) { field('client-maximum').value = profile[0]; field('client-daily').value = profile[1]; }
   };
   for (const id of ['client-maximum', 'client-daily']) field(id).oninput = () => field('token-profile').value = 'custom';
-  field('secret-dismiss').onclick = () => { field('client-secret').value = ''; field('issued-secret').hidden = true; connect.clear(); };
+  const copyLabel = field('secret-copy').textContent, resetCopy = () => { field('secret-copy').textContent = copyLabel; };
+  field('secret-dismiss').onclick = () => { field('client-secret').value = ''; field('issued-secret').hidden = true; resetCopy(); connect.clear(); };
   field('secret-copy').onclick = async () => {
     const input = field('client-secret');
     try { await navigator.clipboard.writeText(input.value); }
@@ -45,8 +46,12 @@ export function bind(view) {
     field('secret-copy').textContent = 'Copied';
   };
   document.querySelectorAll('[data-key-filter]').forEach(button => button.onclick = () => { filter = button.dataset.keyFilter; paint(); });
+  // The control the server named is marked aria-invalid and focused; editing the form clears the marks.
+  const clearInvalid = () => { for (const id of Object.values(keyFormControls)) field(id).removeAttribute('aria-invalid'); };
+  const markInvalid = id => { if (!id) return; field(id).setAttribute('aria-invalid', 'true'); field(id).focus(); };
+  field('client-form').addEventListener('input', clearInvalid); field('client-form').addEventListener('change', clearInvalid);
   field('client-form').onsubmit = async event => {
-    event.preventDefault(); field('client-save').disabled = true;
+    event.preventDefault(); clearInvalid(); field('client-save').disabled = true;
     const body = { expiresAt: field('client-expiry').value ? new Date(field('client-expiry').value).getTime() : 0,
       priority: field('client-priority').value, maximumTokens: Number(field('client-maximum').value), dailyTokenLimit: Number(field('client-daily').value) };
     if (!editing) {
@@ -58,9 +63,9 @@ export function bind(view) {
       const result = await client(editing ? `/api/admin/clients/${editing}` : '/api/admin/clients', { method: editing ? 'PATCH' : 'POST', body: JSON.stringify(body) });
       if (!active) return;
       close();
-      if (result.secret) { field('client-secret').value = result.secret; connect.issued(result.secret); field('issued-secret').hidden = false; field('issued-secret').scrollIntoView({ block: 'start' }); }
+      if (result.secret) { resetCopy(); field('client-secret').value = result.secret; connect.issued(result.secret); field('issued-secret').hidden = false; field('issued-secret').scrollIntoView({ block: 'start' }); }
       await refresh(); status(result.secret ? 'Key created.' : 'Changes saved.');
-    } catch (error) { if (nameTaken(error)) { attachTo = existingUserOf(error); field('client-attach-row').hidden = false; } status(error.message); }
+    } catch (error) { if (nameTaken(error)) { attachTo = existingUserOf(error); field('client-attach-row').hidden = false; } markInvalid(invalidControlOf(error)); status(error.message); }
     finally { if (active) field('client-save').disabled = false; }
   };
   const edit = item => {
@@ -89,6 +94,7 @@ export function bind(view) {
         if (!active) return; await refresh(); status(result.dataDeleted ? 'Key and its data deleted.' : done.forget);
       } catch (error) { status(error.message); }
     };
+    dialog.returnValue = ''; // a stale 'confirm' from an earlier opening must not survive Escape or Back
     openDialog(dialog);
   };
   const actions = { edit, suspend: action('suspend'), resume: action('resume'), revoke: action('revoke'), forget };
@@ -107,7 +113,8 @@ export function bind(view) {
     if (!active) return;
     try {
       const result = await client('/api/admin/clients'); if (!active) return;
-      items = result.clients; paint();
+      const next = JSON.stringify(result.clients); items = result.clients;
+      if (next !== stamp) { stamp = next; paint(); } // an unchanged list keeps its buttons: a repaint every poll would eat taps and focus
       const live = items.filter(item => item.status === 'ACTIVE').length;
       status(items.length ? `${live} active out of ${items.length} registered keys` : 'No registered keys.');
     } catch (error) { status(error.message); }

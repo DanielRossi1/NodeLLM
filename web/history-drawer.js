@@ -25,14 +25,16 @@ export function bind(choose, fresh, notify) {
   let unavailable=false;const clearWarning=()=>{unavailable=false;integrity.render(warning,null);};
   const hideMenu = () => { const focused = menu.contains(document.activeElement); menu.hidden = true; if (focused && menuAnchor?.isConnected) menuAnchor.focus(); };
   const pinned = () => !native.available() && typeof matchMedia === 'function' && matchMedia('(min-width:1024px)').matches;
+  // Only the overlay drawer is modal: a pinned sidebar sits beside the page, so it neither traps Tab nor hides the rest from screen readers.
+  const modal = () => { backdrop.hidden = pinned(); drawer.setAttribute('aria-modal', String(!pinned())); };
   const close = () => { rename.cancel();bodySearch.cancel();clearWarning();open = false;chats=[];loaded=false; version++; hideMenu(); drawer.classList.remove('open'); drawer.inert = true; backdrop.hidden = true; toggle.setAttribute('aria-expanded','false'); toggle.focus(); };
-  const show = () => { chats=[];loaded=false;search.value='';document.querySelector('#history-list').replaceChildren(); document.querySelector('#history-status').textContent = 'Loading…'; open = true; drawer.inert = false; drawer.classList.add('open'); backdrop.hidden = pinned(); toggle.setAttribute('aria-expanded','true'); refresh(); if (!pinned()) document.querySelector('#history-close').focus(); };
+  const show = () => { chats=[];loaded=false;search.value='';document.querySelector('#history-list').replaceChildren(); document.querySelector('#history-status').textContent = 'Loading…'; open = true; drawer.inert = false; drawer.classList.add('open'); modal();  toggle.setAttribute('aria-expanded','true'); refresh(); if (!pinned()) document.querySelector('#history-close').focus(); };
   // Sign-out or another key: the previous user's rows and search text are dropped and an open drawer repaints; the archive view is a view preference, not user data.
   api.onUserReset(() => { search.value = ''; chats = []; loaded = false; bodySearch.cancel(); bodyState = {matches:[],searching:false,error:''}; document.querySelector('#history-list').replaceChildren(); renderItems(); });
   const bodySearch=bodies.bind(api.sessionClient,()=>open&&loaded&&!unavailable&&api.connected()&&!work.enabled(),state=>{bodyState=state;renderItems();});
   search.oninput=()=>{hideMenu();if(work.enabled())refresh();else{if(!unavailable)bodySearch.update(search.value,archived);renderItems();}};
   toggle.onclick = () => open ? close() : show(); backdrop.onclick = close;
-  globalThis.matchMedia?.('(min-width:1024px)')?.addEventListener?.('change', () => { if (open) backdrop.hidden = pinned(); });
+  globalThis.matchMedia?.('(min-width:1024px)')?.addEventListener?.('change', () => { if (open) modal(); });
   document.querySelector('#history-close').onclick = close;
   document.querySelector('#new-chat').onclick = async () => { close(); try{if(work.enabled())work.create();else await fresh();}catch(error){notify(error.message);} };
   document.querySelectorAll('[data-history-filter]').forEach(button => button.onclick = () => {
@@ -101,12 +103,18 @@ export function bind(choose, fresh, notify) {
   }
   document.addEventListener('pointerdown',event => { if (!menu.contains(event.target) && !event.target.closest('.history-entry')) hideMenu(); });
   document.addEventListener('keydown',event => {
-    if (event.key === 'Escape' && (!menu.hidden || open)) { event.preventDefault();if (!menu.hidden) hideMenu(); else close();return; }
+    // Escape belongs to the innermost surface: a dialog or the file viewer that already handled it (or sits above) keeps it, and a pinned sidebar is part of the page, not an overlay.
+    if (event.key === 'Escape' && (!menu.hidden || open)) {
+      if (event.defaultPrevented || event.target?.closest?.('dialog[open], #file-viewer') || document.querySelector('#file-viewer')) return;
+      if (!menu.hidden) { event.preventDefault(); hideMenu(); return; }
+      if (!pinned()) { event.preventDefault(); close(); }
+      return;
+    }
     if (open && !menu.hidden && ['Tab','ArrowDown','ArrowUp'].includes(event.key)) {
       const items = [...menu.querySelectorAll('button')], index = items.indexOf(document.activeElement), direction = event.shiftKey || event.key === 'ArrowUp' ? -1 : 1;
       event.preventDefault(); items[(index + direction + items.length) % items.length].focus(); return;
     }
-    if (open && event.key === 'Tab') {
+    if (open && !pinned() && event.key === 'Tab') {
       const controls = [...drawer.querySelectorAll('button:not(:disabled),input:not(:disabled),summary')], first = controls[0], last = controls.at(-1);
       if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }

@@ -1,3 +1,4 @@
+import {thumb} from './attachment-image.js';
 import {link} from './message-link.js';
 import * as native from './native.js';
 import * as api from './api.js';
@@ -8,6 +9,9 @@ import {changeSection,proposalSection} from './tool-change-card.js';
 import {section} from './tool-output.js';
 import {runSections} from './code-run-card.js';
 import {cancelledLabel,expiryText} from './tool-outcome.js';
+import {confirmAction} from './confirm-dialog.js';
+import {allowAlways,alwaysAllowTarget,alwaysAsks,ALWAYS_ASKS_NOTE} from './mcp-auto-approve.js';
+const alwaysAsksTool=(name,args)=>name==='mcp.call'&&alwaysAsks(String(args?.server),String(args?.tool));
 const SANDBOX_NOTE='Runs code in the isolated sandbox, without file or network access.';
 const NEUTRAL_NOTE='The master must allow this tool before it runs.';
 // One descriptor per node tool: its card label and the approval line the master reads. A tool without an entry gets NEUTRAL_NOTE.
@@ -103,6 +107,7 @@ export function render(root,message,approval,wasOpen=false) {
     else body.append(section('Result',tool.output));
   }
   if(tool.thumbnail)body.append(element('h4','Preview'),preview(tool.thumbnail));
+  if(tool.imageIds?.length){const frames=element('div',null,'message-attachments');for(const id of tool.imageIds)frames.append(thumb({id,name:'returned by the tool'},true));body.append(element('h4','Images'),frames);}
   if(tool.sources?.length) {
     const sources=element('ul',null,'tool-sources');
     for(const source of tool.sources){const item=element('li'),url=link(source.title,source.url);item.append(url||element('span',source.title));sources.append(item);}
@@ -120,13 +125,23 @@ export function render(root,message,approval,wasOpen=false) {
     if(target!==null)controls.append(element('p',target,'tool-consent'));
     if(expiry)controls.append(element('p',expiry,'tool-duration'));
     if(size)controls.append(element('p',size,'tool-duration'));
-    let allowButton=null;
-    if(change){controls.append(proposalSection(tool.name,args,api.request,()=>{if(allowButton)allowButton.disabled=false;}));}
+    let allowButton=null,proposalShown=!change;
+    if(change){controls.append(proposalSection(tool.name,args,api.request,()=>{proposalShown=true;if(allowButton)allowButton.disabled=false;}));}
     const failure=element('p',null,'tool-error');controls.append(failure);
-    for(const [allow,label] of [[false,'Deny'],[true,'Allow once']]) {
+    // "Always allow" is offered only for an MCP call that names a tool: it approves this call, then marks the tool for the master.
+    const choices=[[false,'Deny'],[true,'Allow once']];
+    if(alwaysAllowTarget(tool.name,args))choices.push(['always','Always allow']);
+    else if(alwaysAsksTool(tool.name,args))controls.append(element('p',ALWAYS_ASKS_NOTE,'small muted'));
+    const reenable=()=>controls.querySelectorAll('button').forEach(item=>{item.disabled=item===allowButton&&!proposalShown;}); // a change tool stays blocked until its proposal has been shown
+    for(const [allow,label] of choices) {
       const button=element('button',label);button.type='button';button.dataset.toolApproval=String(allow);
-      if(allow){allowButton=button;button.disabled=change;} // the proposal must be shown before it can be allowed
-      button.onclick=async()=>{controls.querySelectorAll('button').forEach(item=>item.disabled=true);try{await approval(message.toolRunId,allow);}catch(error){failure.textContent=error.message;controls.querySelectorAll('button').forEach(item=>item.disabled=false);}};
+      if(allow===true){allowButton=button;button.disabled=change;} // the proposal must be shown before it can be allowed
+      button.onclick=async()=>{controls.querySelectorAll('button').forEach(item=>item.disabled=true);try{
+        const outcome=allow==='always'
+          ?await allowAlways({client:api.sessionClient(),args,approve:()=>approval(message.toolRunId,true),confirm:confirmAction})
+          :await approval(message.toolRunId,allow);
+        if(outcome==='cancelled')reenable();
+      }catch(error){failure.textContent=error.message;reenable();}};
       controls.append(button);
     }root.append(controls);
   }

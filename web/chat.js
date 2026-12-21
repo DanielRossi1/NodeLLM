@@ -3,7 +3,7 @@ import * as api from './api.js';
 import * as historyStore from './chat-history.js';
 import { JobSession } from './job-session.js';
 import * as tools from './tool-controls.js';
-import { ConversationSession } from './conversation-session.js';
+import { ConversationSession, runBody } from './conversation-session.js';
 import * as messageRenderer from './message-renderer.js';
 import * as context from './chat-context.js';
 import * as attachments from './chat-attachments.js';
@@ -13,14 +13,34 @@ import * as timelineView from './message-timeline.js';
 import * as draft from './chat-draft.js';
 import * as recovery from './chat-recovery.js';
 import {follow as followResponse} from './chat-follow.js';
-import * as continuation from './chat-continue.js';import {withSaveLimit} from './save-limit.js';import {confirmAction} from './confirm-dialog.js';import * as imageGeneration from './image-generation.js';import * as imageChat from './image-chat.js';import {paintEmptyState} from './chat-empty-state.js';import {replaceIn} from './image-run.js';import {paintKind} from './chat-kind-view.js';
+import * as continuation from './chat-continue.js';import {withSaveLimit} from './save-limit.js';import {confirmAction} from './confirm-dialog.js';import * as imageGeneration from './image-generation.js';import * as imageChat from './image-chat.js';import {paintEmptyState} from './chat-empty-state.js';import {replaceIn} from './image-run.js';import {paintKind} from './chat-kind-view.js';import {speech} from './speech-reader.js';
+import {createChatHandsfree} from './handsfree-chat.js';
+import {bindDictation} from './dictation-ui.js';
+import {sync as syncComposerAction} from './composer-action.js';
+
+// A hands-free answer is followed by the chat's own run follower: the same rows, tool cards, approval and question cards as a typed message.
+function attachVoiceRun(runId, onRun) {
+  if (messages.some(message => message.type === 'assistant' && message.runId === runId)) return;
+  const captured = version;
+  const answer = record('assistant', 'Response in progress…', { complete: false, outputStarted: false, runId, reasoningPrefilled: tools.reasoningPrefilled(), toolReasoningPrefilled: tools.reasoningPrefilled() });
+  messages.push(answer); paint();
+  const session = new ConversationSession(api.sessionClient(), runId);
+  session.observe(onRun);
+  void follow(session, answer, captured, true)
+    .catch(error => { if (captured === version) { answer.complete = true; answer.text = error.message; } })
+    .finally(() => { if (captured === version) { paint(); void persist(); } });
+}
+const handsfree = createChatHandsfree({
+  messages: () => messages, record: (...args) => record(...args), persist: () => persist(), paint: () => paint(), follow: () => timeline?.follow(),
+  attachRun: (runId, onRun) => attachVoiceRun(runId, onRun),
+});
 let resumeImages = async () => {}, messages = [], activeSession = null, submitting = false, opening = false, version = 0,timeline=null,pendingTools=new Set(),animatedMessages=new WeakSet(),imageGenerating=false;
 export const busy=()=>!!activeSession || submitting || opening || imageGenerating; /* A question waiting for the person does not hold navigation: the turn stays on the node and reattaches when the chat is reopened. */const questionWaiting=()=>activeSession instanceof ConversationSession && activeSession.waitingForUser && !activeSession.cancelRequested;export const navigationLocked=()=>busy() && !questionWaiting(); /* Sign-out, key change or revoked key: the open chat is cleared at once; its requests end quietly, because the guarded client refuses them. */ api.onUserReset(() => { imageGenerating = false; clear(false).catch(error => { if (error?.code !== 'SESSION_ENDED') globalThis.console?.error?.('Chat reset failed', error); }); });
 const record=(type,text,fields={})=>({type,text,createdAt:Date.now(),...fields});
 async function beginImage(prompt,placeholder){messages.push(record('user',prompt),placeholder);paint();await persist();} /* An image exchange never joins a text chat: a non-empty text chat is saved and an image chat is started instead. */ export async function startImage(){if(!historyStore.claim('image',!messages.length)){await persist();await reset('image');}}
 async function replaceImage(target,replacement=target){if(!replaceIn(messages,target,replacement))return;paint();await persist();}
 export async function reset(kind=imageGeneration.imageModel()?'image':'text') { if(questionWaiting())activeSession.detached=true; await clear(false); historyStore.claim(kind,true); } async function clear(openingChat) {
-  const session = activeSession, captured=++version; historyStore.reset();draft.clear();tools.resetSkills(); activeSession = null; submitting = false; opening=openingChat;messages = []; paint();
+  const session = activeSession, captured=++version; speech.cancel(); handsfree.stop(); historyStore.reset();draft.clear();tools.resetSkills(); activeSession = null; submitting = false; opening=openingChat;messages = []; paint();
   await attachments.reset();
   if (session) await session.cancel();
   return captured;
@@ -71,8 +91,8 @@ export function paint() {
     let element = list.children[index]; if (!element) { element = document.createElement('div'); list.append(element); }
     draw(element,message,index);
   }}
-  const send = document.querySelector('#composer [type=submit]'); send.disabled = busy() || !attachments.ready(); send.hidden = !!activeSession || opening;
-  const stop = document.querySelector('#stop-generation'); stop.hidden = !activeSession && !opening; stop.disabled = !!activeSession?.cancelRequested;
+  const send = document.querySelector('#composer [type=submit]'); send.disabled = busy() || !attachments.ready();
+  const stop = document.querySelector('#stop-generation'); syncComposerAction(!!activeSession || opening); stop.disabled = !!activeSession?.cancelRequested;
   stop.setAttribute('aria-label',opening?'Stop opening chat':'Stop response');
   versions.update(historyStore.versions(),busy(),open);
   if (!timeline && scroll && bottom) scroll.scrollTop = scroll.scrollHeight;
@@ -81,6 +101,8 @@ function draw(element,message,index){element.hidden=message.type==='assistant' &
 export function bind(openLogin) {
   const draftCleanup=draft.bind(); const image=imageChat.bind({client:()=>api.sessionClient(),busy,chatToken:()=>version,record,beginImage,replaceImage,startImage,onRunning:run=>{imageGenerating=run;paint();}}); resumeImages=image.resume; const imageModelCleanup=imageGeneration.subscribe(()=>paint());
   const cleanup = tools.bind();
+  const speechCleanup = speech.bindPlayer(document.querySelector('#speech-player')); speech.restore();
+  const handsfreeCleanup = handsfree.bind({ openLogin, busy, note: text => { document.querySelector('#message-actions-note').textContent = text; } });
   const attachmentCleanup=attachments.bind(paint);
   const actionCleanup=actions.bind(()=>({messages,busy:busy()}),branch);
   const continueCleanup=continuation.bind(()=>({messages,busy:busy()}),async text=>{if(busy())return;messages.push(record('user',text));timeline?.follow();await generate(text,[],null);});
@@ -90,23 +112,26 @@ export function bind(openLogin) {
   const deleted=event=>{const state=historyStore.versions();if(state.id===event.detail.familyId || state.branches.some(item=>(item.familyId||item.id)===event.detail.familyId))reset().catch(()=>{});}; const cleared=()=>reset().catch(()=>{});
   window.addEventListener?.('nodellm:chat-deleted',deleted);window.addEventListener?.('nodellm:chats-cleared',cleared);
   const input = document.querySelector('#prompt');
-  input.oninput = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight,160)}px`; };
+  input.oninput = () => { input.style.height = 'auto'; input.style.height = `${Math.min(input.scrollHeight,160)}px`; syncComposerAction(); };
+  const dictationCleanup = bindDictation({ openLogin, note: text => { document.querySelector('#message-actions-note').textContent = text; } });
   input.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); document.querySelector('#composer').requestSubmit(); } };
   document.querySelector('#composer').onsubmit = event => submit(event,openLogin);
   document.querySelector('#stop-generation').onclick = async () => {
+    speech.cancel();
     if(opening){await reset();return;}
     const session = activeSession; if (!session) return;
     try { await session.cancel(); }
     catch (error) { session.cancelRequested = false; messages.push(record('error',error.message)); }
     paint();
   };
-  paint(); return()=>{draftCleanup();image.cleanup();imageModelCleanup();cleanup();attachmentCleanup();actionCleanup();continueCleanup();timeline?.dispose();timeline=null;window.removeEventListener?.('nodellm:chat-deleted',deleted);window.removeEventListener?.('nodellm:chats-cleared',cleared);};
+  paint(); return()=>{dictationCleanup();handsfreeCleanup();handsfree.stop();speechCleanup();draftCleanup();image.cleanup();imageModelCleanup();cleanup();attachmentCleanup();actionCleanup();continueCleanup();timeline?.dispose();timeline=null;window.removeEventListener?.('nodellm:chat-deleted',deleted);window.removeEventListener?.('nodellm:chats-cleared',cleared);};
 }
 const follow=(session,answer,captured,toolRun)=>followResponse(session,answer,{messages,toolRun,active:()=>captured===version,persist,paint});
 async function submit(event,openLogin) {
   event.preventDefault(); if (!api.connected()) { openLogin(); return; }
   if (busy()) return;
   const input = document.querySelector('#prompt'), text = input.value.trim(); if (!text) return;
+  speech.cancel(); handsfree.stop();
   if(!attachments.ready())return;if(!historyStore.claim('text',!messages.length)){document.querySelector('#message-actions-note').textContent='This is an image chat. Load a text model to chat here.';return;}
   let extra;try{extra=draft.request(tools.chosen());}catch(error){document.querySelector('#message-actions-note').textContent=error.message;return;}
   const files=attachments.take();
@@ -131,7 +156,7 @@ async function generate(text,files,previous,extra={}) {
   try {
     await tools.flush(); await persist(); if (captured !== version) return;
     const parameters = tools.preferences();
-    let prepared = selected.length && previous ? {body:{previousRun:previous,messages:[{role:'user',content:text,...(files.length?{attachments:files.map(file=>file.id)}:{})}],parameters,tools:selected},transportRemovedTurns:0,transportRemovedMessages:0}
+    let prepared = selected.length && previous ? {body:{...runBody(selected,previous,parameters),messages:[{role:'user',content:text,...(files.length?{attachments:files.map(file=>file.id)}:{})}]},transportRemovedTurns:0,transportRemovedMessages:0}
       : context.prepare(messages,parameters,selected.length ? {tools:selected} : extra);
     const kind=selected.length?'conversation':'job';
     answer = record('assistant','Waiting for admission…',{complete:false,outputStarted:false,reasoningPrefilled:tools.reasoningPrefilled(),...(selected.length?{toolReasoningPrefilled:tools.reasoningPrefilled()}:{})});

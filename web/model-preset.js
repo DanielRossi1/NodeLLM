@@ -28,9 +28,16 @@ export function editor(root,id,client,active,isLoaded=()=>false,descriptor={},lo
       const automaticThreads = threadsRow.querySelector('input');
       inputs.automaticThreads = automaticThreads;
       const threadStatus = document.createElement('div'); threadStatus.id = `preset-${id}-threads-status`; threadStatus.className = 'preset-threads';
+      const threadError = document.createElement('p'); threadError.className = 'error small'; threadError.setAttribute('role', 'alert');
       let tuning = null;
-      const retune = async () => { await client('/api/admin/model/retune', {method:'POST', body:'{}'}); tuning = (await client('/api/admin/node')).threadTuning ?? null; renderThreads(); };
-      const renderThreads = () => threads.render(threadStatus, isLoaded() ? tuning : null, automaticThreads.checked, isLoaded() ? retune : null);
+      let device = null;
+      const readNode = async () => { const node = await client('/api/admin/node'); tuning = node.threadTuning ?? null; device = node.inferenceDevice?.active ?? null; };
+      const retune = async () => {
+        threadError.textContent = '';
+        try { await client('/api/admin/model/retune', {method:'POST', body:'{}'}); await readNode(); renderThreads(); }
+        catch (cause) { threadError.textContent = cause?.message || 'Re-tune failed.'; }
+      };
+      const renderThreads = () => threads.render(threadStatus, isLoaded() ? tuning : null, automaticThreads.checked, isLoaded() ? retune : null, isLoaded() ? device : null);
       automaticThreads.addEventListener('change', renderThreads);
       const automaticRow = presetToggle(id, 'automatic', 'Automatic context and output from free RAM', !!preset.automatic);
       const automatic = automaticRow.querySelector('input');
@@ -63,8 +70,8 @@ export function editor(root,id,client,active,isLoaded=()=>false,descriptor={},lo
       const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Save preset';
       const labelContext = () => { const manual = !automatic.checked; captions.contextSize.textContent = manual ? 'Context (tokens)' : 'Manual context (tokens; used only when Automatic is off)'; captions.maximumTokens.textContent = manual ? 'Output limit (tokens)' : 'Manual output limit (tokens; used only when Automatic is off)'; };
       automatic.addEventListener('change', labelContext); labelContext();
-      form.append(automaticRow,streamingRow,streamingNote,threadsRow,threadStatus,grid,advanced);const cache=controls(form,id,preset,inputs,client,active,descriptor,loadedContext);form.append(label,prompt,save);details.append(form);
-      if (isLoaded()) { try { tuning = (await client('/api/admin/node')).threadTuning ?? null; } catch { tuning = null; } }
+      form.append(automaticRow,streamingRow,streamingNote,threadsRow,threadStatus,threadError,grid,advanced);const cache=controls(form,id,preset,inputs,client,active,descriptor,loadedContext);form.append(label,prompt,save);details.append(form);
+      if (isLoaded()) { try { await readNode(); } catch { tuning = null; device = null; } }
       renderThreads();
       const actionLabel=()=>save.textContent=isLoaded()&&cache.changed()?'Save and reload model':'Save preset';actionLabel();form.addEventListener('runtime-preset-change',actionLabel);details.addEventListener('model-preset-refresh',actionLabel);
       note.textContent = 'Context, threads and KV cache require reloading. Output cap includes reasoning and final answer.';

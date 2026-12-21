@@ -6,7 +6,7 @@ import {draw as chart} from './message-chart.js';
 import {draw as diagram} from './message-diagram.js';
 import {renderHtmlPreview} from './html-preview.js';
 import {portableHtml} from './html-preview-policy.js';
-import {actions as exportActions} from './message-export.js';
+import {visualMenu,htmlMenu} from './message-export.js';
 import {append as codeBlock} from './message-code.js';
 const node = (tag,text) => { const value = document.createElement(tag); if (text != null) value.textContent = text; return value; };
 function inline(root,text,depth=0,state=math.budget()) {
@@ -46,14 +46,14 @@ export function render(root,text,depth=0,state=math.budget()) {
       const end=new RegExp('^\\s*'+fence[1][0]+'{'+fence[1].length+',}\\s*$'),language=fence[2].toLowerCase();
       const codeLines = []; index++; while (index < lines.length && !end.test(lines[index])) codeLines.push(lines[index++]);
       const complete=index<lines.length;if(complete)index++;
-      // Drawings stay live SVG; Save image/Share render a PNG only on request. Invalid or still streaming: shown as code.
+      // Drawings stay live SVG; a file (PNG, SVG or source) is built only when the user chooses Save or Share. Invalid or still streaming: shown as code.
       // A json fence is drawn only when its content is a valid chart or diagram; otherwise it stays code.
       const source = codeLines.join('\n');
       const figure = complete && (language === 'chart' ? chart(root, source) : language === 'diagram' ? diagram(root, source)
         : language === 'json' ? (chart(root, source) || diagram(root, source)) : false);
-      if (figure) { figure.append(exportActions(figure)); continue; }
+      if (figure) { figure.append(visualMenu(figure, source)); continue; }
       if (complete && language === 'html') { const preview = renderHtmlPreview(codeLines.join('\n')); // isolated, runs only on request
-        if (preview) { root.append(preview); preview.append(exportActions(preview, {title: 'page', source: portableHtml(codeLines.join('\n'))})); } }
+        if (preview) { root.append(preview); preview.append(htmlMenu(preview, portableHtml(codeLines.join('\n')))); } }
       codeBlock(root, codeLines.join('\n'), language); continue;
     }
     const formula=math.block(lines,index);if(formula){math.draw(root,formula.token,state,true);index=formula.next;continue;}

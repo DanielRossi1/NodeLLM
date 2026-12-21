@@ -39,3 +39,9 @@
 .model-context-note{padding:10px 12px;border-radius:10px;background:var(--soft);line-height:1.5}.model-measured{padding:0 0 12px 24px;margin:0}
 .model-kind-filter{max-width:560px;margin:0 0 14px}
 @media(max-width:400px){.model-context,.model-measured{padding-left:0}}
+/* Text to speech packages: license gate, progress and voice controls reuse the model row and download card styles. */
+.tts-package{padding:16px 0}.tts-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.tts-package p{margin:4px 0;overflow-wrap:anywhere}
+.tts-notice{white-space:pre-wrap;max-height:240px;overflow:auto;padding:10px 12px;border-radius:var(--radius-md);background:var(--soft);line-height:1.5}
+.tts-accept{display:flex;align-items:flex-start;gap:10px;min-height:var(--touch-min);margin:10px 0;font-size:var(--text-small)}.tts-accept input{width:var(--touch-min);height:var(--touch-min);margin:0;accent-color:var(--accent);flex:none}
+.tts-controls{display:grid;gap:6px;margin-top:10px}.tts-field{font-size:var(--text-small);font-weight:600}.tts-controls select,.tts-controls input[type=range]{width:100%;min-height:var(--touch-min);accent-color:var(--accent)}
+.tts-speed-value{color:var(--accent);font-variant-numeric:tabular-nums}.tts-progress{margin:12px 0}.tts-progress progress{width:100%}.tts-progress h4{margin:0 0 6px}

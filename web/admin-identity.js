@@ -13,6 +13,15 @@ export const nameTaken = error => error?.code === 'CLIENT_NAME_TAKEN';
 /** The userId of the existing user named by a duplicate-name 409, or null. Attaching uses this id, not a cached list. */
 export const existingUserOf = error => (nameTaken(error) && typeof error.details?.existingUserId === 'string') ? error.details.existingUserId : null;
 
+/** Form control ids of the key form, by the request field the server names in an INVALID_SETTINGS reply. */
+export const keyFormControls = Object.freeze({ userId: 'client-user', expiresAt: 'client-expiry', priority: 'client-priority', maximumTokens: 'client-maximum', dailyTokenLimit: 'client-daily' });
+
+/** The form control id the rejected request names, or null when the reply names no field of the key form. */
+export function invalidControlOf(error) {
+  const field = error?.code === 'INVALID_SETTINGS' ? error.details?.field : null;
+  return typeof field === 'string' && Object.hasOwn(keyFormControls, field) ? keyFormControls[field] : null;
+}
+
 /** Only a revoked or expired key's data may be deleted; the server refuses the rest with KEY_ACTIVE. */
 export const purgeAllowed = status => status === 'REVOKED' || status === 'EXPIRED';
 

@@ -8,6 +8,17 @@ export function throttleDelay(error, attempt = 0) {
 
 export const pause = (millis) => new Promise(resolve => setTimeout(resolve, millis));
 
+/** Wait between two polls of a run: [visible] ms, but while the page is hidden a long [hidden] ms that a return to the page ends at once. */
+export function pollPause(visible = 400, hidden = 15000, doc = globalThis.document) {
+  if (!doc?.hidden) return pause(visible);
+  return new Promise(resolve => {
+    const finish = () => { clearTimeout(timer); doc.removeEventListener?.('visibilitychange', onVisibility); resolve(); };
+    const onVisibility = () => { if (!doc.hidden) finish(); };
+    const timer = setTimeout(finish, hidden);
+    doc.addEventListener?.('visibilitychange', onVisibility);
+  });
+}
+
 /**
  * The one refresh timer of a poller. A hidden page never runs the refresh: the timer is held and a page that becomes
  * visible again refreshes at once. [clear] drops the pending refresh, [arm] schedules the next one, [dispose] ends the poller.

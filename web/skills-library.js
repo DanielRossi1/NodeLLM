@@ -41,7 +41,7 @@ export function bind() {
   async function save(event) {
     event.preventDefault(); const name = field('skill-name').value.trim();
     const body = JSON.stringify({ description: field('skill-description').value.trim(), content: field('skill-content').value.trim() });
-    const path = `/api/skills/own/${editing.kind === 'new' ? name : editing.name}`;
+    const path = `/api/skills/own/${encodeURIComponent(editing.kind === 'new' ? name : editing.name)}`;
     if (await run(() => client(path, { method: 'PUT', body }), 'Skill saved.') && active) closeEditor();
   }
   function setDefault(name, on) {
@@ -54,10 +54,10 @@ export function bind() {
     const text = node('p', skill.description, 'skill-description');
     const toggle = toggleSwitch({ label: 'On in new chats', checked: !off.has(skill.name), onChange: checked => setDefault(skill.name, checked) });
     const details = node('details', '', 'skill-text'), summary = node('summary', 'Full text'); const pre = node('pre', 'Loading…');
-    details.append(summary, pre); details.ontoggle = async () => { if (!details.open) return; try { pre.textContent = (await client(`/api/skills/${skill.name}`)).content; } catch (error) { pre.textContent = error.message; } };
+    details.append(summary, pre); details.ontoggle = async () => { if (!details.open) return; try { pre.textContent = (await client(`/api/skills/${encodeURIComponent(skill.name)}`)).content; } catch (error) { pre.textContent = error.message; } };
     const bar = node('div', '', 'page-actions');
-    const edit = async () => openEditor('edit', await client(`/api/skills/${skill.name}`));
-    if (skill.source === 'own') { bar.append(button('Edit', edit), button('Delete', async () => { if (await confirmAction({ title: 'Delete this skill?', text: `Delete ${skill.name}?` })) run(() => client(`/api/skills/own/${skill.name}`, { method: 'DELETE' }), 'Skill deleted.'); }, 'secondary danger')); }
+    const edit = async () => openEditor('edit', await client(`/api/skills/${encodeURIComponent(skill.name)}`));
+    if (skill.source === 'own') { bar.append(button('Edit', edit), button('Delete', async () => { if (await confirmAction({ title: 'Delete this skill?', text: `Delete ${skill.name}?` })) run(() => client(`/api/skills/own/${encodeURIComponent(skill.name)}`, { method: 'DELETE' }), 'Skill deleted.'); }, 'secondary danger')); }
     article.append(title, badges, text, toggle, details, bar); return article;
   }
   async function load() {
