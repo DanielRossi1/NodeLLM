@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existingUserOf, forgetBody, nameTaken, purgeAllowed, userForName } from '../web/admin-identity.js';
+import { existingUserOf, forgetBody, invalidControlOf, nameTaken, purgeAllowed, userForName } from '../web/admin-identity.js';
 
 const clients = [
   { id: 'k1', userId: '6f1c0e52-0000-4000-8000-000000000001', name: 'Laptop' },
@@ -25,4 +25,13 @@ assert.equal(purgeAllowed('EXPIRED'), true);
 assert.equal(purgeAllowed('ACTIVE'), false, 'An active key cannot purge its data');
 assert.equal(purgeAllowed('SUSPENDED'), false);
 assert.equal(purgeAllowed('RESERVED'), false);
-console.log('Admin identity checks passed: name matching, duplicate-name 409 only, attach target from the 409 body, explicit purge flag defaults to false, purge only for revoked or expired keys');
+// A rejected key form names the field; the form marks that control. Only known form fields map to a control.
+assert.equal(invalidControlOf({ code: 'INVALID_SETTINGS', details: { field: 'expiresAt' } }), 'client-expiry');
+assert.equal(invalidControlOf({ code: 'INVALID_SETTINGS', details: { field: 'priority' } }), 'client-priority');
+assert.equal(invalidControlOf({ code: 'INVALID_SETTINGS', details: { field: 'maximumTokens' } }), 'client-maximum');
+assert.equal(invalidControlOf({ code: 'INVALID_SETTINGS', details: { field: 'dailyTokenLimit' } }), 'client-daily');
+assert.equal(invalidControlOf({ code: 'INVALID_SETTINGS', details: { field: 'userId' } }), 'client-user');
+assert.equal(invalidControlOf({ code: 'INVALID_SETTINGS', details: { field: 'toString' } }), null, 'Inherited names are not form fields');
+assert.equal(invalidControlOf({ code: 'INVALID_SETTINGS', details: {} }), null, 'A reply without a field marks nothing');
+assert.equal(invalidControlOf({ code: 'CLIENT_NAME_TAKEN', details: { field: 'expiresAt' } }), null, 'Only INVALID_SETTINGS marks a field');
+console.log('Admin identity checks passed: name matching, duplicate-name 409 only, attach target from the 409 body, explicit purge flag defaults to false, purge only for revoked or expired keys, named field of a rejected key form');

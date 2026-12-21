@@ -26,6 +26,10 @@ const context=pointer();handlers.get('contextmenu')(context);assert.ok(context.p
 const key=pointer({key:'F10',shiftKey:true});handlers.get('keydown')(key);assert.ok(key.prevented);assert.equal(opened,4);
 const link=pointer({target:target(true)});handlers.get('contextmenu')(link);assert.equal(opened,4);assert.equal(link.prevented,undefined);
 release();assert.equal(handlers.size,0);assert.equal(scrollHandlers.size,0);
+// Regression: an opened menu clears the phone's own text selection, whose handles and toolbar would sit over it.
+let cleared=0;globalThis.getSelection=()=>({removeAllRanges(){cleared++;}});
+const again=bind(list,()=>true);handlers.get('pointerdown')(pointer());fire();assert.equal(cleared,1,'the selection is cleared when the menu opens');
+again();const refused=bind(list,()=>false);handlers.get('pointerdown')(pointer());fire();assert.equal(cleared,1,'no menu opened: the selection stays');refused();again();
 globalThis.setTimeout=originalSet;globalThis.clearTimeout=originalClear;
 const messages=[{type:'user',text:'Q1'},{type:'tool',text:'Tool'},{type:'assistant',text:'A1'},{type:'user',text:'Q2'},{type:'assistant',text:'A2'}];
 for(const index of [0,1,2]){assert.deepEqual(range(messages,index),{start:0,count:3});assert.deepEqual(without(messages,index),messages.slice(3));}

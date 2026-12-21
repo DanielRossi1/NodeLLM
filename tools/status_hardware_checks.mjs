@@ -41,4 +41,15 @@ hardware.render(root, { temperatures: [
 ] });
 assert.equal(elements.get('cpu-temperature').textContent, 'CPU temperature: Unavailable — Android restricts this sensor to privileged services; Android denies the app read access to the thermal zone files');
 assert.equal(elements.get('temperature-list').children.length, 1, 'a GPU zone is not a CPU reading when the CPU is unavailable');
+// Voice (TTS) row: unloaded with its name, loaded with the labelled figure, absent without a selection.
+assert.equal(hardware.voiceComponent(null), null); assert.equal(hardware.voiceComponent({ activeId: null, loaded: false }), null);
+assert.equal(hardware.voiceComponent({ activeId: 'a', activeName: 'Supertonic 3 (int8)', loaded: false, residentBytes: null }), 'Supertonic 3 (int8) · Unloaded (loads on demand)');
+assert.equal(hardware.voiceComponent({ activeId: 'a', activeName: 'Supertonic 3 (int8)', loaded: true, residentBytes: 312475648, basis: 'estimate' }), 'Supertonic 3 (int8) · Loaded · 298 MiB (estimate)');
+assert.equal(hardware.voiceComponent({ activeId: 'a', loaded: true, residentBytes: 1 << 28, basis: 'measured' }), 'a · Loaded · 256 MiB (measured)');
+elements.set('resource-voice-row', made('div')); elements.set('resource-voice', made('strong'));
+hardware.render(root, { temperatures: [], voiceModel: { activeId: 'a', activeName: 'Supertonic 3 (int8)', loaded: true, residentBytes: 312475648, basis: 'estimate' } });
+assert.equal(elements.get('resource-voice').textContent, 'Supertonic 3 (int8) · Loaded · 298 MiB (estimate)'); assert.equal(elements.get('resource-voice-row').hidden, false);
+assert.doesNotMatch(hardware.voiceComponent({ activeId: 'a', loaded: true, residentBytes: 1 << 28, basis: 'measured' }), /\.0/, 'a whole MiB figure has no .0');
+hardware.render(root, { temperatures: [] });
+assert.equal(elements.get('resource-voice-row').hidden, true);
 console.log('Status hardware checks passed: a failing section is named and the other sections still render');

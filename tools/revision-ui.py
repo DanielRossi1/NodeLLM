@@ -43,7 +43,6 @@ try:
                     wait("!!document.querySelector('#user-occupation')")
                 time.sleep(.25)
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(view,width,theme)
-                assert page.evaluate("(()=>{const t=document.querySelector('#theme').getBoundingClientRect();return t.width>=40&&t.height>=40&&t.right<=innerWidth;})()")
                 capture(f'{view}-{width}-{theme}')
             run=session.native('POST','/api/tools/runs',{'tool':'user.ask','arguments':{'question':'Which output would you prefer?','choices':json.dumps(['Short explanation','Detailed example','Runnable code'])}})
             report['questions'].append(run['id'])
@@ -55,7 +54,7 @@ try:
             page.evaluate("(()=>{const t=document.querySelector('#user-question-free');t.value='My own fixture answer';t.dispatchEvent(new Event('input'));document.querySelector('.user-question form').requestSubmit();})()")
             wait("!document.querySelector('.user-question')");assert session.native('GET','/api/tools/runs/'+run['id'])['result']['output']=='My own fixture answer'
             page.evaluate('window.__revisionQuestion.dispose();delete window.__revisionQuestion')
-    page.evaluate("document.querySelector('#theme').click()");saved=page.evaluate("localStorage.getItem('nodellm-theme')");assert saved in ['light','dark']
+    page.evaluate("document.querySelector('#main-nav [data-view=profile]').click();document.querySelector('[data-preference-section=general]').click();document.querySelector('[data-theme-choice=dark]').click()");saved=page.evaluate("localStorage.getItem('nodellm-theme')");assert saved=='dark'
     page.evaluate('location.reload()');wait("!!document.querySelector('#main-nav [data-view=profile]') && document.body.dataset.native==='true'")
     assert page.evaluate('document.documentElement.dataset.theme')==saved;report['themeReload']=True
     icon=page.evaluate("(async()=>{const i=new Image();i.src='/mark.svg';await i.decode();const c=document.createElement('canvas');c.width=c.height=432;c.getContext('2d').drawImage(i,0,0,432,432);return c.toDataURL('image/png').split(',')[1];})()")

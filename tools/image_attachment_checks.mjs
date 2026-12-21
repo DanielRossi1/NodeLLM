@@ -4,14 +4,14 @@ import assert from 'node:assert/strict';
 import {readFile, readdir} from 'node:fs/promises';
 const WEB = new URL('../web/', import.meta.url).pathname, calls = [];
 // Dialog mock: like a browser, close() on an open dialog fires a 'close' event to its listeners.
-const el = (tag = 'div') => ({tag, children: [], attrs: {}, hidden: false, disabled: false, className: '', textContent: '', files: [], value: '', src: '', alt: '', open: false, listeners: {},
-  classList: {add() {}}, setAttribute(k, v) { this.attrs[k] = v; }, append(...items) { this.children.push(...items); }, replaceChildren() { this.children = []; },
+const el = (tag = 'div') => ({tag, children: [], attrs: {}, hidden: false, disabled: false, className: '', textContent: '', files: [], value: '', src: '', alt: '', open: false, listeners: {}, title: '',
+  classList: {add() {}}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k] ?? null; }, removeAttribute(k) { delete this.attrs[k]; }, focus() { this.focused = true; }, append(...items) { this.children.push(...items); }, replaceChildren() { this.children = []; },
   addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
   remove() { this.removed = true; }, click() { this.clicked = true; }, showModal() { this.open = true; },
-  close() { if (!this.open) return; this.open = false; for (const listener of this.listeners.close || []) listener({type: 'close'}); }});
+  close() { if (!this.open) return; this.open = false; for (const listener of this.listeners.close || []) listener({type: 'close'}); this.onclose?.({type: 'close'}); }});
 const blobUrls = {created: [], revoked: []}, delivered = [], held = [], heldFor = name => held.find(entry => entry.path.includes(`/${name}/`));
 const bodyEl = el('body');
-const controls = Object.fromEntries(['#attach-file', '#attachment-file', '#attach-image', '#attachment-image', '#take-photo', '#attachment-camera', '#attachment-image-note', '#attachment-note', '#attachment-draft'].map(key => [key, el()]));
+const controls = Object.fromEntries(['#attach-file', '#attachment-file', '#attach-image', '#attachment-image', '#take-photo', '#attachment-camera', '#attachment-image-note', '#attachment-note', '#attachment-draft', '#attach-sheet', '#attach-sheet-document', '#attach-sheet-close'].map(key => [key, el()]));
 const state = {coarse: false, native: false, camera: false, caps: {imageInput: false, documentInput: true}, missing: false, hold: false};
 const client = async (path, options = {}) => {
   calls.push(`${options.method || 'GET'} ${path}`);
@@ -56,15 +56,36 @@ assert.equal(controls['#attach-file'].disabled, false, 'documents keep working')
 // 2. Capability on: gallery button appears; the camera button needs a camera (LAN: touch device; app: a camera app).
 state.caps = {imageInput: true, documentInput: true}; capability.set(state.caps); await flush();
 assert.equal(controls['#attach-image'].hidden, false); assert.equal(controls['#attachment-image-note'].hidden, true); assert.equal(controls['#take-photo'].hidden, true, 'desktop browser: no camera button');
-capability.set({imageInput: false}); state.coarse = true; capability.set(state.caps); await flush();
-assert.equal(controls['#take-photo'].hidden, false, 'touch LAN browser offers the capture input');
-capability.set({imageInput: false}); state.coarse = false; state.native = true; state.camera = false; capability.set(state.caps); await flush();
-assert.equal(controls['#take-photo'].hidden, true, 'app without a camera app: no button');
-capability.set({imageInput: false}); state.camera = true; capability.set(state.caps); await flush();
+// The camera stays in the island whenever the device can capture, even when the loaded model lacks image input: it is dimmed and explains itself.
+state.caps = {imageInput: false, documentInput: true}; state.coarse = true; capability.set(state.caps); await flush();
+assert.equal(controls['#take-photo'].hidden, false, 'touch LAN browser keeps the camera without an image model');
+assert.equal(controls['#take-photo'].attrs['aria-disabled'], 'true', 'no image input: aria-disabled');
+controls['#attachment-camera'].clicked = false; controls['#take-photo'].onclick();
+assert.equal(controls['#attachment-camera'].clicked, false, 'tap without image input starts no capture');
+assert.equal(controls['#attachment-note'].textContent, 'Load a model with image input to send photos.', 'tap explains the missing model');
+capability.set({imageInput: true}); state.coarse = false; state.native = true; state.camera = false; capability.set(state.caps); await flush();
+assert.equal(controls['#take-photo'].hidden, true, 'app without a camera app: no button (hardware absence)');
+capability.set({imageInput: true}); state.camera = true; capability.set(state.caps); await flush();
 assert.equal(controls['#take-photo'].hidden, false, 'app with a camera app: button shown');
+assert.equal(controls['#take-photo'].attrs['aria-disabled'], 'true');
+state.caps = {imageInput: true, documentInput: true}; capability.set(state.caps); await flush();
+assert.equal(controls['#take-photo'].hidden, false); assert.equal(controls['#take-photo'].attrs['aria-disabled'], 'false', 'image input: enabled');
+// Leave the gate as the rest of the file expects: model enabled.
+controls['#attachment-camera'].clicked = false; controls['#take-photo'].onclick();
+assert.equal(controls['#attachment-camera'].clicked, true, 'enabled camera opens the capture input');
 // 3. The camera uses a capture input (no getUserMedia anywhere in the page code).
 assert.match(attachments.markup(), /id="attachment-camera" type="file" accept="image\/\*" capture="environment"/);
-for (const name of (await readdir(WEB)).filter(file => file.endsWith('.js'))) assert.ok(!(await readFile(WEB + name, 'utf8')).includes('getUserMedia'), `${name} must not use getUserMedia`);
+// The image gallery is a sheet row, not an island button: the island holds only the paperclip and the camera.
+assert.doesNotMatch(attachments.markup().split('<dialog')[0], /id="attach-image"/);
+// getUserMedia is allowed only for hands-free audio (voice-capture.js, microphone without video). Image capture never uses it.
+const AUDIO_CAPTURE_MODULES = new Map([['voice-capture.js', 'hands-free microphone, audio constraints only'], ['dictation-transport.js', 'dictation: feature test only, capture goes through voice-capture.js']]);
+for (const name of (await readdir(WEB)).filter(file => file.endsWith('.js'))) {
+  const text = await readFile(WEB + name, 'utf8');
+  if (text.includes('getUserMedia')) assert.ok(AUDIO_CAPTURE_MODULES.has(name), `${name} must not use getUserMedia`);
+}
+const microphoneText = await readFile(WEB + 'voice-capture.js', 'utf8');
+assert.ok(!/\bvideo\s*:/.test(microphoneText), 'the microphone request never asks for video');
+console.log(`getUserMedia permitted for audio only: ${[...AUDIO_CAPTURE_MODULES].map(([name, reason]) => `${name} (${reason})`).join('; ')}`);
 // 4. A photo or gallery image goes through the same upload; its draft thumbnail comes from the prepared image, by owner-scoped id.
 controls['#attachment-camera'].files = [{name: 'camera-photo.jpg', size: 2048}]; controls['#attachment-camera'].onchange(); await flush(); await flush();
 assert.equal(attachments.ready(), true);
@@ -124,9 +145,44 @@ controls['#attachment-image'].files = [{name: 'g.png', size: 10}]; controls['#at
 assert.equal(attachments.pending(), true); calls.length = 0;
 capability.set({imageInput: false}); await flush();
 assert.equal(attachments.pending(), false); assert.ok(calls.includes('DELETE /api/attachments/img-1')); assert.match(controls['#attachment-note'].textContent, /does not accept images/);
-assert.equal(controls['#attach-image'].hidden, true); assert.equal(controls['#take-photo'].hidden, true);
+assert.equal(controls['#attach-image'].hidden, true); assert.equal(controls['#take-photo'].hidden, false, 'camera stays while the model lacks images'); assert.equal(controls['#take-photo'].attrs['aria-disabled'], 'true');
 const history = [{type: 'user', text: 'What is this?', attachments: [{id: 'img-1', kind: 'image'}, {id: 'doc-1'}]}, {type: 'assistant', text: 'A cat.', complete: true}, {type: 'user', text: 'Color?'}];
 const ids = () => contextModule.prepare(history, {}).body.messages[0].attachments;
 assert.deepEqual(ids(), ['doc-1'], 'text-only model: the image id stays out of the request'); capability.set({imageInput: true});
 assert.deepEqual(ids(), ['img-1', 'doc-1'], 'vision model: later turns keep their images');
+// 8. Paperclip chooser: one available kind opens its picker directly; two open the sheet; unavailable kinds have no row.
+const paperclip = controls['#attach-file'], sheet = controls['#attach-sheet'], documentPicker = controls['#attachment-file'], imagePicker = controls['#attachment-image'];
+const documentRow = controls['#attach-sheet-document'], imageRow = controls['#attach-image'], cancel = controls['#attach-sheet-close'];
+let cleanup = null;
+const rebind = async caps => { state.caps = caps; capability.set(caps); cleanup?.(); cleanup = attachments.bind(() => {}); await flush(); await flush(); };
+const reset = () => { documentPicker.clicked = imagePicker.clicked = false; paperclip.focused = false; };
+await rebind({imageInput: false, documentInput: true});
+assert.equal(paperclip.disabled, false); assert.equal(paperclip.attrs['aria-label'], 'Attach document', 'one kind: labelled with that kind');
+assert.equal(paperclip.attrs['aria-haspopup'], undefined, 'one kind: no popup semantics');
+reset(); paperclip.onclick(); assert.equal(documentPicker.clicked, true, 'one kind: the document picker opens directly'); assert.equal(sheet.open, false);
+assert.equal(imageRow.hidden, true, 'image row hidden without image support'); assert.equal(documentRow.hidden, false);
+await rebind({imageInput: true, documentInput: false});
+reset(); paperclip.onclick(); assert.equal(imagePicker.clicked, true, 'image only: the image picker opens directly'); assert.equal(sheet.open, false);
+assert.equal(paperclip.attrs['aria-label'], 'Attach image'); assert.equal(documentRow.hidden, true, 'document row hidden when the node refuses documents');
+await rebind({imageInput: false, documentInput: false});
+assert.equal(paperclip.disabled, true, 'no kind: the paperclip is disabled'); assert.equal(paperclip.title, 'Attachments are unavailable on this node');
+paperclip.onclick(); assert.equal(sheet.open, false, 'disabled paperclip opens nothing');
+await rebind({imageInput: true, documentInput: true});
+assert.equal(paperclip.attrs['aria-label'], 'Attach'); assert.equal(paperclip.attrs['aria-haspopup'], 'dialog'); assert.equal(paperclip.attrs['aria-controls'], 'attach-sheet');
+assert.equal(paperclip.attrs['aria-expanded'], 'false'); assert.equal(documentRow.hidden, false); assert.equal(imageRow.hidden, false, 'two kinds: both rows shown');
+reset(); paperclip.onclick(); assert.equal(sheet.open, true, 'two kinds: the sheet opens'); assert.equal(paperclip.attrs['aria-expanded'], 'true');
+assert.equal(documentRow.focused, true, 'the first available row takes focus');
+imageRow.onclick(); assert.equal(sheet.open, false, 'choosing a row closes the sheet'); assert.equal(imagePicker.clicked, true, 'the row opens its picker');
+assert.equal(paperclip.attrs['aria-expanded'], 'false'); assert.equal(paperclip.focused, true, 'focus returns to the paperclip');
+reset(); paperclip.onclick(); sheet.close(); assert.equal(sheet.open, false, 'Escape (native close) closes the sheet');
+assert.equal(paperclip.attrs['aria-expanded'], 'false'); assert.equal(paperclip.focused, true);
+paperclip.onclick(); cancel.onclick(); assert.equal(sheet.open, false, 'Cancel closes the sheet');
+paperclip.onclick(); sheet.onclick({target: sheet}); assert.equal(sheet.open, false, 'a tap outside closes the sheet');
+paperclip.onclick(); sheet.onclick({target: el()}); assert.equal(sheet.open, true, 'a tap inside keeps the sheet open');
+documentRow.onclick(); assert.equal(documentPicker.clicked, true, 'document row opens the document picker');
+paperclip.onclick(); capability.set({imageInput: false}); await flush();
+assert.equal(sheet.open, false, 'losing image support while the sheet is open closes it (one kind left)');
+assert.equal(imageRow.hidden, true); assert.equal(paperclip.attrs['aria-haspopup'], undefined);
+// 9. The camera stays a direct action beside the paperclip, shown only when available (checked above in 2 and 7).
+console.log('Attach chooser checks passed: one kind opens directly, two open the sheet, hidden rows, Escape/Cancel/outside close, focus return');
 console.log('Image attachment checks passed: gating, camera input, draft and message thumbnails, viewer close and stale replies, rejection reasons, model-change cleanup, history ids');

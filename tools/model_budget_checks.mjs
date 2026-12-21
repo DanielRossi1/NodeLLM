@@ -35,3 +35,12 @@ assert.equal(fresh.rows.at(-1).children[1].textContent,'Insufficient free RAM');
 const ok=card({fit:'REDUCE_CONTEXT',contextSize:4096,maximumContextTokens:2048,note:'Estimate.'});
 assert.equal(ok.rows.at(-1).children[1].textContent,'2048 tokens');
 console.log('Model budget checks passed: preset mode line, loaded-instance wording, what-if ceiling not styled as an error');
+
+// Regression: Status read ActivityManager.availMem while planners used /proc MemAvailable; both must use ModelStorage.availableRam.
+{
+  const { readFileSync } = await import('node:fs');
+  const source = readFileSync(new URL('../android/app/src/main/java/nodellm/android/NodeDiagnostics.kt', import.meta.url), 'utf8');
+  const line = source.split('\n').find(text => text.includes('"ramAvailableBytes"'));
+  assert(line?.includes('node.modelStorage.availableRam()'), 'Status ramAvailableBytes uses the planning RAM source');
+  assert(!/"ramAvailableBytes" to memory\.availMem/.test(source), 'Status no longer reads availMem directly');
+}

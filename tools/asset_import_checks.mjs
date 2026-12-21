@@ -80,5 +80,8 @@ const unrouted = readdirSync(web).filter(name => name.endsWith('.js') && !served
 assert.deepEqual(missing(served, servedSources(served)), [], 'every referenced web asset needs a route');
 assert.deepEqual(unrouted, [], 'every top-level web module needs a route');
 const sources = topLevelSources();
-assert.deepEqual(orphans(Object.keys(sources).filter(name => name.endsWith('.js')), sources), [], 'every top-level web module must be imported or loaded by a page');
+// AudioWorklet modules are loaded by URL (addModule), not imported; each one is named here with the loader that uses it.
+const LOADED_BY_URL = new Map([['voice-capture-worklet.js', 'voice-capture.js']]);
+for (const [name, loaderName] of LOADED_BY_URL) assert.ok(sources[loaderName]?.includes(`'/${name}'`), `${name} must be loaded by ${loaderName}`);
+assert.deepEqual(orphans(Object.keys(sources).filter(name => name.endsWith('.js') && !LOADED_BY_URL.has(name)), sources), [], 'every top-level web module must be imported or loaded by a page');
 console.log('Asset import checks passed: routed imports, stylesheets, fonts, top-level modules and no orphan modules');

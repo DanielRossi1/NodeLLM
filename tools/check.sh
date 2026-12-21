@@ -7,6 +7,7 @@ source tools/repo-jdk.sh
 if [ -x "$PWD/.tools/node/bin/node" ]; then export PATH="$PWD/.tools/node/bin:$PATH"; fi
 source tools/compiler-env.sh
 python3 tools/idle_checks.py
+python3 -I tools/stt_wer_eval.py --selfcheck
 python3 tools/android_debug_surface_checks.py
 python3 tools/cdp_checks.py
 python3 tools/hybrid_report_checks.py

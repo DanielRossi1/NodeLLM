@@ -15,6 +15,7 @@ const allowed = {
   'message-timeline.js': 'aria-hidden on a spacer',
   'message-diagram.js': 'aria-hidden on SVG label text',
   'navigation-icons.js': 'aria-hidden on icons',
+  'file-viewer.js': 'inert on the siblings of the open modal file viewer, released on close',
   'history-drawer.js': 'inert on the closed history drawer only',
 };
 const found = [];

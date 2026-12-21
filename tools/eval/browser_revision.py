@@ -21,8 +21,8 @@ def check(request,execute,session,websocket,folder,fixture):
         execute("for(const [id,value] of Object.entries(arguments[0])){const e=document.getElementById(id);e.value=value;e.dispatchEvent(new Event('input',{bubbles:true}));}document.querySelector('#personalization-form').requestSubmit()",fields)
         wait("document.querySelector('#preferences-status').textContent==='Preferences saved.'")
         assert api('/api/profile')['occupation']=='Research engineer'
-        execute("document.querySelector('#theme').click()")
-        saved=execute("return localStorage.getItem('nodellm-theme')");assert saved in ['light','dark']
+        execute("document.querySelector('[data-preference-section=general]').click();document.querySelector('[data-theme-choice=dark]').click()")
+        saved=execute("return localStorage.getItem('nodellm-theme')");assert saved=='dark'
         execute('window.__revisionBeforeReload=true;location.reload()')
         wait("!window.__revisionBeforeReload && document.readyState==='complete' && !!document.querySelector('#main-nav [data-view=profile]')")
         execute("document.querySelector('#main-nav [data-view=profile]').click();document.querySelector('[data-preference-section=account]').click();document.querySelector('#profile-access').click()")

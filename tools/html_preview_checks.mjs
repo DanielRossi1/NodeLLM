@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { PREVIEW_CSP, portableHtml } from '../web/html-preview-policy.js';
+import { PREVIEW_CSP, PORTABLE_GUARD, portableHtml } from '../web/html-preview-policy.js';
 
 // 1. The saved file carries the same restrictive policy and keeps the model's markup.
 const saved = portableHtml('<p>hi</p><script>1</script>');
@@ -16,6 +16,16 @@ assert.ok(PREVIEW_CSP.includes("font-src data:"), 'fonts come only from data: UR
 const liveFrame = fs.readFileSync(new URL('../web/sandbox-frame.html', import.meta.url), 'utf8');
 assert.ok(liveFrame.includes(`http-equiv="Content-Security-Policy" content="${PREVIEW_CSP}"`), 'live frame carries the shared CSP meta');
 assert.ok(liveFrame.indexOf('Content-Security-Policy') < liveFrame.indexOf('<script>'), 'live frame CSP meta precedes its script');
+
+// The saved file also blocks link clicks and form submits before any model markup; in-page anchors still work.
+assert.ok(saved.includes(`<script>${PORTABLE_GUARD}</script>`) && saved.indexOf(PORTABLE_GUARD) < saved.indexOf('<p>hi</p>'), 'saved file guard precedes the markup');
+{
+  const handlers = {};
+  vm.runInNewContext(PORTABLE_GUARD, { document: { addEventListener: (type, handler, capture) => { handlers[type] = { handler, capture }; } } });
+  const click = href => { let prevented = false; handlers.click.handler({ target: { closest: () => ({ getAttribute: () => href }) }, preventDefault() { prevented = true; } }); return prevented; };
+  assert.equal(handlers.click.capture, true); assert.equal(click('https://example.com'), true); assert.equal(click('#top'), false);
+  let submitted = false; handlers.submit.handler({ preventDefault() { submitted = true; } }); assert.equal(submitted, true, 'saved file blocks form submit');
+}
 
 // 2. The sandbox frame script: run it against a fake DOM and check the guards.
 const html = fs.readFileSync(new URL('../web/sandbox-frame.html', import.meta.url), 'utf8');
@@ -79,4 +89,4 @@ assert.equal(banners()[0].removed, true, 'Dismiss removes the banner');
 console.log('HTML preview checks passed: saved file carries the CSP meta, sandbox frame guards links and forms, in-page anchors still work, alert/confirm/prompt show inline banners');
 // The export button of a rendered HTML block must save the policy-wrapped document, not the raw model source.
 const markdown = fs.readFileSync(new URL('../web/message-markdown.js', import.meta.url), 'utf8');
-assert.ok(markdown.includes("source: portableHtml(codeLines.join('\\n'))"), 'HTML block export uses the CSP-carrying document');
+assert.ok(markdown.includes("htmlMenu(preview, portableHtml(codeLines.join('\\n')))"), 'HTML block export uses the CSP-carrying document');

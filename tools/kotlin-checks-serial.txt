@@ -5,3 +5,6 @@ nodellm.gateway.MarkupLinearChecksKt
 nodellm.gateway.QwenParserLinearChecksKt
 nodellm.gateway.WebSearchScanChecksKt
 nodellm.gateway.McpDiscoveryLatencyChecksKt
+nodellm.gateway.McpCertificateProbeChecksKt
+nodellm.gateway.SpeechToTextChecksKt
+nodellm.gateway.McpSendDeadlineChecksKt

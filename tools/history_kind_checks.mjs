@@ -97,7 +97,7 @@ assert.deepEqual(actions.available({type: 'user', text: 'draw a cat'}), ['copy',
 assert.deepEqual(actions.available({type: 'assistant', imageJob: true, complete: true}), ['delete']);
 assert.deepEqual(actions.available({type: 'assistant', complete: false, imageJob: true, jobId: 'j'}), [], 'a running image cannot be deleted from the list');
 view.paintKind({kind: 'text', imageMode: false});
-assert.deepEqual(actions.available({type: 'assistant', text: 'hi', complete: true}), ['copy', 'regenerate', 'delete'], 'text chats keep their actions');
+assert.deepEqual(actions.available({type: 'assistant', text: 'hi', complete: true}), ['copy', 'read', 'regenerate', 'delete'], 'text chats keep their actions');
 
 // Chat history: a chat keeps its kind once saved; an empty unsaved chat may take the kind of its first exchange.
 globalThis.window = {};

@@ -93,7 +93,7 @@ function exportNode(calls, { sha = digest, bytes = archive } = {}) {
 {
   const calls = [];
   const node = async path => { calls.push(path); return {}; };
-  await assert.rejects(importProject(node, { name: 'big.zip', size: MAX_ARCHIVE_BYTES + 1, arrayBuffer: async () => new ArrayBuffer(0) }), /4 MiB/);
+  await assert.rejects(importProject(node, { name: 'big.zip', size: MAX_ARCHIVE_BYTES + 1, arrayBuffer: async () => new ArrayBuffer(0) }), /9 MiB/);
   assert.equal(calls.length, 0);
   const failing = async (path, options = {}) => {
     if (path === '/api/projects/imports') return { id: 'i2' };

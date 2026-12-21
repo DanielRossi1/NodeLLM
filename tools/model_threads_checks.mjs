@@ -31,6 +31,7 @@ class Node {
   constructor(tag) { this.tagName = tag; this.children = []; this.dataset = {}; this.isConnected = true; this.textContent = ''; this.className = ''; this.type = ''; this.disabled = false; this.innerHTML = ''; }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren() { this.children = []; }
+  setAttribute(name, value) { this[`attr:${name}`] = value; }
 }
 globalThis.document = { createElement: tag => new Node(tag) };
 const root = new Node('div');
@@ -46,6 +47,17 @@ assert.equal(root.children.length, 2, 'an unchanged stamp is not rendered again'
 render(root, { state: 'measuring' }, true, async () => {});
 assert.equal(root.children.length, 1, 'no re-tune while a measurement is running');
 render(new Node('div'), tuned, false, async () => {});
+// On the GPU CPU threads do not change speed: the button is disabled and the tooltip says why; on the CPU it works as before.
+const { GPU_RETUNE_REASON } = await import('../web/model-threads.js');
+const gpuRoot = new Node('div'); let gpuCalls = 0;
+render(gpuRoot, tuned, true, async () => { gpuCalls++; }, 'GPU');
+const gpuButton = gpuRoot.children[1];
+assert.equal(gpuButton.textContent, 'Re-tune threads'); assert.equal(gpuButton.disabled, true); assert.equal(gpuButton.title, GPU_RETUNE_REASON);
+assert.match(GPU_RETUNE_REASON, /GPU/); await gpuButton.onclick(); assert.equal(gpuCalls, 0, 'a disabled button never calls the re-tune');
+const cpuRoot = new Node('div');
+render(cpuRoot, tuned, true, async () => {}, 'CPU');
+assert.equal(cpuRoot.children[1].disabled, false); assert.equal(cpuRoot.children[1].title, undefined);
+render(gpuRoot, tuned, true, async () => {}, 'CPU'); assert.equal(gpuRoot.children[1].disabled, false, 'switching back to CPU re-renders the button');
 const measured = { state: 'tuned', decode: 4, batch: 4, measuredAtMillis: 0, stopReason: 'complete', evidence: [
   { phase: 'decode', threads: 1, median: 6.35, accepted: true }, { phase: 'decode', threads: 2, median: 8.03, accepted: true },
   { phase: 'decode', threads: 4, median: 8.72, accepted: true }, { phase: 'batch', threads: 4, median: 45.9, accepted: true },
@@ -75,7 +87,7 @@ for (const stop of ['decode:budget;batch:budget', 'decode:few-candidates;batch:s
     assert.equal(describe({ state: 'not-measured', stopReason: stop }, true).includes(code), false, `no tuner code ${code} in ${stop}`);
 // Free-RAM wait: the sentence carries the same MiB values the status reports, floored; a measuring sweep without a wait stays "tuning in progress".
 const waiting = { state: 'measuring', waiting: { reason: 'memory-wait', availableBytes: 2_200 * 1024 * 1024 + 900_000, requiredBytes: 2_048 * 1024 * 1024 } };
-assert.equal(describe(waiting, true), 'Waiting for free memory: 2200 MiB available, needs 2048 MiB');
+assert.equal(describe(waiting, true), 'Threads: auto-tune is waiting for free memory (2200 MiB free, needs 2048 MiB). Chat and downloads are not affected.');
 // Thermal wait: the phone is too hot to start; the band is named when the device reports it, and the wait never reads as a failure.
 assert.equal(describe({ state: 'measuring', waiting: { reason: 'thermal-wait', band: 'HOT', cpuCelsius: 71 } }, true),
   'Waiting for the phone to cool down (thermal band HOT). The test runs when it is cooler.');
@@ -89,4 +101,47 @@ assert.equal(describe({ state: 'not-measured', stopReason: 'thermal:end', kept: 
 assert.equal(describe({ state: 'not-measured', stopReason: 'decode:budget;batch:budget', kept: { decode: 4, batch: 4 } }, true),
   'Threads: kept 4 threads (ran out of time before every option was measured (generation and prompt)). It runs again after the next model load, or use Re-tune threads.');
 assert.equal(describe({ state: 'tuned', decode: 3, batch: 4, measuredAtMillis: 0, stopReason: 'complete', kept: { decode: 4, batch: 4 } }, true).startsWith('Threads: auto-tuned — decode 3, prompt 4'), true, 'a tuned result shows its chosen threads');
+assert.equal(describe({ state: 'not-measured', stopReason: 'memory:below-required', kept: { decode: 4, batch: 4 } }, true),
+  'Threads: kept 4 threads (free memory stayed below what the test needs for 10 minutes (low memory)). It runs again after the next model load, or use Re-tune threads.');
 console.log('Model threads checks passed: states, reasons as text, re-tune action, free-memory wait, thermal wait');
+
+// Regression: the preset editor passed no loaded device (Re-tune stayed enabled on the GPU) and a rejected retune was an unhandled rejection.
+{
+  const vm = await import('node:vm'); const { readFile } = await import('node:fs/promises');
+  class El {
+    constructor(tag) { Object.assign(this, { tagName: tag, children: [], dataset: {}, listeners: {}, textContent: '', value: '' }); }
+    append(...n) { for (const x of n) { x.parent = this; this.children.push(x); } }
+    replaceChildren(...n) { this.children = []; this.append(...n); }
+    querySelector(tag) { const all = n => [n, ...n.children.flatMap(all)]; return all(this).slice(1).find(n => n.tagName === tag) ?? null; }
+    setAttribute() {} addEventListener(t, l) { this.listeners[t] = l; }
+    get isConnected() { return true; }
+  }
+  const all = n => [n, ...n.children.flatMap(all)];
+  const context = vm.createContext({ console, document: { createElement: tag => new El(tag) } });
+  const cache = new Map();
+  const load = async name => {
+    if (cache.has(name)) return cache.get(name);
+    const m = name === 'model-cache.js'
+      ? new vm.SyntheticModule(['controls'], function () { this.setExport('controls', () => ({ cache: { value: 'F16' }, valueCache: { value: '' }, changed: () => false, rebase() {} })); }, { context })
+      : new vm.SourceTextModule(await readFile(new URL(`../web/${name}`, import.meta.url), 'utf8'), { context, identifier: name });
+    cache.set(name, m); return m;
+  };
+  const preset = await load('model-preset.js'); await preset.link(s => load(s.replace('./', ''))); await preset.evaluate();
+  for (const [device, retuneDisabled] of [['GPU', true], ['CPU', false]]) {
+    const root = new El('div'); root.connected = true; let fail = true;
+    const client = async (path, options = {}) => {
+      if (path.endsWith('/preset')) return { contextSize: 2048, threads: 2, systemPrompt: '', generation: {}, automaticThreads: true };
+      if (path.endsWith('/retune')) { if (fail) throw new Error('Retune refused: busy'); return {}; }
+      return { threadTuning: { state: 'tuned', decode: 2, batch: 2, measuredAtMillis: 0, stopReason: 'complete' }, inferenceDevice: { active: device } };
+    };
+    preset.namespace.editor(root, 'm', client, () => true, () => true, {}, () => null);
+    const details = root.children[0]; details.open = true; await details.ontoggle();
+    const button = all(root).find(n => n.tagName === 'button' && n.textContent === 'Re-tune threads');
+    assert.equal(!!button.disabled, retuneDisabled, `${device}: Re-tune state follows the loaded device`);
+    if (!retuneDisabled) {
+      await button.onclick();
+      const alert = all(root).find(n => n.className === 'error small');
+      assert.equal(alert.textContent, 'Retune refused: busy', 'a rejected retune shows the server message instead of an unhandled rejection');
+    }
+  }
+}

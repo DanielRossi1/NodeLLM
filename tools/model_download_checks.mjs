@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { create } from '../web/model-download.js';
+import { create, blocksNewDownload } from '../web/model-download.js';
 class Element {
   children = []; attributes = {}; hidden = false; textContent = '';
   append(...nodes) { this.children.push(...nodes); }
@@ -14,6 +14,9 @@ const render = create(root, async path => { calls.push(path); await new Promise(
 const [title, file, progress, amount, status, error, actions] = root.children;
 const [pause, resume, cancel, dismiss] = actions.children;
 const variant = { repository: 'owner/repo', path: '<b>model.gguf</b>', bytes: 1000 };
+// Regression: the backend refuses a new download while one is FAILED, but the file list still offered Download.
+for (const state of ['DOWNLOADING', 'VERIFYING', 'PAUSING', 'PAUSED', 'CANCELLING', 'FAILED']) assert(blocksNewDownload(state), state);
+for (const state of ['IDLE', 'COMPLETED', undefined]) assert(!blocksNewDownload(state), String(state));
 render({ state: 'IDLE' }); assert(root.hidden); assert.equal(calls.length, 0);
 render({ state: 'DOWNLOADING', variant, received: 250 });
 assert(!root.hidden); assert.equal(title.textContent, 'Downloading model'); assert(file.textContent.includes('<b>model.gguf</b>'));
@@ -31,6 +34,12 @@ assert.equal(status.textContent, 'Paused: no network. Tap Resume when the connec
 render({ state: 'VERIFYING', variant, received: 1000 }); assert(!Object.hasOwn(progress, 'value')); assert.match(status.textContent, /Checking SHA-256/);
 assert(!title.textContent.includes('verified')); assert.match(amount.textContent, /^100%/);
 render({ state: 'FAILED', variant, received: 600, error: 'Checksum mismatch' }); assert.equal(error.textContent, 'Checksum mismatch'); assert(!resume.hidden && !cancel.hidden);
+assert.match(status.textContent, /Resume continues from the partial file; Cancel discards it/, 'A failed download explains Resume and Cancel');
+assert.equal(title.textContent, 'Download failed');
+// Regression: a discarded (unreadable) partial file reports resumable=false: no Resume, the error shown, only Cancel.
+render({ state: 'FAILED', variant, received: 600, resumable: false, error: 'The downloaded file was discarded' });
+assert(resume.hidden && !cancel.hidden && pause.hidden, 'a non-resumable failure offers only Cancel');
+assert.equal(error.textContent, 'The downloaded file was discarded'); assert.match(status.textContent, /Cancel this download/);
 render({ state: 'COMPLETED', variant, received: 1000 }); assert.equal(title.textContent, 'Download verified'); assert.match(status.textContent, /Loading is a separate action/);
 assert(pause.hidden && resume.hidden && cancel.hidden && !dismiss.hidden, 'A verified download offers only Dismiss');
 // Regression: a verified download stayed under the search box after the model was in the library. It collapses into the library row,

@@ -3,6 +3,7 @@ from pathlib import Path
 import http.server
 import re
 import socket
+import ssl
 import threading
 
 GATEWAY = Path(__file__).resolve().parents[1] / 'gateway/src/main/kotlin/nodellm/gateway'
@@ -21,7 +22,7 @@ def gateway_policies() -> tuple[str, str]:
     return policy_after(sandbox, '"Content-Security-Policy" to'), policy_after(assets, '"Content-Security-Policy" to')
 
 
-def serve(site: Path, sandbox_policy: str, page_policy: str) -> http.server.ThreadingHTTPServer:
+def serve(site: Path, sandbox_policy: str, page_policy: str, tls: ssl.SSLContext | None = None) -> http.server.ThreadingHTTPServer:
     class Handler(http.server.SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(site), **kwargs)
@@ -41,5 +42,7 @@ def serve(site: Path, sandbox_policy: str, page_policy: str) -> http.server.Thre
         probe.bind(('127.0.0.1', 0))
         port = probe.getsockname()[1]
     server = http.server.ThreadingHTTPServer(('127.0.0.1', port), Handler)
+    if tls is not None:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

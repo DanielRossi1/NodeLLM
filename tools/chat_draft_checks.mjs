@@ -53,3 +53,16 @@ console.log('Draft checks passed: literal unsent draft, visible removable one-sh
 for(const version of [null,0,-1,1.5,9007199254740992,'1'])await assert.rejects(()=>draft.receive({text:'Bad version',presetId:id},{...options,client:async()=>({...saved,version})}),/preset version/);
 await draft.receive({text:'Versioned',presetId:id},{...options,client:async()=>({...saved,version:42})});assert.deepEqual(draft.request([]),{preset:id,presetVersion:42});draft.clear();
 console.log('Draft version checks passed: exact safe integer or legacy absence, pinned displayed version');
+// Regression: loading a saved prompt turns the composer's round button from microphone into Send.
+{
+  const previous=globalThis.document;
+  const send=new Element('button'),stop=new Element('button'),mic=new Element('button'),box=new Element('form'),field=new Element('textarea');
+  box.dataset={};send.hidden=true;stop.hidden=true;mic.hidden=false;
+  const found={'#composer [type=submit]':send,'#stop-generation':stop,'#dictate':mic,'#composer':box,'#prompt':field};
+  globalThis.document={createElement:tag=>new Element(tag),querySelector:selector=>found[selector]??new Element('div')};
+  const off=draft.bind();
+  await draft.receive({text:'Use this prompt',presetId:null},{client:async()=>null,busy:()=>false,navigate:()=>{},confirmReplace:()=>true});
+  assert.equal(field.value,'Use this prompt');assert.equal(send.hidden,false,'Send is shown after a prompt is loaded');assert.equal(mic.hidden,true,'the microphone is hidden');
+  draft.clear();assert.equal(mic.hidden,false,'clearing the draft restores the microphone');assert.equal(send.hidden,true);
+  off();globalThis.document=previous;
+}

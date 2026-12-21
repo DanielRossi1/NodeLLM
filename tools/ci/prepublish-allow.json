@@ -396,6 +396,29 @@
       "path": "tools/status_poll_checks.mjs",
       "rule": "lan-address",
       "reason": "Private-range LAN URL under test for the status poll origin check. Test input only; no request is made to it."
+    },
+    {
+      "path": "gateway/src/test/kotlin/nodellm/gateway/McpLastErrorChecks.kt",
+      "rule": "email-address",
+      "reason": "Test URL with a placeholder user:password-style credential and nas.example domain, expected to be refused; not an address.",
+      "contains": "Bearer s3cr3t"
+    },
+    {
+      "path": "tools/mcp_admin_ui_checks.mjs",
+      "rule": "lan-address",
+      "reason": "Private-range LAN address under test for the MCP trust text: plain http never carries a trust setting. Test input only; nothing is contacted.",
+      "contains": "plain http never carries"
+    },
+    {
+      "path": "tools/mcp_admin_ui_checks.mjs",
+      "rule": "lan-address",
+      "reason": "Private-range LAN address under test for the MCP trust text on plain http. Test input only; nothing is contacted.",
+      "contains": "not used on plain http"
+    },
+    {
+      "path": "web/licenses/onnxruntime-notices.txt",
+      "rule": "email-address",
+      "reason": "Verbatim ONNX Runtime third-party notices: contact addresses printed in upstream copyright lines, kept unchanged as the license requires. Not a contact or credential of this project."
     }
   ]
 }

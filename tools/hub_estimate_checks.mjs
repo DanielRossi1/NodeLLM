@@ -10,7 +10,10 @@ class Element {
   replaceChildren(...nodes) { this.children = nodes; this.textContent = ''; }
   setAttribute(name, value) { this.attributes[name] = value; }
   removeAttribute(name) { delete this.attributes[name]; }
-  querySelector() { return null; }
+  querySelector(selector) {
+    if (selector === '[data-fit-label]') return this.dataset.fitLabel !== undefined ? this : this.children.reduce((found, child) => found ?? child.querySelector?.(selector), null);
+    return null;
+  }
   contains() { return false; }
   scrollIntoView() {}
 }
@@ -49,6 +52,25 @@ assert.equal(calls.length, 2, 'Retry reads the header again');
 assert.equal(button(card, /RAM fit$/).textContent, 'Refresh RAM fit');
 assert.equal(button(card, /^Download$/).disabled, false, 'the download is available once the estimate succeeds');
 
+// The Automatic verdict (the preset a new model gets) is the primary label; the fixed-context table stays as the breakdown.
+{
+  const automaticRoot = new Element('div');
+  const answer = automaticRoot_ => ({ descriptor: { architecture: 'qwen35', quantization: 'Q4_K_M', contextLength: 262144, declaredInputs: ['text'] }, memory,
+    automatic: { fit: 'LIKELY_FITS', contextSize: 16384, maximumTokens: 8192, streamed: false, ramLimited: true } });
+  append(automaticRoot, file, 'unsloth/Qwen3.5-4B-GGUF', 'rev', library, async () => answer(), () => true, async () => {}, task => task(), {});
+  await settle();
+  const automaticCard = automaticRoot.children[0];
+  const label = find(automaticCard, item => item.dataset.fitLabel !== undefined);
+  assert.equal(label.textContent, 'Automatic: Likely to fit in available RAM');
+  assert.equal(automaticCard.dataset.fit, 'LIKELY_FITS');
+  assert.match(find(automaticCard, item => item.tagName === 'p' && item.textContent.startsWith('Automatic preset')).textContent, /^Automatic preset: 16,384 tokens of context, up to 8,192 answer tokens \(limited by free RAM\)\. The table shows the estimate at 2,048 tokens\./);
+  const tight = new Element('div');
+  append(tight, file, 'o/r', 'rev', library, async () => ({ ...answer(), automatic: { fit: 'INSUFFICIENT', contextSize: 512, maximumTokens: 256, streamed: false, ramLimited: true } }), () => true, async () => {}, task => task(), {});
+  await settle();
+  assert.equal(find(tight.children[0], item => item.dataset.fitLabel !== undefined).textContent, 'Automatic: Not enough available RAM');
+  assert.equal(tight.children[0].dataset.fit, 'INSUFFICIENT', 'an Automatic shortfall shades the card even if the fixed context fits');
+}
+
 // Search results and the opened repository are remembered for the browser session.
 assert.equal(session.hubSession().repositories, null);
 session.rememberSearch('qwen3.5', [{ id: 'unsloth/Qwen3.5-4B-GGUF' }]);
@@ -71,7 +93,7 @@ try {
   api.request('/api/admin/models/estimate', { method: 'POST', body: '{}' }, '');
   api.request('/api/admin/models/variants', { method: 'POST', body: '{}' }, '');
 } finally { globalThis.setTimeout = realTimeout; globalThis.clearTimeout = realClear; globalThis.fetch = realFetch; }
-assert.deepEqual(delays, [45000, 10000], `estimate deadline ${delays}`);
+assert.deepEqual(delays, [45000, 45000], `estimate deadline ${delays}`);
 // Download notices from the node (retry cause and attempt count, or a wait for the network) are shown while the transfer runs.
 const progress = new Element('section');
 const paint = downloadView(progress, async () => {});

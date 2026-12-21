@@ -4,6 +4,8 @@ cd "$(dirname "$0")/.."
 export TMPDIR="$PWD/build/tmp"
 mkdir -p "$TMPDIR" build/native-libs/arm64-v8a
 python3 tools/fetch-quickjs.py
+# Silero VAD for speech-to-text: fetched and checked against its pin, then packaged as an APK asset (stt/, see AndroidSpeechVad).
+python3 -I tools/fetch-stt-vad.py --out build/android-assets/stt
 python3 tools/fetch-opencl.py
 bash tools/prepare-micropython.sh
 llama_source=$(bash tools/llama-source.sh)
@@ -54,5 +56,7 @@ cp build/native/libnodellm_sandbox.so build/native-libs/arm64-v8a/
 cp build/native/libnodellm_python.so build/native-libs/arm64-v8a/
 cp build/native/libnodellm_lua.so build/native/libnodellm_sqlite.so build/native-libs/arm64-v8a/
 cp build/native/libnodellm-sd.so build/native-libs/arm64-v8a/
+bash tools/build-stt.sh android  # whisper.cpp speech-to-text: libnodellm-stt.so, own ggml (native/stt)
+bash tools/build-speech-onnx.sh android  # sherpa-onnx + ONNX Runtime text-to-speech: libnodellm-speech.so (native/speech-onnx)
 # Executable packaged as a lib*.so: the APK extracts it to nativeLibraryDir (debug run-as bench).
 cp build/native/libstorage-bench.so build/native-libs/arm64-v8a/

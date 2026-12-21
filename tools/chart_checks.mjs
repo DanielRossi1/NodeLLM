@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { setGlobal } from './test_globals.mjs';
 class Node {
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.listeners={};this.ownText='';}
+  get classList(){return {contains:name=>(this.className||'').split(' ').includes(name)};}
+  querySelector(selector){return this.find(selector)[0]??null;}
   set textContent(value){this.ownText=String(value);this.children=[];} get textContent(){return this.ownText+this.children.map(c=>c.textContent).join('');}
   append(...nodes){for(const node of nodes)this.children.push(typeof node==='string'?Object.assign(new Node('#text'),{ownText:node}):node);}
   replaceChildren(...nodes){this.children=[];this.append(...nodes);} setAttribute(k,v){this.attrs[k]=String(v);} getAttribute(k){return this.attrs[k];}

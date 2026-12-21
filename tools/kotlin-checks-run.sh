@@ -12,6 +12,17 @@ _kotlin_check_one() { # <list index> <main class>: the log and the exit status g
   echo "$rc" > "$KC_DIR/rc/$1"
 }
 
+# Splits the numbered checks ("<index> <main class>" in <dir>/all) into <dir>/parallel and <dir>/serial by the class
+# names in <serial list>. Matches on FILENAME, not NR == FNR: that idiom treats every line of the list as part of the
+# serial file when the serial file is empty, which put all checks in neither group.
+_kotlin_check_partition() { # <list> <serial list> <dir>
+  local list=$1 serial_list=$2 dir=$3
+  [ -r "$serial_list" ] || { echo "Kotlin serial check list is not readable: $serial_list" >&2; return 1; }
+  grep -v '^[[:space:]]*$' "$list" | awk '{ print NR, $1 }' > "$dir/all"
+  awk 'FILENAME == ARGV[1] { serial[$1] = 1; next } !($2 in serial)' "$serial_list" "$dir/all" > "$dir/parallel"
+  awk 'FILENAME == ARGV[1] { serial[$1] = 1; next } ($2 in serial)' "$serial_list" "$dir/all" > "$dir/serial"
+}
+
 run_kotlin_checks() {
   local list=${KOTLIN_CHECK_LIST:-tools/kotlin-checks.txt} serial_list=${KOTLIN_CHECK_SERIAL_LIST:-tools/kotlin-checks-serial.txt}
   local jobs=${KOTLIN_CHECK_JOBS:-$(( $(nproc) / 2 ))} index class rc status=0 failed=0 count=0
@@ -19,9 +30,7 @@ run_kotlin_checks() {
   local dir; dir=$(mktemp -d "$TMPDIR/kotlin-checks-XXXXXX"); mkdir -p "$dir/rc" "$dir/logs" "$dir/tmp"
   export runtime_classpath TMPDIR KC_DIR="$dir"
   export -f _kotlin_check_one
-  grep -v '^[[:space:]]*$' "$list" | awk '{ print NR, $1 }' > "$dir/all"
-  awk 'NR == FNR { serial[$1] = 1; next } !($2 in serial)' "$serial_list" "$dir/all" > "$dir/parallel"
-  awk 'NR == FNR { serial[$1] = 1; next } ($2 in serial)' "$serial_list" "$dir/all" > "$dir/serial"
+  _kotlin_check_partition "$list" "$serial_list" "$dir" || { rm -rf "$dir"; return 1; }
   xargs -r -P "$jobs" -L 1 bash -c '_kotlin_check_one "$@"' _ < "$dir/parallel"
   while read -r index class; do _kotlin_check_one "$index" "$class"; done < "$dir/serial"
   while read -r index class; do

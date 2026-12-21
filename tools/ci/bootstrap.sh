@@ -37,6 +37,15 @@ if [[ ! -f "$tools_dir/stable-diffusion.cpp/ggml/CMakeLists.txt" ]]; then
   mv "$stage"/ggml-*/* "$tools_dir/stable-diffusion.cpp/ggml/"; rm -rf "$stage"
 fi
 
+# whisper.cpp (speech-to-text): GitHub archive of the pinned release commit; it vendors its own ggml. Extracted to <tools>/whisper.cpp.
+whisper_archive="$archives/whisper-$WHISPER_COMMIT.zip"
+fetch_verified "$WHISPER_REPO/$WHISPER_COMMIT" "$whisper_archive" "$WHISPER_ZIP_SHA256"
+if [[ ! -f "$tools_dir/whisper.cpp/CMakeLists.txt" ]]; then
+  stage="$tools_dir/whisper-stage"; rm -rf "$stage"; mkdir -p "$stage"
+  unzip -q "$whisper_archive" -d "$stage"
+  mv "$stage"/whisper.cpp-* "$tools_dir/whisper.cpp"; rm -rf "$stage"
+fi
+
 # QuickJS: official release archive, extracted to <tools>/quickjs-<version>.
 quickjs_archive="$archives/quickjs-$QUICKJS_VERSION.tar.xz"
 fetch_verified "https://bellard.org/quickjs/quickjs-$QUICKJS_VERSION.tar.xz" "$quickjs_archive" "$QUICKJS_SHA256"

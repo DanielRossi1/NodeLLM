@@ -7,6 +7,7 @@ import { cssFiles, parseBlocks, readCss } from './theme_palette_lib.mjs';
 const OUTLINE_EXCEPTIONS = new Map([
   ['chart.css|.chart-plot [tabindex]:focus-visible', 'chart plot draws a stroke focus state'],
   ['chat-shell.css|.composer textarea:focus-visible', 'composer draws its focus state on the container'],
+  ['chat-shell.css|.composer-menu:focus', 'non-interactive dialog container that receives programmatic focus when the menu opens'],
   ['file-editor.css|.code-input', 'code overlay: the visible editor under it carries the focus state'],
   ['skills-ui.css|.skill-sheet-head h2:focus', 'non-interactive heading that receives programmatic focus'],
 ]);

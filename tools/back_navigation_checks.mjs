@@ -27,13 +27,13 @@ assert.equal(found.composerMenu, false, 'hidden menu is not open');
 assert.equal(found.historyDrawer, true);
 
 const dialog = element();
-const openDialogs = { 'dialog[open]': dialog };
+const openDialogs = { 'dialog[open]:not(.user-question)': dialog };
 const doc = document(openDialogs, 'chat');
 const win = {};
 let navigated = null;
 const remove = install(view => { navigated = view; }, doc, win);
 assert.equal(win.nodellmBack(), true); assert.equal(dialog.closed, true, 'dialog closed first');
-openDialogs['dialog[open]'] = null; // a closed dialog is no longer [open] in the DOM
+openDialogs['dialog[open]:not(.user-question)'] = null; // a closed dialog is no longer [open] in the DOM
 assert.equal(win.nodellmBack(), false, 'root Chat page is not handled');
 const profile = document({}, 'profile');
 const winProfile = {}; install(view => { navigated = view; }, profile, winProfile);
@@ -66,9 +66,23 @@ const viewerLayer = register(() => { calls.push('viewer'); return true; });
 calls.length = 0; assert.equal(profileWin.nodellmBack(), true); assert.deepEqual(calls, ['viewer'], 'an open layer closes before the page returns to Chat');
 assert.equal(profileNavigated, null, 'page navigation waits for the layer');
 viewerLayer();
-const dialogLayerDoc = document({ 'dialog[open]': element() }, 'chat');
+const dialogLayerDoc = document({ 'dialog[open]:not(.user-question)': element() }, 'chat');
 const dialogLayerWin = {}; install(() => {}, dialogLayerDoc, dialogLayerWin);
 calls.length = 0; const dialogLayer = register(() => { calls.push('layer'); return true; });
 assert.equal(dialogLayerWin.nodellmBack(), true); assert.deepEqual(calls, [], 'a dialog is closed before any layer');
 dialogLayer();
 console.log('Back navigation checks passed: dialogs, menus, drawer, page return, layers and root exit');
+
+// Regression: Back must not close the inline user-question card (its close handler would skip the run); closing a modal passes 'cancel'.
+{
+  const selectors = []; let value = null;
+  const inline = element(), modal = element({ close(result) { value = result; } });
+  const page = { body: { dataset: { view: 'chat' } }, dispatchEvent() { return true; }, addEventListener() {},
+    querySelector: selector => { selectors.push(selector); return selector === 'dialog[open]:not(.user-question)' ? null : selector === 'dialog[open]' ? inline : null; } };
+  const w = {}; install(() => {}, page, w);
+  assert.equal(w.nodellmBack(), false, 'only the user-question card is open: Back is not handled by it');
+  assert.equal(inline.closed, undefined, 'user-question card untouched');
+  const withModal = { ...page, querySelector: selector => selector === 'dialog[open]:not(.user-question)' ? modal : null };
+  const w2 = {}; install(() => {}, withModal, w2);
+  assert.equal(w2.nodellmBack(), true); assert.equal(value, 'cancel', 'Back closes a modal dialog as a cancel');
+}

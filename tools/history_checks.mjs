@@ -17,6 +17,11 @@ globalThis.fetch = async (path, options) => {
   return new Promise(resolve => { writeReply = resolve; });
 };
 
+// Regression: a first message with newlines or control characters became a multi-line chat title.
+assert.equal(history.newChatTitle('Fix this\n\n  code:\tnow\u0000 please'), 'Fix this code: now please');
+assert.equal(history.newChatTitle('\n \t'), '');
+assert.equal(history.newChatTitle('x'.repeat(99) + '😀'), 'x'.repeat(99));
+
 await api.connect('first-user');
 const staleSave = history.save([{ type: 'user', text: 'Old conversation' }]);
 await tick();

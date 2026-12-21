@@ -59,6 +59,12 @@ const buttons=waiting.all().filter(node=>node.dataset.toolApproval!==undefined);
 assert.equal(buttons.find(node=>node.dataset.toolApproval==='true').disabled,true,'Allow waits for the proposal');
 assert.equal(buttons.find(node=>node.dataset.toolApproval==='false').disabled,false,'Deny is available at once');
 assert.ok(waiting.textContent.includes('Replaces one passage in a.md'));
+// Regression: a refused decision re-enables the buttons, but Allow stays blocked while the proposal has not been shown.
+const refusing=new Node();render(refusing,{toolRunId:'tool',approvalCall:{name:'project.edit_file',arguments:{project:'p',path:'a.md',old_text:'a',new_text:'b'}},toolDetails:{name:'project.edit_file',state:'WAITING_APPROVAL',approval:'PENDING',arguments:{project:'p',path:'a.md'}}},async()=>{throw new Error('Node busy');});
+const refusingButtons=refusing.all().filter(node=>node.dataset.toolApproval!==undefined);
+await refusingButtons.find(node=>node.dataset.toolApproval==='false').click();
+assert.equal(refusingButtons.find(node=>node.dataset.toolApproval==='false').disabled,false,'Deny is available again after a refused decision');
+assert.equal(refusingButtons.find(node=>node.dataset.toolApproval==='true').disabled,true,'Allow stays blocked until the proposal is shown');
 globalThis.location={origin:'https://lan.test'};
 // Error and run output: real error text, stdout and stderr apart, long output behind "Show more".
 const failed=new Node();render(failed,{toolDetails:snapshot({name:'project.read_file',arguments:{path:'x',project:'p'}},{output:'Path is outside the project.',failed:true})},null);

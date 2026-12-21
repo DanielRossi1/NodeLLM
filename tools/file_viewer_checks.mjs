@@ -132,4 +132,11 @@ await viewer.open(runProject,'notes.md',runClient,runOptions);assert.equal(runBu
 resetUserState();offered=null;
 await viewer.open(runProject,'work/main.lua',runClient,runOptions);assert.equal(runButton(),null,'an unreachable node does not offer Lua');viewer.clear();
 await viewer.open(runProject,'main.py',runClient,runOptions);assert.equal(runButton()?.title,'Run Python in the sandbox','fallback keeps Python');viewer.clear();
+// Review: the viewer is modal, so the page behind it is inert while it is open and released on close; dialogs stay interactive.
+{ const page = new Node('main'), confirmHost = Object.assign(new Node('dialog'), { tagName: 'DIALOG' }); body.append(page, confirmHost);
+  await viewer.open(runProject,'main.py',runClient,runOptions);
+  assert.equal(page.inert, true, 'the page behind the open viewer is inert');
+  assert.notEqual(confirmHost.inert, true, 'a dialog is never made inert');
+  assert.notEqual(view().inert, true, 'the viewer itself is interactive');
+  viewer.clear(); assert.equal(page.inert, false, 'closing the viewer releases the page'); }
 console.log('File viewer run gating checks passed: server-listed languages, Markdown never runs, fallback when the node is unreachable');

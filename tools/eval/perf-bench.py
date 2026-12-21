@@ -30,7 +30,8 @@ def cool_down(limit_c=32.5, seconds=900):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         status = api("GET", "/api/status")[1]
-        if (status.get("thermalStatus") or 0) <= 1 and (status.get("batteryTemperatureC") or 99) <= limit_c: return status, True
+        battery = status.get("batteryTemperatureC")  # null = sensor unreadable: unknown, so only the thermal status gates the wait
+        if (status.get("thermalStatus") or 0) <= 1 and (battery is None or battery <= limit_c): return status, True
         time.sleep(15)
     return api("GET", "/api/status")[1], False
 

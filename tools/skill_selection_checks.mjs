@@ -77,4 +77,14 @@ assert.notEqual(rowsKey([{ name: 'a', on: true }]), rowsKey([{ name: 'a', on: tr
 listed = []; await refresh(true);
 assert.equal(summary(), 'No skills yet', 'an empty catalog has no count');
 assert.match(sheetMarkup(), /This node has no skills yet\. Skills appear here when they are added or created\./, 'the sheet explains the empty catalog');
+// Review: a refused save is shown and the picker returns to what the node stored.
+{ const { problem } = await import('../web/skill-selection.js');
+  listed = catalog; await refresh(true); await restore('chat-1');
+  const before = globalThis.fetch;
+  globalThis.fetch = (path, options = {}) => options.method === 'PUT'
+    ? Promise.resolve({ ok: false, status: 500, json: async () => ({ message: 'node busy' }), headers: { get: () => null } }) : before(path, options);
+  toggle('charts', true); await tick(); await tick(); await tick();
+  assert.match(problem(), /Could not save the skills for this chat: node busy/, 'the failure is surfaced');
+  assert.deepEqual(skillRequest(), ['code'], 'the selection is re-synced with the node');
+  globalThis.fetch = before; }
 console.log('Skill selection checks passed: default and saved selections, All/None, sheet markup and Skills page link');

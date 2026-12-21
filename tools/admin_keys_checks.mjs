@@ -39,4 +39,12 @@ const chart = find(withUsage, 'usage-chart');
 assert.equal(chart.children.length, 14);
 assert.equal(chart.children.at(-1).style.height, '100%');
 assert.equal(chart.attributes['aria-label'], 'Last 14 days: 3 requests, 120 output tokens', 'Days older than the window are not counted');
+// Accounting days are UTC: the tooltip is the UTC date whatever the browser zone, and the budget line says when it resets.
+const { dayLabel, resetText } = await import('../web/admin-keys.js');
+assert.equal(dayLabel(20_000), '10/04', 'day 20000 is 2024-10-04 UTC');
+const tips = chart.children.map(bar => bar.title);
+assert.ok(tips.every(title => title.includes(' UTC: ')), 'tooltips name the UTC day');
+assert.ok(/^00:00 UTC \(\d{2}:\d{2} local\)$/.test(resetText()), resetText());
+const budgetLine = withUsage.children.find(child => child.className === 'small');
+assert.ok(budgetLine.textContent.includes('today (UTC day)') && budgetLine.textContent.includes('resets at 00:00 UTC ('), budgetLine.textContent);
 console.log('Admin key checks passed: actions per status, no resume after revocation, filters, ordering, names as text, 14-day usage chart');

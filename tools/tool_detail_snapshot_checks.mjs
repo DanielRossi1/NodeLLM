@@ -61,6 +61,11 @@ const cases = {
     {output: 'Browser page', sources: [{title: 'Example', url: 'https://example.com/'}], metadata: {contentTrusted: false, thumbnail: 'data:image/jpeg;base64,/9j/4AAQSkZJRg=='}}),
   'browser.read ignores a preview that is not a JPEG data URL': record(14, 'browser.read', {},
     {output: 'Browser page', metadata: {thumbnail: 'https://tracker.example/pixel.gif'}}),
+  // A tool that returned pictures: the node stored them for the user; the card keeps only their attachment IDs.
+  'camera.snap with two stored pictures': record(15, 'camera.snap', {note: 'front'},
+    {output: 'Picture taken.', metadata: {contentTrusted: false, imageIds: ['7a1d4c52-3b9e-4f60-8c21-5d0e9a6b1f33', '2e8b6f10-9c4a-4d57-a3b2-1f7c0d5e8a94']}}),
+  'camera.snap ignores picture IDs that are not attachment IDs': record(16, 'camera.snap', {note: 'front'},
+    {output: 'Picture taken.', metadata: {imageIds: ['../../etc/passwd']}}),
   'tool still waiting for approval': record(10, 'project.write_file', write, null, 'WAITING_APPROVAL'),
 };
 
@@ -74,6 +79,8 @@ assert.equal(cases['project.write_file with a diff over the card budget'].toolDe
 assert.equal(cases['code.run timed out with a large stream'].toolDetails.truncated, true);
 assert.equal(cases['project.move_file with a long accented path'].toolDetails.change.from.length, 160, 'web slices paths to 160 units');
 assert.match(cases['browser.open with a page preview'].toolDetails.thumbnail, /^data:image\/jpeg;base64,/);
+assert.deepEqual(cases['camera.snap with two stored pictures'].toolDetails.imageIds, ['7a1d4c52-3b9e-4f60-8c21-5d0e9a6b1f33', '2e8b6f10-9c4a-4d57-a3b2-1f7c0d5e8a94']);
+assert.equal(cases['camera.snap ignores picture IDs that are not attachment IDs'].toolDetails.imageIds, undefined);
 assert.equal(cases['browser.read ignores a preview that is not a JPEG data URL'].toolDetails.thumbnail, undefined);
 // A call without a result still produces a bounded card (the waiting state above has none).
 assert.equal(snapshot({name: 'code.run', arguments: {}}, undefined).name, 'code.run');

@@ -7,8 +7,8 @@ export async function fixture({text='',attachment=false,pending=false,answer=fal
   const element=()=>({value:'',files:[],style:{},listeners:{},dataset:{},children:[],
     addEventListener(k,fn){this.listeners[k]=fn;},removeEventListener(k){delete this.listeners[k];},
     replaceChildren(){this.children=[];},append(...items){this.children.push(...items);},
-    setAttribute(){},focus(){},close(){},dispatchEvent(event){this.listeners[event.type]?.();},querySelector(key){this.fields??={};return this.fields[key]??=element();}});
-  const controls=Object.fromEntries(['prompt','attachment-file','attach-file','attach-image','attachment-image','take-photo','attachment-camera','attachment-image-note','attachment-note',
+    setAttribute(){},removeAttribute(){},focus(){},close(){},dispatchEvent(event){this.listeners[event.type]?.();},querySelector(key){this.fields??={};return this.fields[key]??=element();}});
+  const controls=Object.fromEntries(['prompt','attachment-file','attach-file','attach-image','attachment-image','take-photo','attachment-camera','attachment-image-note','attachment-note','attach-sheet','attach-sheet-document','attach-sheet-close',
     'chat-preset','history-toggle','project-dialog','project-form','project-cancel','work-panel','work-chat-bar','composer','chat-versions'].map(k=>[k,element()]));
   const buttons=['chat','work'].map(mode=>({...element(),dataset:{chatMode:mode}}));
   let unmounted=false;
@@ -41,9 +41,9 @@ export async function fixture({text='',attachment=false,pending=false,answer=fal
     'chat-kind-view.js':{paintKind:()=>{},isImageChatOpen:()=>false},
     'chat-history.js':{reset:()=>calls.push({method:'HISTORY_RESET'}),claim:()=>true,chatKind:()=>null,
       load:async id=>{calls.push({method:'HISTORY_LOAD',id});if(loadPending)await new Promise(done=>{releaseLoad=done;});return [];}},
-    'job-session.js':{JobSession:class{}},'conversation-session.js':{ConversationSession:class{},detachLiveRuns:()=>{calls.push({method:'DETACH'});}},
+    'job-session.js':{JobSession:class{}},'conversation-session.js':{ConversationSession:class{},detachLiveRuns:()=>{calls.push({method:'DETACH'});},runBody:(selected,previous,parameters)=>({tools:selected,parameters,...(previous?{previousRun:previous}:{})}),runRequest:body=>body},
     'chat-follow.js':{follow:async()=>{}},'save-limit.js':{withSaveLimit:save=>save},'chat-recovery.js':{pending:()=>null},
-    'work-context.js':{state:()=>state,select:(mode,project)=>{changes.push({mode,project});state={mode,project};},showChat:value=>{changes.push({conversation:value});state={...state,conversation:value};},clear:noop},
+    'work-context.js':{projectId:()=>null,state:()=>state,select:(mode,project)=>{changes.push({mode,project});state={mode,project};},showChat:value=>{changes.push({conversation:value});state={...state,conversation:value};},clear:noop},
     'file-viewer.js':{busy:()=>false,dirty:()=>dirty,clear:noop,open:async(_p,_path,_client,options)=>{editorOptions=options;}},
     'workspace-integrity.js':{catalog:()=>null,append:noop,render:noop},
     'work-layout.js':{bar:(_root,_project,options)=>{barOptions=options;},conversations:(_panel,_chats,open)=>{openConversation=open;}},
@@ -57,8 +57,11 @@ export async function fixture({text='',attachment=false,pending=false,answer=fal
     'chat-empty-state.js':{paintEmptyState:noop},
     'message-export.js':{deliver:async()=>{}},
     'image-chat.js':{bind:()=>({cleanup:()=>{},resume:async()=>{}})},
+    'speech-reader.js':{speech:{cancel(){},restore(){},bindPlayer(){return()=>{};}}},
+    'handsfree-chat.js':{createChatHandsfree:()=>({stop(){},bind:()=>()=>{}})},
+    'dictation-ui.js':{bindDictation:()=>()=>{}},
     'image-run.js':{INTERRUPTED_TEXT:'Image generation was interrupted.',replaceIn:(list,target,replacement)=>{const index=list.indexOf(target);if(index<0)return false;list[index]=replacement;return true;}}};
-  const actual=new Set(['chat.js','chat-draft.js','chat-attachments.js','attachment-view.js','attachment-image.js','image-capability.js','work-ui.js','chat-versions.js','dialog-open.js','project-menu.js','menu-place.js']);
+  const actual=new Set(['chat.js','composer-action.js','composer-icons.js','chat-draft.js','chat-attachments.js','attachment-view.js','attachment-image.js','image-capability.js','work-ui.js','chat-versions.js','dialog-open.js','project-menu.js','menu-place.js']);
   const modules=new Map();
   async function get(name) {
     if(modules.has(name))return modules.get(name);

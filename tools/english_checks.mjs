@@ -7,7 +7,7 @@ assert.match(index,/<html lang="en">/);
 for(const text of ['Open history','Your chats','New chat','Search chats','Rename chat','Sign in to the node','API key'])assert.ok(index.includes(text),text);
 const surfaces=[views.chat(),views.node(),views.models(),views.admin(),views.profile()];
 for(const [index,labels] of [
- [0,['How can I help?','Message NodeLLM','Send message','Edit message','Delete this exchange?','Approvals','Web search','Attach document']],
+ [0,['How can I help?','Message NodeLLM','Send message','Edit message','Delete this exchange?','Approvals','Web search','Attach']],
  [1,['Resources','Queue','Service and server','Battery','CPU cores and current clocks','Available / total']],
  [2,['Loaded model','Local models','Download from Hugging Face','Search for a model']],
  [3,['Clients and keys','Configuration']],

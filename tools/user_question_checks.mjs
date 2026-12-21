@@ -14,9 +14,10 @@ class Element{
  get parentElement(){return this.parent??null;}
  get isConnected(){return this.tag==='body'||Boolean(this.parent?.isConnected);}
  get hidden(){return false;}
- showModal(){this.open=true;}close(){this.open=false;}focus(){this.focused=true;}
+ insertBefore(node,reference){node.parent=this;this.children.splice(this.children.indexOf(reference),0,node);}
+ showModal(){this.open=true;this.modal=true;}show(){this.open=true;this.modal=false;}close(){this.open=false;}focus(){this.focused=true;}
 }
-const body=new Element('body');globalThis.document={createElement:tag=>new Element(tag),body};
+const body=new Element('body');globalThis.document={createElement:tag=>new Element(tag),body,querySelector:()=>null};
 const calls=[],question={tool:'user.ask',state:'WAITING_INPUT',arguments:{question:'Choose <script>unsafe()</script>',choices:'["Short","Detailed","Example"]'}};
 let active=true;
 const client=async(path,options)=>{calls.push([path,options]);return structuredClone(question);};
@@ -82,8 +83,33 @@ const waiting=new ConversationSession(async path=>path.startsWith('/api/tools/ru
 const seen=[];await waiting.follow(run=>seen.push([run.state,waiting.waitingForUser]),()=>true);
 assert.deepEqual(seen,[['WAITING_USER',true],['RUNNING',false],['COMPLETED',false]],'Only a WAITING_USER run marks the session as waiting for the person');
 assert.equal(waiting.waitingForUser,false);
-// Stop during a pending question settles as cancelled, not as an empty reply.
+// Stop during a pending question with nothing written: no bubble and no notice (the stopped run is not an empty reply or an error).
 const answer={type:'assistant',text:'',runId:'c2',complete:false,outputStarted:false};const messages=[answer];
 finish(messages,answer,{state:'CANCELLED',output:'',error:''});
-assert.equal(answer.type,'error');assert.match(answer.text,/cancelled/i);assert.doesNotMatch(answer.text,/ended without text/i,'A stopped run is not reported as an empty response');
+assert.deepEqual(messages,[],'An empty stop leaves nothing to show');
 console.log('Question skip and pending-session checks passed');
+// The card sits beside the composer in the chat column, is not modal (the page stays usable), and Escape skips it.
+{
+ const chatColumn=new Element('section'),composerNode=new Element('form');chatColumn.append(composerNode);body.append(chatColumn);
+ document.querySelector=selector=>selector==='#composer'?composerNode:null;
+ const beside=controller(client,()=>true);const bodyBefore=body.children.length;
+ await beside.open('beside');
+ const card=chatColumn.children.find(node=>node.tag==='dialog');
+ assert.ok(card,'The card is inserted into the chat column');
+ assert.equal(chatColumn.children.indexOf(card),0,'The card comes before the composer');
+ assert.equal(card.modal,false,'The card is not modal, so the header, drawer and tabs stay tappable');
+ assert.equal(body.children.length,bodyBefore,'The card is not moved to body');
+ const sent=calls.length;await card.onkeydown({key:'Escape',preventDefault(){}});
+ assert.equal(calls.length,sent+1,'Escape sends exactly one skip');
+ assert.equal(calls.at(-1)[0],'/api/tools/runs/beside');assert.equal(calls.at(-1)[1].method,'DELETE');
+ beside.dispose();document.querySelector=()=>null;
+}
+console.log('Question placement passed: inline and non-modal beside the composer, Escape skips once');
+// The card always shows the free-text field and at most three suggestions, whatever count the node sent.
+for(const [sent,shown] of [[[],0],[['A'],1],[['A','B'],2],[['A','B','C','D','E'],3]]){
+ const odd=controller(async()=>({tool:'user.ask',state:'WAITING_INPUT',arguments:{question:'Which?',choices:'[]'},questionChoices:sent}),()=>true);
+ await odd.open('odd');const card=body.all().filter(node=>node.tag==='form').at(-1);
+ assert.equal(card.querySelectorAll('input').length,shown,`${sent.length} suggestions sent`);
+ assert.ok(card.querySelector('textarea'),'free text is always shown');odd.dispose();
+}
+console.log('Question card passed: free text beside zero to three suggestions');

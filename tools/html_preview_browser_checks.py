@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 class Session:
-    def __init__(self, port: int, driver: Path):
+    def __init__(self, port: int, driver: Path, prefs: dict | None = None, accept_insecure_certs: bool = False):
         self.base = f'http://127.0.0.1:{port}'
         self.process = subprocess.Popen([str(driver), '--host', '127.0.0.1', '--port', str(port), '--log', 'fatal'],
                                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -34,7 +34,9 @@ class Session:
             except OSError:
                 assert time.monotonic() < deadline, 'geckodriver did not start'
                 time.sleep(.2)
-        capabilities = {'capabilities': {'alwaysMatch': {'browserName': 'firefox', 'moz:firefoxOptions': {'args': ['-headless']}}}}
+        options = {'args': ['-headless'], 'prefs': prefs or {}}
+        always = {'browserName': 'firefox', 'moz:firefoxOptions': options, 'acceptInsecureCerts': accept_insecure_certs}
+        capabilities = {'capabilities': {'alwaysMatch': always}}
         self.sid = self.request('POST', '/session', capabilities)['sessionId']
 
     def request(self, method, path, body=None):

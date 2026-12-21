@@ -20,6 +20,13 @@ assert.notEqual(sent[1].requestId,'first-request');
 assert.equal(answer.admissionId,session.requestId);
 assert.equal(used.body,sent[1].body);
 
+// A previous run that cannot be continued (400) also falls back to the full history, once.
+const unfinished=Object.assign(new Error('Wait for the conversation to finish'),{status:400});
+const sentUnfinished=[];
+await submitContinuation({requestId:'a',async submit(body){sentUnfinished.push(body);if(body.previousRun)throw unfinished;}},{},continuation,messages,{},['code.run']);
+assert.equal(sentUnfinished.length,2);assert.equal(sentUnfinished[1].previousRun,undefined);
+await assert.rejects(submitContinuation({submit:async()=>{throw Object.assign(new Error('Bad tools'),{status:400})}},{},continuation,messages,{},[]),{status:400});
+
 // Other failures, and full histories that fail with the same code, are never retried.
 const busy=Object.assign(new Error('Busy'),{status:429,code:'CONVERSATION_QUEUE_FULL'});
 await assert.rejects(submitContinuation({submit:async()=>{throw busy}},{},continuation,messages,{},[]),{code:'CONVERSATION_QUEUE_FULL'});

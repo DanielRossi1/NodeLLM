@@ -27,6 +27,11 @@ assert.equal(new Set(hrefs).size, hrefs.length, 'No repeated legal-text links');
 for (const file of readdirSync(new URL('web/licenses/', root)).filter(name => name.endsWith('.txt')))
   assert.ok(hrefs.includes('/licenses/' + file), 'Unlisted packaged legal text: ' + file);
 assert.ok(hrefs.includes('/fonts/bricolage-OFL.txt'));
+// The Silero model is packaged in the APK (assets/stt), so the notice must not say otherwise.
+const notice = read('THIRD_PARTY_NOTICES.md').toString();
+assert.doesNotMatch(notice, /not bundled in the APK/, 'THIRD_PARTY_NOTICES: Silero VAD is an APK asset');
+assert.match(notice, /assets\/stt\/ggml-silero-v6\.2\.0\.bin/, 'THIRD_PARTY_NOTICES names the packaged Silero asset');
+for (const file of ['whisper.cpp.txt', 'silero-vad.txt']) assert.ok(notice.includes('web/licenses/' + file), 'THIRD_PARTY_NOTICES links ' + file);
 const routeText = read('gateway/src/main/kotlin/nodellm/gateway/WebAssets.kt').toString() +
   read('gateway/src/main/kotlin/nodellm/gateway/MathAssets.kt').toString();
 for (const href of hrefs) {

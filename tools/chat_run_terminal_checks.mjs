@@ -1,7 +1,7 @@
 // Terminal-run regression: a cancelled or missing (404) run must not stay a pending runId that every
 // reopen follows again. Jobs already become inert through jobState; runs have no state field.
 import assert from 'node:assert/strict';
-import {abandon,failure,pending,finish,reconnectable} from '../web/chat-recovery.js';
+import {abandon,failure,pending,finish,reconnectable,render} from '../web/chat-recovery.js';
 import {previousRun} from '../web/chat-context.js';
 const id='12345678-1234-1234-1234-123456789abc',gone=Object.assign(new Error('Conversation unavailable'),{status:404});
 const partial=()=>({type:'assistant',text:'Half an answer',runId:id,complete:false,outputStarted:true,createdAt:5,
@@ -25,14 +25,27 @@ abandon([],partial());
 for(const state of ['COMPLETED','FAILED','CANCELLED','INTERRUPTED'])for(const output of ['','Half an answer']){
   const answer={...partial(),text:output,outputStarted:!!output},before=structuredClone(answer),list=[{type:'user',text:'Q'},answer];
   finish(list,answer,{state,output,error:state==='FAILED'?'Known failure':null});
+  if(state==='CANCELLED'&&!output){assert.deepEqual(list,[{type:'user',text:'Q'}],'an empty cancel leaves no row and no notice');continue;}
   for(const key of ['reasoning','reasoningTruncated','contextWindow','runId','createdAt','toolReasoningPrefilled']){
     assert.deepEqual(answer[key],before[key],`${state}: retain ${key}`);
   }
-  assert.equal(answer.complete,state==='COMPLETED');
+  assert.equal(answer.complete,state==='COMPLETED'||(state==='CANCELLED'&&!!output));
   assert.equal(pending(list),undefined);
   if(output)assert.equal(answer.text,output);
-  if(state!=='COMPLETED')assert.equal(previousRun(list),null);
+  if(state==='CANCELLED'){assert.equal(answer.type,'assistant');assert.equal(answer.finishReason,'CANCELLED');assert.equal(previousRun(list),id);}
+  else if(state!=='COMPLETED')assert.equal(previousRun(list),null);
 }
+// A cancel with a node reason and no text keeps the reason; the old misleading "before any text" wording is gone.
+{const answer=partial(),list=[answer];answer.text='';answer.outputStarted=false;finish(list,answer,{state:'CANCELLED',output:'',error:'Conversation time limit exceeded.'});
+ assert.equal(answer.text,'Conversation time limit exceeded.');}
+// The "Stopped" marker: small, only under an assistant answer stopped part-way; failed/interrupted keep their note; completed shows none.
+globalThis.document={createElement:()=>({className:'',textContent:''})};
+const marks=message=>{const rows=[];render({append:row=>rows.push(row)},message);return rows;};
+assert.deepEqual(marks({type:'assistant',text:'Half',complete:true,finishReason:'CANCELLED'}).map(row=>row.textContent),['Stopped']);
+assert.match(marks({type:'assistant',text:'Half',complete:false,jobId:id,jobState:'CANCELLED'})[0].className,/small/);
+assert.equal(marks({type:'assistant',text:'Done',complete:true,finishReason:'STOP'}).length,0);
+assert.match(marks({type:'assistant',text:'x',jobState:'FAILED'})[0].textContent,/Response failed/);
+assert.equal(marks({type:'error',text:'e',finishReason:'CANCELLED'}).length,0);
 const attached={id},answer=partial();
 assert.equal(reconnectable(attached,answer,new TypeError('Offline'),true),true);
 assert.equal(reconnectable(attached,answer,Object.assign(Error('Unavailable'),{status:503}),true),true);

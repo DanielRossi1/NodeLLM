@@ -6,14 +6,12 @@ import { bindThemePicker, markup } from '../web/theme-picker.js';
 const storage = new Map();
 const root = { dataset: {}, setAttribute() {} };
 let systemDark = false;
-let observed = null;
-const toggle = { attributes: {}, setAttribute(key, value) { this.attributes[key] = value; } };
 const status = { textContent: '' };
 globalThis.localStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
 globalThis.matchMedia = () => ({ get matches() { return systemDark; }, addEventListener() {} });
 globalThis.getComputedStyle = () => ({ getPropertyValue: () => '#ffffff' });
-globalThis.MutationObserver = class { constructor(callback) { observed = callback; } observe() {} };
-globalThis.document = { documentElement: root, querySelector: selector => (selector === '#theme' ? toggle : status) };
+globalThis.MutationObserver = class { constructor(callback) { this.callback = callback; } observe() {} };
+globalThis.document = { documentElement: root, querySelector: () => status };
 
 // Markup offers each stored id once, as a toggle button that keeps its name for assistive technology.
 const html = markup();
@@ -41,19 +39,13 @@ for (const [stored, expected] of [['light', 'light'], ['dark', 'dark'], ['midnig
   assert.equal(themePreference(), expected, `stored ${stored}`);
 }
 
-// The header toggle flips to the opposite surface, whatever named theme is active.
-const toggleFrom = (id) => { setTheme(id); toggle.onclick(); return themePreference(); };
-assert.equal(toggleFrom('midnight'), 'light');
-assert.equal(toggleFrom('sand'), 'dark');
-assert.equal(toggleFrom('light'), 'dark');
-assert.equal(toggleFrom('forest'), 'light');
-// System resolves through the OS preference, and only Light and Dark are considered by the toggle.
+// System resolves through the OS preference.
 setTheme('system'); systemDark = true; assert.equal(isDarkTheme(), true);
 systemDark = false; assert.equal(isDarkTheme(), false);
-assert.equal(observed === null, false, 'attribute observer is registered');
+
 
 // Storage failures never block the instant change.
 globalThis.localStorage.setItem = () => { throw Error('Storage unavailable'); };
 assert.doesNotThrow(() => setTheme('ocean'));
 assert.equal(themePreference(), 'ocean');
-console.log(`Theme picker passed: ${THEMES.length} choices, persistence, legacy light/dark/system values and toggle`);
+console.log(`Theme picker passed: ${THEMES.length} choices, persistence and legacy light/dark/system values`);
