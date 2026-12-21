@@ -21,5 +21,6 @@ fun main(args: Array<String>) {
         NodeShutdown.perform(service, node); check(Observed.finished.await(2, TimeUnit.SECONDS))
     }
     check(Observed.kills.get() == 1 && Observed.closes.get() == 3 && Observed.browserCloses.get() == 1 && Observed.flushes.get() == 1 && Observed.uncaught.get() == 0) { "Shutdown did not complete exactly once" }
-    println("{\"case\":\"${args.single()}\",\"exits\":${Observed.exits.get()},\"componentCloses\":${Observed.closes.get()},\"browserSessionCloses\":${Observed.browserCloses.get()},\"kills\":${Observed.kills.get()},\"uncaught\":${Observed.uncaught.get()}}")
+    check(Observed.speechCloses.get() == 1 && Observed.ttsCloses.get() == 1) { "Speech and voice engines must each close exactly once on shutdown" }
+    println("{\"case\":\"${args.single()}\",\"exits\":${Observed.exits.get()},\"componentCloses\":${Observed.closes.get()},\"browserSessionCloses\":${Observed.browserCloses.get()},\"speechEngineCloses\":${Observed.speechCloses.get()},\"ttsEngineCloses\":${Observed.ttsCloses.get()},\"kills\":${Observed.kills.get()},\"uncaught\":${Observed.uncaught.get()}}")
 }
