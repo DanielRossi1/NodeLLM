@@ -7,7 +7,7 @@ fun main() {
     val release = CountDownLatch(1)
     val urls = (1..8).map { "https://hang$it.example/mcp" }
     val servers = (1..8).map { McpScriptedServer("hang$it").also { server -> server.hold = release } }
-    val registry = McpServers(null, McpMemoryVault()) { url, _ -> servers[urls.indexOf(url)].connection() }
+    val registry = McpServers(null, McpMemoryVault()) { url, _, _ -> servers[urls.indexOf(url)].connection() }
     registry.discoveryDeadlineMillis = 300
     urls.forEachIndexed { index, url -> registry.update(registry.add("hang${index + 1}", url, null).id, true, null, null) }
 

@@ -47,7 +47,7 @@ private class FakeMcpServer(val failInitialize: Int, val failInitialized: Int) {
 private fun failedInitializeIsRetried() {
     val fake = FakeMcpServer(failInitialize = 1, failInitialized = 0)
     try {
-        val client = McpClient(fake.url(), null, 2_000)
+        val client = McpClient(fake.url(), null, 2_000, HttpMcpTransport(network = nodellm.android.JavaMcpNetwork))
         check(runCatching { client.tools() }.isFailure) { "the first handshake fails" }
         check(client.tools().map { it.name } == listOf("echo")) { "the next call retries the handshake" }
         check(fake.initializeCount == 2 && fake.toolListCount == 1) { "initialize ${fake.initializeCount}, tools ${fake.toolListCount}" }
@@ -59,7 +59,7 @@ private fun failedInitializeIsRetried() {
 private fun failedNotificationDropsTheSession() {
     val fake = FakeMcpServer(failInitialize = 0, failInitialized = 1)
     try {
-        val client = McpClient(fake.url(), null, 2_000)
+        val client = McpClient(fake.url(), null, 2_000, HttpMcpTransport(network = nodellm.android.JavaMcpNetwork))
         check(runCatching { client.tools() }.isFailure) { "notifications/initialized fails once" }
         check(client.tools().map { it.name } == listOf("echo")) { "retry succeeds" }
         // The session from the failed attempt was not kept: the retry starts without it.

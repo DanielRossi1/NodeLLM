@@ -21,7 +21,8 @@ object McpEndpoint {
     }
 
     /** The transport the server record allows: plain http needs a loopback or local-network host and the acknowledgement; a token needs https or loopback. */
-    fun requireTransport(endpoint: URI, allowUnencrypted: Boolean, hasToken: Boolean) {
+    fun requireTransport(endpoint: URI, allowUnencrypted: Boolean, hasToken: Boolean, tls: TlsTrust = TlsTrust.SYSTEM) {
+        require(tls.mode == TrustMode.SYSTEM || endpoint.scheme == "https") { "A certificate trust setting applies only to https:// endpoints." }
         if (endpoint.scheme == "http") {
             require(isLoopback(endpoint) || isLocalNetwork(endpoint)) { "Plain http is allowed only for localhost or a local-network address. Use an https:// endpoint." }
             require(allowUnencrypted) { "This server uses plain http. Turn on 'Allow unencrypted connection' for this server, or use an https:// endpoint." }

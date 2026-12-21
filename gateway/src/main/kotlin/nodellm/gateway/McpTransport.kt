@@ -13,7 +13,7 @@ interface McpTransport {
     fun exchange(request: McpHttpRequest): McpHttpResponse
 }
 
-/** One outbound request. [body] is null when no body is sent. Timeouts are in milliseconds. */
+/** One outbound request. [body] is null when no body is sent. Timeouts are in milliseconds. [tls] is the server's trust setting. */
 class McpHttpRequest(
     val method: String,
     val url: String,
@@ -21,7 +21,35 @@ class McpHttpRequest(
     val body: ByteArray?,
     val connectTimeoutMillis: Int,
     val readTimeoutMillis: Int,
+    val tls: TlsTrust = TlsTrust.SYSTEM,
+    /** The largest body the caller accepts; an adapter that reads the body itself enforces it with [McpBoundedInput]. */
+    val maximumBodyBytes: Long = McpBoundedInput.TEXT_BYTES.toLong(),
+    /** When set, cancelling it closes this exchange's connection from another thread; an adapter that cannot do so ignores it. */
+    val abort: McpAbort? = null,
 )
+
+/**
+ * Cancels the exchanges that registered with it, from any thread. A transport registers the closing of its connection with
+ * [onCancel] once the connection exists; a cancel before that runs the handler at once.
+ */
+class McpAbort {
+    private val handlers = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    @Volatile var isCancelled = false
+        private set
+
+    fun cancel() {
+        if (isCancelled) return
+        isCancelled = true
+        handlers.forEach { runCatching(it) }
+    }
+
+    /** Runs [handler] on [cancel], or now when already cancelled. Returns the call that unregisters it, for a connection that ended first. */
+    fun onCancel(handler: () -> Unit): () -> Unit {
+        handlers += handler
+        if (isCancelled) runCatching(handler)
+        return { handlers -= handler }
+    }
+}
 
 /**
  * Status, headers and an unread body. Header lookup ignores case. [body] is raw: the caller applies the reply size

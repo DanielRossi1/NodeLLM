@@ -45,7 +45,7 @@ private fun tool(name: String, description: String, properties: Map<String, Stri
 }
 
 private fun listing(tools: List<JsonObject>, pageSize: Int = tools.size): McpServers {
-    val servers = McpServers(null, McpMemoryVault(), { 0L }) { url, token -> McpClient(url, token, transport = ListingTransport(tools, pageSize)) }
+    val servers = McpServers(null, McpMemoryVault(), { 0L }) { url, token, _ -> McpClient(url, token, transport = ListingTransport(tools, pageSize)) }
     return servers.withoutBuiltin().also { it.update(it.add("deepwiki", "https://mcp.example.invalid/mcp", null).id, true, null, null) }
 }
 

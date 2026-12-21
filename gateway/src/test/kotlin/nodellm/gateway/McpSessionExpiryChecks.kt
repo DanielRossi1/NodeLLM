@@ -40,7 +40,7 @@ private class ExpiringServer(val expireListings: Int) {
 fun main() {
     val once = ExpiringServer(expireListings = 1)
     try {
-        val client = McpClient(once.url(), null, 2_000)
+        val client = McpClient(once.url(), null, 2_000, HttpMcpTransport(network = nodellm.android.JavaMcpNetwork))
         check(client.tools().map { it.name } == listOf("echo")) { "the listing is retried after the 404" }
         check(once.initializeSessions == listOf(null, null)) { "the new initialize carries no old session: ${once.initializeSessions}" }
         client.close()
@@ -49,7 +49,7 @@ fun main() {
     } finally { once.server.stop(0) }
     val always = ExpiringServer(expireListings = 99)
     try {
-        val failure = runCatching { McpClient(always.url(), null, 2_000).tools() }.exceptionOrNull()
+        val failure = runCatching { McpClient(always.url(), null, 2_000, HttpMcpTransport(network = nodellm.android.JavaMcpNetwork)).tools() }.exceptionOrNull()
         check(failure != null && failure.message.orEmpty().contains("expired")) { "a second 404 is reported, not retried forever: $failure" }
         check(always.initializeSessions.size == 2) { "exactly one retry: ${always.initializeSessions}" }
     } finally { always.server.stop(0) }

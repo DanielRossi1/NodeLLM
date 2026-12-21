@@ -1,11 +1,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
-    <!-- Built-in tool bridges (read-only). Each is requested at runtime only when the owner turns that service on in
+    <!-- Built-in tool bridges. Reads are read-only; calendar writing and alarms change state, and the master approves each call.
+         Each is requested at runtime only when the owner turns that service on in
          Administration > MCP > Built-in tools; the app never asks for them at start-up. ACCESS_NETWORK_STATE above is a normal permission. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <!-- Alarms and timers: a normal permission of the Clock app's alarm API, granted at install; the requests go to the Clock app by intent. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
@@ -13,8 +20,17 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Self-update install consent: Android still shows its system installer confirmation. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Package visibility for the camera button: whether any camera app handles the capture intent. No CAMERA permission is declared. -->
-    <queries><intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent></queries>
+    <!-- Package visibility for the camera button: whether any camera app handles the capture intent. The CAMERA permission is used by the built-in camera tool; the attachment button asks for it before opening the camera app.
+         TTS_SERVICE lets the read-aloud voice engine be found (Android 11+). -->
+    <queries>
+        <intent><action android:name="android.media.action.IMAGE_CAPTURE" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+        <intent><action android:name="android.intent.action.SET_ALARM" /></intent>
+        <intent><action android:name="android.intent.action.SET_TIMER" /></intent>
+        <intent><action android:name="android.intent.action.DISMISS_ALARM" /></intent>
+        <!-- Text message drafts: whether a messaging app handles smsto: (no SMS permission is used; the person presses Send). -->
+        <intent><action android:name="android.intent.action.SENDTO" /><data android:scheme="smsto" /></intent>
+    </queries>
     <application android:name=".NodeApplication" android:label="NodeLLM"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:allowBackup="false" android:dataExtractionRules="@xml/data_extraction_rules" android:usesCleartextTraffic="false"

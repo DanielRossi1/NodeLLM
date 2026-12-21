@@ -7,7 +7,7 @@ fun main() {
     val docs = listOf(McpClient.Resource("https://docs.example/a", "Doc A", "", "text/plain"), McpClient.Resource("file:///etc/passwd", "Passwd", "", "text/plain"))
     val server = McpScriptedServer("kb", toolNames = listOf("get_weather", "ok"), resources = docs,
         prompts = listOf(McpClient.Prompt("summarise", "")))
-    val registry = McpServers(null, McpMemoryVault()) { _, _ -> server.connection() }
+    val registry = McpServers(null, McpMemoryVault()) { _, _, _ -> server.connection() }
     registry.update(registry.add("kb", "https://kb.example/mcp", null).id, true, null, null)
     val call = McpCallTool(registry)
     fun run(arguments: String, tool: String) = call.execute(mcpIdentity, mapOf("server" to "kb", "tool" to tool, "arguments" to arguments)) { false }

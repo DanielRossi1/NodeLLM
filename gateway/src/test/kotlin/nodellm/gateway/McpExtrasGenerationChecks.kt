@@ -14,7 +14,7 @@ fun main() {
     val fetching = CountDownLatch(1)
     val release = CountDownLatch(1)
     val opens = AtomicInteger()
-    val client: (String, String?) -> McpConnection = { _, _ ->
+    val client: (String, String?, TlsTrust) -> McpConnection = { _, _, _ ->
         opens.incrementAndGet()
         object : McpConnection {
             override fun tools(): List<McpClient.Tool> = emptyList()

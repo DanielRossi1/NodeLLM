@@ -7,7 +7,7 @@ fun main() {
     var now = 0L
     val release = CountDownLatch(1)
     val slow = McpScriptedServer("slow").also { it.hold = release; it.failing = true }
-    val registry = McpServers(null, McpMemoryVault(), { now }) { _, _ -> slow.connection() }
+    val registry = McpServers(null, McpMemoryVault(), { now }) { _, _, _ -> slow.connection() }
     registry.discoveryDeadlineMillis = 200
     val server = registry.add("slow", "https://slow.example/mcp", null)
     registry.update(server.id, true, null, null)

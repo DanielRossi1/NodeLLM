@@ -24,7 +24,7 @@ fun main() {
         override fun prompts() = listOf(McpClient.Prompt("p", ""))
         override fun call(name: String, arguments: JsonObject): Pair<String, Boolean> = "ok" to false
     }
-    val servers = McpServers(null, vault, { 0L }) { url, _ -> opened += url; connection }.withoutBuiltin()
+    val servers = McpServers(null, vault, { 0L }) { url, _, _ -> opened += url; connection }.withoutBuiltin()
     servers.update(servers.add("weather", "https://mcp.example/mcp", null).id, true, null, null)
     check(servers.usable().size == 1 && servers.usableResources().size == 1 && servers.usablePrompts().size == 1)
     val afterFirst = opened.size

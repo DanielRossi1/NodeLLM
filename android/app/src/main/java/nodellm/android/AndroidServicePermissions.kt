@@ -25,12 +25,22 @@ internal class AndroidServicePermissions(private val context: Context) : Service
     }
 
     companion object {
-        /** Network status needs only ACCESS_NETWORK_STATE, a normal permission: it is granted at install and shows no prompt. */
+        /** Network status needs only ACCESS_NETWORK_STATE, a normal permission: it is granted at install and shows no prompt. Calendar writing reads the calendar list first, so it needs both calendar permissions. */
         fun permissionsOf(service: BuiltinService): List<String> = when (service) {
             BuiltinService.CALENDAR -> listOf(Manifest.permission.READ_CALENDAR)
             BuiltinService.CONTACTS -> listOf(Manifest.permission.READ_CONTACTS)
             BuiltinService.LOCATION -> listOf(Manifest.permission.ACCESS_COARSE_LOCATION)
             BuiltinService.NETWORK -> listOf(Manifest.permission.ACCESS_NETWORK_STATE)
+            BuiltinService.MICROPHONE -> listOf(Manifest.permission.RECORD_AUDIO)
+            BuiltinService.SENSORS -> emptyList()
+            BuiltinService.CAMERA -> listOf(Manifest.permission.CAMERA)
+            BuiltinService.CALENDAR_WRITE -> listOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+            BuiltinService.ALARMS -> listOf(SET_ALARM)
+            // The draft opens the messaging app by intent: no SMS permission is declared or requested.
+            BuiltinService.SMS -> emptyList()
         }
+
+        /** Normal permission of the Clock app's alarm API: granted at install, so the switch needs no prompt. */
+        const val SET_ALARM = "com.android.alarm.permission.SET_ALARM"
     }
 }

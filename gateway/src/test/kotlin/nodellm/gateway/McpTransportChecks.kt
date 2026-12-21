@@ -18,7 +18,7 @@ fun main() {
 
     val vault = McpMemoryVault()
     val lan = McpScriptedServer("lan")
-    val registry = McpServers(null, vault) { _, _ -> lan.connection() }.withoutBuiltin()
+    val registry = McpServers(null, vault) { _, _, _ -> lan.connection() }.withoutBuiltin()
     check(runCatching { registry.add("lan", "http://192.168.1.20/mcp", null) }.isFailure && registry.list().isEmpty()) { "add refuses plain http without the acknowledgement" }
     check(runCatching { registry.add("lan", "http://192.168.1.20/mcp", "abcdefgh12", allowUnencrypted = true) }.isFailure && registry.list().isEmpty() && vault.secrets.isEmpty()) { "no token is saved for LAN http" }
     val saved = registry.add("lan", "http://192.168.1.20/mcp", null, allowUnencrypted = true)
@@ -34,7 +34,7 @@ fun main() {
 
     // Health shows a refused credential.
     val refused = McpScriptedServer("refused").also { it.failing = true; it.failure = IllegalStateException("The MCP server refused the credentials (HTTP 401)") }
-    val httpsRegistry = McpServers(null, vault) { _, _ -> refused.connection() }
+    val httpsRegistry = McpServers(null, vault) { _, _, _ -> refused.connection() }
     val https = httpsRegistry.add("refused", "https://mcp.example/mcp", null)
     httpsRegistry.update(https.id, true, null, null)
     httpsRegistry.discover()
@@ -42,7 +42,7 @@ fun main() {
     check(httpsRegistry.discover().notices.single().startsWith("server refused refused the credentials")) { "a refusal is named as one, not as unreachable" }
 
     // Admin routes: the acknowledgement is accepted and returned; the token is never returned.
-    val admin = McpAdminRoutes(McpServers(null, vault) { _, _ -> lan.connection() })
+    val admin = McpAdminRoutes(McpServers(null, vault) { _, _, _ -> lan.connection() })
     val post = admin.handle("POST", "/api/admin/mcp", """{"name":"nas","url":"http://192.168.1.30/mcp","allowUnencrypted":true}""".toByteArray())!!
     check(post.status == 201 && "\"allowUnencrypted\":true" in post.body && "\"enabled\":false" in post.body) { post.body }
     check(admin.handle("POST", "/api/admin/mcp", """{"name":"nas2","url":"http://192.168.1.31/mcp"}""".toByteArray())!!.status == 400) { "http without the flag is a 400" }

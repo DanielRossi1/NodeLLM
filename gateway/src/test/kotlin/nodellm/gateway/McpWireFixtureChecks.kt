@@ -7,7 +7,7 @@ fun main(args: Array<String>) {
     require(args.size == 1)
     val base = java.net.URI(args[0])
     require(base.scheme == "http" && base.host in setOf("127.0.0.1", "localhost") && base.port > 0)
-    fun client(mode: String) = McpClient(args[0].trimEnd('/') + "/$mode", "owned-fixture-token", 1500)
+    fun client(mode: String) = McpClient(args[0].trimEnd('/') + "/$mode", "owned-fixture-token", 1500, HttpMcpTransport(network = nodellm.android.JavaMcpNetwork))
     val plain = client("json")
     check(plain.tools().map { it.name } == listOf("echo"))
     check(plain.call("echo", JsonObject()) == ("owned fixture reply" to false))

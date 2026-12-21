@@ -7,7 +7,7 @@ fun main() {
     val alpha = McpScriptedServer("alpha", toolNames = listOf("search", "get_weather"))
     val beta = McpScriptedServer("beta", toolNames = listOf("search", "web.search"))
     val byUrl = mapOf("https://alpha.example/mcp" to alpha, "https://beta.example/mcp" to beta)
-    val registry = McpServers(null, McpMemoryVault()) { url, _ -> byUrl.getValue(url).connection() }
+    val registry = McpServers(null, McpMemoryVault()) { url, _, _ -> byUrl.getValue(url).connection() }
     registry.update(registry.add("alpha", "https://alpha.example/mcp", null).id, true, null, null)
     registry.update(registry.add("beta", "https://beta.example/mcp", null).id, true, null, null)
 

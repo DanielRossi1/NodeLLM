@@ -8,7 +8,7 @@ fun main() {
     val weather = McpScriptedServer("weather")
     val dir = java.nio.file.Files.createTempDirectory("mcp-defaults").toFile()
     try {
-        val registry = McpServers(dir, vault) { _, _ -> weather.connection() }.withoutBuiltin()
+        val registry = McpServers(dir, vault) { _, _, _ -> weather.connection() }.withoutBuiltin()
         val added = registry.add("weather", "https://mcp.example/mcp", null)
         check(!added.enabled && registry.list().single().enabled.not()) { "a new server is added disabled" }
         check(registry.usable().isEmpty() && weather.dials == 0) { "a disabled server is not dialled for discovery" }
@@ -27,7 +27,7 @@ fun main() {
                 """{"id":"b2","name":"old-off","url":"https://old2.example/mcp","enabled":false,"disabledTools":[],"hasToken":false},""" +
                 """{"id":"c3","name":"old-bare","url":"https://old3.example/mcp","disabledTools":[],"hasToken":false}]""")
             val before = file.readBytes()
-            val legacy = McpServers(legacyDir, vault) { _, _ -> weather.connection() }.withoutBuiltin()
+            val legacy = McpServers(legacyDir, vault) { _, _, _ -> weather.connection() }.withoutBuiltin()
             val listed = legacy.list()
             check(listed.map { it.name to it.enabled } == listOf("old-on" to true, "old-off" to false, "old-bare" to false)) { "stored flags are kept: $listed" }
             check(listed[0].disabledTools == setOf("x") && !listed[0].allowUnencrypted) { "legacy fields read as before, the new flag defaults to off" }

@@ -19,7 +19,7 @@ fun main() {
         override fun call(name: String, arguments: JsonObject): Pair<String, Boolean> { calls += name to arguments; return "Sunny in ${arguments.get("city").asString}" to false }
     }
     var now = 0L
-    val servers = McpServers(null, vault, { now }) { url, token -> opened += url to token; connection }
+    val servers = McpServers(null, vault, { now }) { url, token, _ -> opened += url to token; connection }
     val weather = servers.add("weather", "https://mcp.example/mcp", "secret-token-123")
     servers.update(weather.id, true, null, null) // new servers start disabled; the master enables them after review
     check(secrets["mcp-${weather.id}"] == "secret-token-123" && weather.hasToken) { "the token is stored in the vault" }
@@ -60,7 +60,7 @@ fun main() {
     }
     val raceSecrets = mutableMapOf<String, String>()
     val raceVault = object : SecretVault { override fun read(slot: String) = raceSecrets[slot]; override fun save(slot: String, secret: String) { if (secret.isBlank()) raceSecrets.remove(slot) else raceSecrets[slot] = secret } }
-    val raceServers = McpServers(null, raceVault, { 0L }) { _, _ -> blocking }
+    val raceServers = McpServers(null, raceVault, { 0L }) { _, _, _ -> blocking }
     val raceServer = raceServers.add("race", "https://mcp.example/mcp", null)
     val discover = Thread { raceServers.tools(raceServer.id) }.apply { start() }
     check(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)) { "discovery in flight" }
@@ -76,7 +76,7 @@ fun main() {
         override fun tools(): List<McpClient.Tool> { disableEntered.countDown(); disableRelease.await(5, java.util.concurrent.TimeUnit.SECONDS); return listOf(McpClient.Tool("t", "d", null)) }
         override fun call(name: String, arguments: JsonObject): Pair<String, Boolean> { remoteCalls++; return "ok" to false }
     }
-    val disableServers = McpServers(null, raceVault, { 0L }) { _, _ -> blockingCall }
+    val disableServers = McpServers(null, raceVault, { 0L }) { _, _, _ -> blockingCall }
     val disableServer = disableServers.add("disable-race", "https://mcp.example/mcp", null)
     disableServers.update(disableServer.id, true, null, null)
     val callThread = Thread { runCatching { disableServers.call("disable-race", "t", JsonObject()) } }.apply { start() }
@@ -88,7 +88,7 @@ fun main() {
     // File-backed registry: a failed commit on removal keeps both the server and its token.
     val dir = java.nio.file.Files.createTempDirectory("mcp-registry").toFile()
     try {
-        val stored = McpServers(dir, vault) { _, _ -> connection }; val kept = stored.add("kept", "https://mcp.example/mcp", "kept-token")
+        val stored = McpServers(dir, vault) { _, _, _ -> connection }; val kept = stored.add("kept", "https://mcp.example/mcp", "kept-token")
         dir.resolve("servers.partial").resolve("x").mkdirs()
         check(runCatching { stored.remove(kept.id) }.isFailure && secrets["mcp-${kept.id}"] == "kept-token" && stored.list().single().id == kept.id)
         dir.resolve("servers.partial").deleteRecursively(); check(stored.remove(kept.id) && secrets.isEmpty() && McpServers(dir, vault).list().isEmpty())

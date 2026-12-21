@@ -8,7 +8,7 @@ fun main() {
     var now = 0L
     val down = McpScriptedServer("down")
     down.failing = true
-    val registry = McpServers(null, McpMemoryVault(), { now }) { _, _ -> down.connection() }
+    val registry = McpServers(null, McpMemoryVault(), { now }) { _, _, _ -> down.connection() }
     val server = registry.add("down", "https://mcp.example/mcp", null)
     registry.update(server.id, true, null, null)
 

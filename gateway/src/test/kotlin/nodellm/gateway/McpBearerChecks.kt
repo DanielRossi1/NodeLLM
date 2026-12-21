@@ -11,7 +11,7 @@ fun main() {
         check(error is IllegalArgumentException && error.message?.contains("only over https") == true) { "$plain: ${error?.message}" }
     }
     // The client refuses before it opens any connection, so no network is touched here.
-    val refused = runCatching { McpClient("http://192.0.2.20:9/mcp", "token").tools() }.exceptionOrNull()
+    val refused = runCatching { McpClient("http://192.0.2.20:9/mcp", "token", transport = HttpMcpTransport(network = nodellm.android.JavaMcpNetwork)).tools() }.exceptionOrNull()
     check(refused is IllegalArgumentException && refused.message?.contains("only over https") == true) { refused?.message ?: "no error" }
     println("MCP bearer checks passed: https and loopback only for a token, actionable refusal for LAN http, refused before any connection")
 }

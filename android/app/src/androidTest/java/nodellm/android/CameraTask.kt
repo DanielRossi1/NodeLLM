@@ -28,8 +28,11 @@ object CameraTask {
     fun run(instrumentation: Instrumentation): Map<String, Any?> {
         val context = instrumentation.targetContext; val report = linkedMapOf<String, Any?>()
         val permissions = context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty()
-        check("android.permission.CAMERA" !in permissions) { "The app must not declare the CAMERA permission" }
-        report["cameraPermissionDeclared"] = false
+        // CAMERA is declared for the built-in camera tool only; the attachment button still uses the system camera app.
+        check("android.permission.CAMERA" in permissions) { "The app must declare the CAMERA permission for the built-in camera tool" }
+        report["cameraPermissionDeclared"] = true
+        val cameraGranted = context.checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        report["cameraPermissionGranted"] = cameraGranted
         val resolved = Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(context.packageManager)
         report["captureIntentResolves"] = resolved != null; report["captureHandler"] = resolved?.packageName
         val host = FakeCamera(context); val capture = CameraCapture(host, uploadGraceMs = 400)
@@ -68,10 +71,10 @@ object CameraTask {
             reborn.result(Activity.RESULT_OK)
             check(runCatching { context.contentResolver.openInputStream(file)!!.close() }.isFailure) { "A result without a page is discarded" }
             report["recreationDiscards"] = true
-            // The real intent, started from the app's own package without the permission: no SecurityException (the camera app opens; the app is brought back).
+            // The real intent: it is started only when CAMERA is granted, because Android refuses it for an app that declares CAMERA without holding it.
             val live = folder.create(); val uri = CaptureFileProvider.uri(live)
             val real = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            report["realIntentStartedWithoutPermission"] = runCatching { context.startActivity(real); true }.getOrElse { check(it !is SecurityException) { "Needs the CAMERA permission: $it" }; false }
+            report["realIntentStarted"] = if (cameraGranted) runCatching { context.startActivity(real); true }.getOrElse { check(it !is SecurityException) { "Camera intent refused: $it" }; false } else "skipped: CAMERA not granted"
             Thread.sleep(2500)
             context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
             folder.discard(live)

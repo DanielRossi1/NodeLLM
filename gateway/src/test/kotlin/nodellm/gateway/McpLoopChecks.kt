@@ -10,7 +10,7 @@ private val TOKEN = listOf("loop", "token", "0123456789").joinToString("-")
 /** One enabled server "weather" over real loopback HTTP; the client reads with a 500 ms timeout so a slow tool fails fast. */
 private fun registry(url: String, token: String?): McpServers {
     val directory = java.nio.file.Files.createTempDirectory("mcp-loop").toFile()
-    return McpServers(directory, McpMemoryVault(), client = { target, secret -> McpClient(target, secret, 500) }).withoutBuiltin().also { servers ->
+    return McpServers(directory, McpMemoryVault(), client = { target, secret, _ -> McpClient(target, secret, 500, HttpMcpTransport(network = nodellm.android.JavaMcpNetwork)) }).withoutBuiltin().also { servers ->
         val server = servers.add("weather", url, token, allowUnencrypted = true)
         servers.update(server.id, enabled = true, disabledTools = null, token = null)
     }
