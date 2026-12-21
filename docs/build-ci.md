@@ -109,8 +109,8 @@ bash tools/build-android.sh release -Pnodellm.allowUnsignedRelease=true
 Produce `app-release-unsigned.apk`, che non è installabile né distribuibile. Vale solo per i controlli
 di dimensione e simboli.
 
-**Versione.** `versionCode` predefinito 1, `versionName` predefinito `1.4.0`. Si sovrascrivono con
-`-Pnodellm.versionCode=N -Pnodellm.versionName=X`. Il valore `versionName = "1.4.0"` in
+**Versione.** `versionCode` predefinito 1, `versionName` predefinito `1.5.0`. Si sovrascrivono con
+`-Pnodellm.versionCode=N -Pnodellm.versionName=X`. Il valore `versionName = "1.5.0"` in
 `android/app/build.gradle.kts` è letto dallo step di firma del workflow: va mantenuto come riga letterale.
 
 Un APK release firmato con la chiave di release non si installa sopra una build debug (firme diverse):
