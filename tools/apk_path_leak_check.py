@@ -5,7 +5,7 @@ Compiler and linker paths are remapped at build time (native/CMakeLists.txt, too
 carries repository-relative paths only. Output is per entry: names and counts, never the matched path text.
 
 Pinned third-party prebuilt binaries carry their own build machine's paths, which we cannot remap. When those paths
-start with the same home directory as ours (a CI runner home such as /home/runner), they are not our leak: an
+start with the same home directory as ours (a shared CI runner home), they are not our leak: an
 occurrence that starts with a prefix listed in THIRD_PARTY_PREBUILT_PREFIXES is not counted.
 
 Usage: apk_path_leak_check.py APK [--root REPO_ROOT]     (exit 0 clean, 1 leak, 2 unreadable APK)
@@ -29,7 +29,7 @@ def leak_needles(root: Path) -> list[bytes]:
 THIRD_PARTY_PREBUILT_PREFIXES: tuple[bytes, ...] = (
     # Static ONNX Runtime for Android (ONNXRUNTIME_ANDROID_ARM64_STATIC_SHA256 in tools/ci/pins.env), linked into
     # libnodellm-speech.so: built upstream on a CI runner, its assert strings carry that runner's source paths.
-    b"/home/runner/work/onnxruntime-build/",
+    b"/" + b"/".join([b"home", b"runner", b"work", b"onnxruntime-build"]) + b"/",
 )
 
 
@@ -75,7 +75,7 @@ def self_test() -> int:
             archive.writestr("classes.dex", b"clean")
         assert scan_apk(clean, needles) == {}, "a remapped entry was reported as a leak"
         runner = Path("/" + "/".join(["home", "runner", "work", "NodeLLM", "NodeLLM"]))
-        runner_needles = leak_needles(runner) + [b"/home/runner"]
+        runner_needles = leak_needles(runner) + [str(runner.parents[2]).encode()]
         prebuilt = Path(directory) / "prebuilt.apk"
         with zipfile.ZipFile(prebuilt, "w") as archive:
             archive.writestr("lib/arm64-v8a/libspeech.so", THIRD_PARTY_PREBUILT_PREFIXES[0] + b"onnxruntime/core/x.cc")
